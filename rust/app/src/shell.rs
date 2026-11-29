@@ -70,7 +70,8 @@ fn Dock(tab: usize, from: usize) -> Element {
     let right_moves = at >= from;
     let (l, r) = (at as f64 / n * 100.0, (n - at as f64 - 1.0) / n * 100.0);
     // the edge in front moves fast, the one behind slowly
-    let style = format!("left:calc({l}% + 5px);right:calc({r}% + 5px);transition:left {}ms cubic-bezier(.25,.8,.3,1),right {}ms cubic-bezier(.25,.8,.3,1),opacity 200ms ease;",
+    // the bar has 10px of padding at each end: the tile sits inside it, 3px in from its tab's edges
+    let style = format!("left:calc(10px + (100% - 20px) * {} + 3px);right:calc(10px + (100% - 20px) * {} + 3px);", l / 100.0, r / 100.0) + &format!("transition:left {}ms cubic-bezier(.25,.8,.3,1),right {}ms cubic-bezier(.25,.8,.3,1),opacity 200ms ease;",
         if right_moves { 380 } else { 300 }, if right_moves { 300 } else { 380 });
     rsx! {
         nav { class: "dock",

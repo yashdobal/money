@@ -285,6 +285,10 @@ fn Goals() -> Element {
     let mut del = use_signal(|| None::<String>);
     let (list, contribs, ef) = eng(|e| (e.goal_plan(&e.pay_cycle()), e.contribs.clone(), e.rule.ef));
     let hidden = HIDDEN();
+    // Goals you don't use can go (Settings → Appearance → Goals brings them back); with goals saved they always show,
+    // since they change Safe to spend
+    let empty = list.is_empty();
+    if empty && goals_off() { return rsx! {}; }
     rsx! {
         Panel { title: "Goals", info: "about-goals", i: 3,
             if list.is_empty() { Note { "No goals yet. Add one and Safe to spend makes room for it." } }
@@ -340,9 +344,18 @@ fn Goals() -> Element {
                 }
             }
             button { class: "addrow", onclick: move |_| *SHEET.write() = Some("goal".into()), Icon { name: "plus".to_string() } span { "Add a goal" } }
+            if empty {
+                div { class: "goal-hide",
+                    button { class: "btn b-link", onclick: move |_| { set_goals_off(true); toast("Goals hidden. Settings → Appearance brings them back.", ""); }, "Don't use goals? Hide this" }
+                }
+            }
         }
     }
 }
+
+/// Goals hidden from Plan (only when there are none).
+pub fn goals_off() -> bool { ls_get("money-rs-goals-off").as_deref() == Some("1") }
+pub fn set_goals_off(off: bool) { if off { ls_set("money-rs-goals-off", "1") } else { ls_del("money-rs-goals-off") } bump(); }
 
 /// A ring for a goal's progress, filling once.
 #[component]

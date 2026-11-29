@@ -35,7 +35,7 @@ pub fn supported() -> bool {
 }
 /// The plain APK (it has no SMS reading; the -sms APK has).
 pub fn plain_apk() -> bool { in_app() && permission() == "unsupported" }
-/// Android's answer for SMS ("granted", "ask", "blocked"), asked at most every two seconds: screens ask often.
+// Android's answer for SMS ("granted", "ask", "blocked"), asked at most every two seconds: screens ask often.
 thread_local! { static PERM: std::cell::RefCell<(f64, String)> = const { std::cell::RefCell::new((0.0, String::new())) }; }
 fn permission() -> String {
     let now = js_sys::Date::now();

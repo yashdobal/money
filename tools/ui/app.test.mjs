@@ -64,6 +64,8 @@ await ok("every tab opens and draws", async () => {
     assert.strictEqual((await phone.locator(".title").first().textContent()).trim(), t, "the title says " + t);
     assert.ok((await phone.locator(".page").first().innerText()).trim().length > 40, t + " shows something");
     await shot(phone, "phone-light-" + t.toLowerCase());
+    if (t === "Today") await phone.locator("nav.dock").screenshot({ path: path.join(OUT, "part-dock.png") });
+    if (t === "Plan") { const emi = phone.locator("section.panel").filter({ hasText: "EMIs" }).first(); if (await emi.count()) { await emi.scrollIntoViewIfNeeded(); await emi.screenshot({ path: path.join(OUT, "part-emis.png") }); } }
     await healthy(phone, t);
   }
   await phone.getByLabel("Settings", { exact: true }).first().click(); await phone.waitForTimeout(700);
@@ -182,7 +184,7 @@ await ok("inside the Android app: the phone's bars, its settings rows, and a pay
     const calls = (window.__calls = []);
     const rec = (n, v) => (...a) => { calls.push([n, ...a]); return typeof v === "function" ? v(...a) : v; };
     window.AndroidBridge = { version: rec("version", "1.0.999"), haptic: rec("haptic"), setBars: rec("setBars"), setBarColors: rec("setBarColors"), systemColors: rec("systemColors", "{}"),
-      lockInfo: rec("lockInfo", JSON.stringify({ available: true, enabled: false, after: 60, hideRecents: false })), notifInfo: rec("notifInfo", JSON.stringify({ permission: "granted", enabled: true, muted: false })),
+      lockInfo: rec("lockInfo", JSON.stringify({ available: true, enabled: true, after: 60, hideRecents: false })), notifInfo: rec("notifInfo", JSON.stringify({ permission: "granted", enabled: true, muted: false })),
       pushWidget: rec("pushWidget"), clearWidget: rec("clearWidget"), hasDeviceKey: rec("hasDeviceKey", true), smsState: rec("smsState", "granted"), sessionGet: rec("sessionGet", null),
       readSms: rec("readSms", "[]") };
     // bank SMS on, with one made-up payment read before (8 Dec, 1 pm) that no bank email matches
@@ -200,6 +202,11 @@ await ok("inside the Android app: the phone's bars, its settings rows, and a pay
   const text = await app.locator(".page").first().innerText();
   assert.match(text, /Fingerprint lock/); assert.match(text, /Read bank SMS/); assert.match(text, /System/, "the phone's own colours are a choice");
   assert.match(text, /Count them straight away/, "SMS is on");
+  const lockAfter = app.locator(".set-row").filter({ hasText: "Lock after" }).first();
+  await lockAfter.scrollIntoViewIfNeeded(); await lockAfter.screenshot({ path: path.join(OUT, "part-lock-after.png") });
+  // the highlight sits exactly on the chosen option
+  const [hl, on] = await Promise.all([lockAfter.locator(".seg-hl").boundingBox(), lockAfter.locator(".seg-o.on").boundingBox()]);
+  assert.ok(Math.abs(hl.x - on.x) < 1.5 && Math.abs(hl.width - on.width) < 1.5, "the highlight covers 1 min exactly");
   await shot(app, "app-settings");
   // the SMS payment waits in Activity; it can be added with its figures filled in, or hidden
   await app.locator("nav.dock").getByLabel("Activity", { exact: true }).click(); await app.waitForTimeout(500);

@@ -125,6 +125,10 @@ pub fn Settings() -> Element {
             Group { title: "Appearance", i: 0,
                 SetRow { icon: "palette", title: "Theme", right: rsx! { Seg { value: theme(), onchange: move |v: String| { set_theme(&v); theme.set(v); bump(); }, options: vec![opt("auto", "Auto"), opt("light", "Light"), opt("dark", "Dark")] } } }
                 Colours {}
+                if crate::plan::goals_off() {
+                    SetRow { icon: "goal", title: "Goals on Plan", detail: "hidden; turn on to save towards something",
+                        right: rsx! { Switch { on: false, label: "Goals on Plan", onchange: move |_| { crate::plan::set_goals_off(false); toast("Goals are back on Plan", ""); } } } }
+                }
                 SetRow { icon: "eyeOff", title: "Hide amounts", detail: "shows dots in place of every amount until you tap the eye",
                     right: rsx! { Switch { on: hidden, label: "Hide amounts", onchange: move |v| set_hidden(v) } } }
                 // a laptop's browser can't vibrate: the switch shows only where it can
@@ -324,8 +328,9 @@ fn Security() -> Element {
             Group { title: "Security", i: 1,
                 SetRow { icon: "lock", title: "Fingerprint lock", detail: if avail { "asks for your fingerprint or phone PIN to open Money" } else { "set a screen lock on your phone first" },
                     right: rsx! { Switch { on, label: "Fingerprint lock", onchange: move |v: bool| { lock::call("setLock", &[wasm_bindgen::JsValue::from(v)]); } } } }
-                if on { SetRow { icon: "refresh", title: "Lock after", right: rsx! { Seg { value: a.to_string(), onchange: move |v: String| { let n = v.parse().unwrap_or(0); lock::set_after(n); after.set(Some(n)); },
-                    options: vec![opt("0", "Right away"), opt("60", "1 min"), opt("300", "5 min")] } } } }
+                if on { SetRow { icon: "refresh", title: "Lock after", detail: "how long Money can sit in the background before it asks again",
+                    div { class: "set-seg", Seg { full: true, value: a.to_string(), onchange: move |v: String| { let n = v.parse().unwrap_or(0); lock::set_after(n); after.set(Some(n)); },
+                        options: vec![opt("0", "Right away"), opt("60", "1 min"), opt("300", "5 min")] } } } }
                 SetRow { icon: "eyeOff", title: "Hide in recent apps", detail: "also blocks screenshots of Money",
                     right: rsx! { Switch { on: info["hideRecents"] == true, label: "Hide in recent apps", onchange: move |v: bool| {
                         lock::call("setHideRecents", &[wasm_bindgen::JsValue::from(v)]);
@@ -340,8 +345,9 @@ fn Security() -> Element {
     rsx! {
         Group { title: "Security", i: 1,
             SetRow { icon: "lock", title: "App lock code", detail: if has { "on · asked when you come back after being away" } else { "off" }, onclick: move |_| *SHEET.write() = Some("pin".into()) }
-            if has { SetRow { icon: "refresh", title: "Ask again after", right: rsx! { Seg { value: a.to_string(), onchange: move |v: String| { let n = v.parse().unwrap_or(300); lock::set_after(n); after.set(Some(n)); },
-                options: vec![opt("0", "Right away"), opt("60", "1 min"), opt("300", "5 min")] } } } }
+            if has { SetRow { icon: "refresh", title: "Ask again after",
+                div { class: "set-seg", Seg { full: true, value: a.to_string(), onchange: move |v: String| { let n = v.parse().unwrap_or(300); lock::set_after(n); after.set(Some(n)); },
+                    options: vec![opt("0", "Right away"), opt("60", "1 min"), opt("300", "5 min")] } } } }
         }
     }
 }
