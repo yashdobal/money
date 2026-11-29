@@ -4,10 +4,10 @@ name: Checks
 # made-up demo data. Screenshots are kept for 3 days (Actions → this run → Artifacts).
 on:
   push:
-    branches-ignore: [ci-artifacts, ci-phone]
+    branches-ignore: [ci-artifacts, ci-phone, ci-site-shots]
   workflow_dispatch: {}
 permissions:
-  contents: read
+  contents: write   # the pictures go to the ci-site-shots branch
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -68,3 +68,14 @@ jobs:
         continue-on-error: true   # a full artifact store must not fail the checks
         if: always()
         with: { name: site-screenshots, path: site-shots, retention-days: 3 }
+      - name: Pictures on the ci-site-shots branch (GitHub's artifact storage isn't reachable for review)
+        if: always()
+        continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd site-shots
+          echo "From ${{ github.sha }} on ${{ github.ref_name }}" > README.txt
+          git init -q -b ci-site-shots
+          git config user.name "github-actions"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Website pictures from ${{ github.sha }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" ci-site-shots
