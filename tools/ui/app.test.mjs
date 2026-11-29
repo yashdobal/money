@@ -203,7 +203,7 @@ await ok("inside the Android app: the phone's bars, its settings rows, and a pay
   assert.match(text, /Fingerprint lock/); assert.match(text, /Read bank SMS/); assert.match(text, /System/, "the phone's own colours are a choice");
   assert.match(text, /Count them straight away/, "SMS is on");
   const lockAfter = app.locator(".set-row").filter({ hasText: "Lock after" }).first();
-  await lockAfter.scrollIntoViewIfNeeded(); await lockAfter.screenshot({ path: path.join(OUT, "part-lock-after.png") });
+  await lockAfter.evaluate((el) => el.scrollIntoView({ block: "center" })); await app.waitForTimeout(300); await lockAfter.screenshot({ path: path.join(OUT, "part-lock-after.png") });
   // the highlight sits exactly on the chosen option
   const [hl, on] = await Promise.all([lockAfter.locator(".seg-hl").boundingBox(), lockAfter.locator(".seg-o.on").boundingBox()]);
   assert.ok(Math.abs(hl.x - on.x) < 1.5 && Math.abs(hl.width - on.width) < 1.5, "the highlight covers 1 min exactly");
