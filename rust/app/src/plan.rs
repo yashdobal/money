@@ -528,6 +528,9 @@ pub fn SalarySheet() -> Element {
         DateF { label: "Starts with the salary on", path: "rule.from" }
         div { class: "row2", NumF { label: "SIP (%)", path: "rule.savings", pct: true } NumF { label: "Emergency (%)", path: "rule.ef", pct: true } }
         div { class: "row2", NumF { label: "{fam} (%)", path: "rule.family", pct: true } NumF { label: "Emergency stops at (× pay)", path: "rule.efCapX" } }
+        div { class: "fld", span { class: "f-label", "{fam} goes on" }
+            Seg { full: true, value: r.family_on.clone(), onchange: move |v: String| act(move |e| e.set_cfg_field("rule.familyOn", serde_json::json!(v))),
+                options: vec![opt("first", "The 1st of the month"), opt("payday", "Payday")] } }
         DateF { label: "Card bills come out of the salary from", path: "rule.billsFrom" }
         div { class: "out-line", "Yours to spend: ", b { "{round(spend_pct * 1000.0) / 10.0}%" }, if spend_pct < 0.0 { " · the shares add up to more than 100%" } }
         h3 { class: "sub-h", "Fixed payments ", span { class: "sub-s", "set aside from the salary of their month" } }

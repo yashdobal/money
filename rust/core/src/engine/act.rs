@@ -261,7 +261,7 @@ impl Engine {
                        "pfCapFrom": o.pf_cap_from, "firstPayday": o.first_payday, "stipend": jnum(o.stipend), "v": jnum(o.v) },
             "rule": { "from": r.from, "savings": jnum(r.savings), "ef": jnum(r.ef), "family": jnum(r.family), "efCapX": jnum(r.ef_cap_x), "billsFrom": r.bills_from },
             "planned": self.planned.iter().map(|p| serde_json::json!({ "name": p.name, "amt": jnum(r2(p.amt)), "due": p.due, "from": p.from, "goal": p.goal_name })).collect::<Vec<_>>(),
-        })
+        }).pipe_family_on(&r.family_on)
     }
     pub fn set_cfg(&mut self, next: Option<Value>) { self.apply_cfg(next); self.changed(); }
     /// "offer.gross", "rule.family" …
@@ -415,5 +415,14 @@ mod tests {
         assert_eq!(parse_int("x"), None);
         assert_eq!(jnum(1500.0).to_string(), "1500");
         assert_eq!(jnum(12.5).to_string(), "12.5");
+    }
+}
+
+/// "familyOn" is saved only when it isn't the default (the 1st), so setups without it save exactly as before.
+trait FamilyOn { fn pipe_family_on(self, on: &str) -> Value; }
+impl FamilyOn for Value {
+    fn pipe_family_on(mut self, on: &str) -> Value {
+        if on == "payday" { if let Some(r) = self.get_mut("rule").and_then(|r| r.as_object_mut()) { r.insert("familyOn".into(), Value::String(on.into())); } }
+        self
     }
 }

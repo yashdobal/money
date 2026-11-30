@@ -73,9 +73,11 @@ impl Default for Offer {
     fn default() -> Self { Offer { gross: 0.0, basic: 0.0, pf: 0.12, pt: 0.0, pt_feb: None, allow: 0.0, pf_cap: 0.0, pf_cap_from: String::new(), first_payday: String::new(), stipend: 0.0, v: 2.0 } }
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct SalaryRule { pub from: String, pub savings: f64, pub ef: f64, pub family: f64, pub ef_cap_x: f64, pub bills_from: String }
+pub struct SalaryRule { pub from: String, pub savings: f64, pub ef: f64, pub family: f64, pub ef_cap_x: f64, pub bills_from: String,
+    /// when the family share leaves the bank: "first" (the 1st of the month after payday, the default) or "payday"
+    pub family_on: String }
 impl Default for SalaryRule {
-    fn default() -> Self { SalaryRule { from: String::new(), savings: 0.0, ef: 0.0, family: 0.0, ef_cap_x: 6.0, bills_from: String::new() } }
+    fn default() -> Self { SalaryRule { from: String::new(), savings: 0.0, ef: 0.0, family: 0.0, ef_cap_x: 6.0, bills_from: String::new(), family_on: "first".into() } }
 }
 #[derive(Clone, Debug)]
 pub struct Planned { pub name: String, pub amt: f64, pub due: String, pub from: String, pub goal: Option<Regex>, pub goal_name: String }
@@ -299,7 +301,8 @@ impl Engine {
             stipend: num(o.get("stipend")).unwrap_or(d.stipend), v: num(o.get("v")).unwrap_or(if has_offer { 1.0 } else { d.v }) };
         let dr = SalaryRule::default();
         self.rule = SalaryRule { from: iso_or(r.get("from")).unwrap_or_default(), savings: num(r.get("savings")).unwrap_or(dr.savings), ef: num(r.get("ef")).unwrap_or(dr.ef),
-            family: num(r.get("family")).unwrap_or(dr.family), ef_cap_x: num(r.get("efCapX")).unwrap_or(dr.ef_cap_x), bills_from: iso_or(r.get("billsFrom")).unwrap_or_default() };
+            family: num(r.get("family")).unwrap_or(dr.family), ef_cap_x: num(r.get("efCapX")).unwrap_or(dr.ef_cap_x), bills_from: iso_or(r.get("billsFrom")).unwrap_or_default(),
+            family_on: if r.get("familyOn").and_then(|v| v.as_str()) == Some("payday") { "payday".into() } else { "first".into() } };
         let mut planned: Vec<Planned> = self.cfg.as_ref().and_then(|c| c.get("planned")).and_then(|p| p.as_array()).map(|ps| ps.iter().filter(|p| {
             p.get("name").map(|n| !n.is_null() && sv(n) != "").unwrap_or(false) && num(p.get("amt")).map(|a| a > 0.0).unwrap_or(false) && iso_or(p.get("due")).and_then(|d| time::parse_iso(&d)).is_some()
         }).map(|p| {

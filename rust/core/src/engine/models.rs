@@ -116,7 +116,7 @@ impl Engine {
             let m = self.month_plan(&cur);
             if m.sal.credited.is_none() && days(cur.p0, today) <= 10 {
                 add(&mut ev, today, m.amt, "salary", format!("Salary, {}", self.pay_note(&m.sal)), &|e| e.exp = true);
-                add(&mut ev, today, -m.family, "family", fam.clone(), &|_| {});
+                add(&mut ev, self.family_date(cur.p0).max(today), -m.family, "family", fam.clone(), &|_| {});
                 add(&mut ev, today, -m.sip, "sip", "SIP".into(), &|e| e.pause = true);
                 add(&mut ev, today, -m.ef, "ef", "Emergency fund".into(), &|e| e.pause = true);
             } else if m.sal.credited.is_some() {
@@ -124,7 +124,8 @@ impl Engine {
                     if r.kind.is_empty() { continue; }
                     let what = match r.kind.as_str() { "family" => fam.clone(), "sip" => "SIP".into(), _ => "Emergency fund".into() };
                     let pause = r.kind != "family";
-                    add(&mut ev, today, -r.left, &r.kind, what, &|e| e.pause = pause);
+                    let d = if r.kind == "family" { self.family_date(cur.p0).max(today) } else { today };
+                    add(&mut ev, d, -r.left, &r.kind, what, &|e| e.pause = pause);
                 }
             }
             if !m.rule {
@@ -141,7 +142,8 @@ impl Engine {
             let note = if mp.sal.credited.is_some() { "credited".to_string() } else if mp.edited { "as planned".to_string() } else { re(r"^credited.*").replace(&self.pay_note(&mp.sal), "credited").to_string() };
             let exp = mp.sal.credited.is_none();
             add(&mut ev, cyc.p0, mp.amt, "salary", format!("Salary {}, {}", when, note), &|e| e.exp = exp);
-            add(&mut ev, cyc.p0, -mp.family, "family", fam.clone(), &|_| {});
+            let fd = self.family_date(cyc.p0);
+            if fd <= hh { add(&mut ev, fd, -mp.family, "family", fam.clone(), &|_| {}); }
             add(&mut ev, cyc.p0, -mp.sip, "sip", "SIP".into(), &|e| e.pause = true);
             add(&mut ev, cyc.p0, -mp.ef, "ef", "Emergency fund".into(), &|e| e.pause = true);
             cyc = self.next_cycle(&cyc); i += 1;
@@ -371,6 +373,13 @@ impl Engine {
         ev
     }
     /// Everything with a date, for Coming up and the calendar.
+    /// The day a salary's family share leaves the bank: the 1st of the month after its payday (a salary on 30 Nov sends
+    /// it on 1 Dec), or on payday itself if Salary settings say so.
+    pub fn family_date(&self, p0: Ms) -> Ms {
+        if self.rule.family_on != "first" { return p0; }
+        let p = time::parts(p0);
+        if p.d == 1 { p0 } else { time::local(p.y, p.m + 1, 1) }
+    }
     pub fn calendar_events(&self, cards: &[CardState], f: Option<&Forecast>) -> Vec<CalEv> {
         let today = self.today(); let mut out = vec![];
         let ce = |d: Ms, dot: &str, title: String, detail: String, amt: Option<f64>, card: Option<String>, soft: bool| CalEv { d, dot: dot.into(), title, detail, amt, card, soft, n: 0, overdue: false };
