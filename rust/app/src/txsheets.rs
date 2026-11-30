@@ -45,6 +45,12 @@ pub fn TxSheet(id: String) -> Element {
         (t, e.note_of(&id).cloned().unwrap_or_default(), rule, e.notes_ok, e.data_in)
     });
     let is_pay = x.t.cat == "Card payment";
+    // a payment from your bank: spending, a card bill, or money to your family
+    let (fam_item, fam_title, fam_set, fam_always) = eng(|e| (e.family_item(), e.family_title(), !e.family.is_empty(), e.family_payee(&id)));
+    let bank_out = x.t.kind == "bank" && x.t.dir != "in" && !x.man;
+    let was = if is_pay { "card" } else if x.planned.as_deref() == Some(fam_item.as_str()) { "family" } else { "spend" };
+    let mut what = use_signal(|| was.to_string());
+    let mut fam_all = use_signal(move || fam_always);
     let rule_on = rule.as_ref().map(|r| r.1 == x.t.cat).unwrap_or(false);
     let x0 = x.clone();
     let mut cat = use_signal(|| x0.t.cat.clone());
@@ -64,11 +70,20 @@ pub fn TxSheet(id: String) -> Element {
     let has_t = t.is_some();
     let (sid, xs) = (id.clone(), x.clone());
     let save = move |_| {
-        if is_pay {
+        let w = what();
+        if w == "card" {
             let c = card();
-            if !c.is_empty() && Some(c.clone()) != xs.pay_card { act(|e| e.assign_payment(&sid, &c)); }
-            close(); toast("Saved", ""); return;
+            if c.is_empty() { return fail("Pick the card it paid.".into()); }
+            if was == "family" { act(|e| e.set_family_tx(&sid, false, false)); }
+            if Some(c.clone()) != xs.pay_card || !is_pay { act(|e| e.assign_payment(&sid, &c)); }
+            close(); toast("Saved as a card bill payment", ""); return;
         }
+        if w == "family" {
+            act(|e| e.set_family_tx(&sid, true, fam_all()));
+            close(); toast("Saved as money to your family", ""); return;
+        }
+        if was == "card" { act(|e| e.not_card_payment(&sid)); close(); toast("Saved", ""); return; }
+        if was == "family" { act(|e| e.set_family_tx(&sid, false, false)); }
         let e = Edit { category: cat(), always: has_t && always(), rule_was: rule_on, for_other: other(), paid_back: back(), note: if notes_ok { note() } else { n0.clone() } };
         let msg = act(|en| en.save_edit(&sid, &e));
         if !msg.is_empty() { return fail(msg); }
@@ -86,9 +101,18 @@ pub fn TxSheet(id: String) -> Element {
         div { class: "tx-payee", "{title}" }
         if !extra.is_empty() { div { class: "tx-when", "{extra}" } }
         {source_line(&x)}
-        if is_pay {
+        if bank_out {
+            SubHead { text: "What was it?" }
+            Chips { value: what(), onchange: move |v| what.set(v),
+                options: { let mut o = vec![opt("spend", "Spending"), opt("card", "A card bill")]; if fam_set { o.push(opt("family", &format!("Money to {}", fam_title.to_lowercase()))); } o } }
+        }
+        if what() == "family" {
+            div { style: "margin-top:12px",
+                SwRow { title: format!("Always for {}", payee), detail: format!("every payment to them counts towards {}'s share, not your spending", fam_title.to_lowercase()), on: fam_all(), onchange: move |v| fam_all.set(v) }
+            }
+        } else if what() == "card" || (is_pay && !bank_out) {
             SubHead { text: "Which card did this pay?" }
-            Chips { value: card(), onchange: move |v| card.set(v), options: groups.into_iter().chain(std::iter::once(opt("none", "Not a card payment"))).collect::<Vec<_>>() }
+            Chips { value: card(), onchange: move |v| card.set(v), options: if bank_out { groups } else { groups.into_iter().chain(std::iter::once(opt("none", "Not a card payment"))).collect::<Vec<_>>() } }
             if x.pay_confirmed { Note { "A confirmation email already says which card; pick only if it's wrong." } }
         } else {
             SubHead { text: "Category" }
@@ -109,7 +133,7 @@ pub fn TxSheet(id: String) -> Element {
                 }
             }
         }
-        if notes_ok && !inn && !is_pay { SwRow { title: "Spent for someone else", detail: "not your spending, and on a card bill it's left out of what you have to pay", on: other(), onchange: move |v| other.set(v) } }
+        if notes_ok && !inn && what() == "spend" { SwRow { title: "Spent for someone else", detail: "not your spending, and on a card bill it's left out of what you have to pay", on: other(), onchange: move |v| other.set(v) } }
         if has_t && inn && x.t.kind == "bank" { SwRow { title: "A friend paying me back", detail: "comes off your spending, like a refund", on: back(), onchange: move |v| back.set(v) } }
         if notes_ok { Field { label: "Note", value: note(), oninput: move |v| note.set(v), multiline: true, placeholder: "Anything to remember about it" } }
         if !notes_ok && data_in { Note { "Notes and \"spent for someone else\" need one database update first (see Settings)." } }

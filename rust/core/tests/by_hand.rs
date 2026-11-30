@@ -456,3 +456,33 @@ fn spent_for_someone_else() {
     let ym = time::ym_of(AT);
     near(paid.spend_model(&ym).spend, other.spend_model(&ym).spend, 0.5, "spending unchanged by the payback");
 }
+
+/* ---------------- a card bill paid through an app that doesn't say "card"; money sent to family ---------------- */
+#[test]
+fn bill_paid_by_upi_and_money_to_family() {
+    let f = fixture();
+    let base = make_with(&f, &[], &[], None);
+    // a card with a statement total to pay, and a bank account to pay it from
+    let st = base.all_cards().into_iter().find(|c| !c.pre_first && c.billed >= 1.0 && ((c.billed * 100.0).round() as i64) % 10_000 != 0).expect("a card with an odd bill");
+    let bank = f["transactions"].as_array().unwrap().iter().find(|t| t["accounts"]["kind"] == "bank" && t["direction"] == "out").unwrap().clone();
+    let when = chrono::DateTime::from_timestamp_millis(st.c.stmt + 2 * time::DAY).unwrap().to_rfc3339();
+    let mut pay = bank.clone();
+    for (k, v) in [("source_ref", json!("upi-bill")), ("amount", json!(jround(st.billed * 100.0))), ("description", json!("Amazon Pay")), ("snippet", json!("VPA ****ment@apl (Amazon Pay)")),
+        ("occurred_at", json!(when)), ("categories", json!({ "name": "Shopping" })), ("counted", json!(true))] { pay[k] = v; }
+    let mut round = pay.clone();
+    for (k, v) in [("source_ref", json!("upi-round")), ("amount", json!(50000)), ("description", json!("A Friend"))] { round[k] = v; }
+    let mut e = make_with(&f, &[pay, round], &[], None);
+    assert_eq!(e.pay_info.by_tx.get("upi-bill").cloned().flatten().as_deref(), Some(st.key.as_str()), "the exact bill amount paid {}", st.key);
+    assert!(!e.pay_info.by_tx.contains_key("upi-round"), "a round ₹500 to a person isn't a bill");
+    let ym = time::ym_of(e.tx.iter().find(|t| t.id == "upi-bill").unwrap().ts);
+    near(e.spend_model(&ym).spend, base.spend_model(&ym).spend + 500.0, 0.5, "the bill isn't spending; the ₹500 is");
+
+    // the ₹500 was for family: marked once, and always for that payee
+    if e.family.is_empty() { e.family = "mother".into(); }
+    e.set_family_tx("upi-round", true, true);
+    assert_eq!(e.planned_tx.get("upi-round"), Some(&e.family_item()), "counts towards the family share");
+    near(e.spend_model(&ym).spend, base.spend_model(&ym).spend, 0.5, "and isn't spending any more");
+    assert!(e.family_payee("upi-round"));
+    e.set_family_tx("upi-round", false, false);
+    assert!(!e.planned_tx.contains_key("upi-round") && !e.family_payee("upi-round"), "undone");
+}

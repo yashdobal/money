@@ -218,6 +218,24 @@ impl Engine {
     /* ---------------- card payments ---------------- */
     pub fn assign_payment(&mut self, tx_id: &str, v: &str) { self.pay_assign.insert(tx_id.into(), Value::from(v)); self.changed(); }
     pub fn not_card_payment(&mut self, tx_id: &str) { self.assign_payment(tx_id, "none"); }
+    /// A bank payment marked as money to your family (or not). `always`: every payment to this payee is.
+    pub fn set_family_tx(&mut self, tx_id: &str, on: bool, always: bool) {
+        let Some(t) = self.tx.iter().find(|t| t.id == tx_id).cloned() else { return };
+        let key = crate::engine::pay::rule_key(&t.desc);
+        let mut payees: Vec<Value> = self.overrides.get("famPayees").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        payees.retain(|p| p.as_str() != Some(key.as_str()));
+        if on && always && !key.is_empty() { payees.push(Value::from(key)); }
+        if payees.is_empty() { self.overrides.remove("famPayees"); } else { self.overrides.insert("famPayees".into(), Value::Array(payees)); }
+        self.overrides.insert(format!("fam|{}", tx_id), Value::Bool(on));
+        if on { self.pay_assign.remove(tx_id); }
+        self.changed();
+    }
+    /// Whether every payment to this payment's payee counts as money to your family.
+    pub fn family_payee(&self, tx_id: &str) -> bool {
+        let Some(t) = self.tx.iter().find(|t| t.id == tx_id) else { return false };
+        let key = crate::engine::pay::rule_key(&t.desc);
+        self.overrides.get("famPayees").and_then(|v| v.as_array()).map(|a| a.iter().any(|p| p.as_str() == Some(key.as_str()))).unwrap_or(false)
+    }
     pub fn add_payment(&mut self, group: &str, date: &str, amt: &str) -> String {
         let amt = parse_float(amt);
         if !(amt > 0.0) { return "Enter an amount above zero.".into(); }

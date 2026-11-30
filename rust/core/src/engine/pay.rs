@@ -127,7 +127,7 @@ impl Engine {
     }
 
     pub fn looks_like_card_payment(&self, t: &Tx) -> bool {
-        if !self.is_bank(t) || !t.out() || self.self_tx.contains(&t.id) { return false; }
+        if !self.is_bank(t) || !t.out() || self.self_tx.contains(&t.id) || self.is_family_tx(t) { return false; }
         match self.pay_assign.get(&t.id) {
             Some(Value::String(a)) if a == "none" => return false,
             Some(v) if !v.is_null() && v != &Value::Bool(false) && sv(v) != "" => return true,
@@ -194,15 +194,21 @@ impl Engine {
         }
 
         let fits = |amt: f64, x: f64| x >= 1.0 && amt >= x * 0.97 - 10.0 && amt <= x + 10.0;
-        let mut cands: Vec<Tx> = self.tx.iter().filter(|t| !by_tx.contains_key(&t.id) && self.looks_like_card_payment(t)).cloned().collect();
+        // a bank debit for exactly a card's bill (to the rupee) paid that bill, whatever app it went through (Amazon
+        // Pay, PhonePe, a UPI ID that doesn't say "card"): its statement total, from the statement date
+        // to a week after the due date
+        let bill_hits = self.bill_amount_matches(&by_tx);
+        let mut cands: Vec<Tx> = self.tx.iter().filter(|t| !by_tx.contains_key(&t.id) && (self.looks_like_card_payment(t) || bill_hits.contains_key(&t.id))).cloned().collect();
         cands.sort_by_key(|t| t.ts);
         for t in cands {
             let text = text_of(&t);
             let mut g = self.pay_assign.get(&t.id).map(sv).and_then(|v| self.to_group(&v));
+            if g.is_none() { g = bill_hits.get(&t.id).cloned(); }
             if g.is_none() {
                 let named = self.groups_from_text(&text);
                 let live: Vec<String> = named.iter().filter(|k| self.is_open(k, Some(t.ts))).cloned().collect();
-                let pool = if !live.is_empty() { live } else { named };
+                // a payment that names no card (a UPI ID, "Amazon Pay") could be any open card's
+                let pool = if !live.is_empty() { live } else if !named.is_empty() { named } else { self.open_groups(Some(t.ts)) };
                 if pool.len() == 1 { g = Some(pool[0].clone()); } else {
                     let st: Vec<CardState> = pool.iter().map(|k| self.group_state(k, now)).collect();
                     let only = |f: &dyn Fn(&CardState) -> bool| { let m: Vec<&CardState> = st.iter().filter(|s| f(s)).collect(); if m.len() == 1 { Some(m[0].key.clone()) } else { None } };
@@ -254,6 +260,35 @@ impl Engine {
         self.match_planned();
     }
 
+    /// Bank debits that are exactly one open card's bill (its statement total, within ₹1), paid between
+    /// that statement and a week after its due date, and nothing else explains: debit id → that card.
+    fn bill_amount_matches(&self, taken: &HashMap<String, Option<String>>) -> HashMap<String, String> {
+        let now = self.today();
+        let bills: Vec<(String, Vec<f64>, Ms, Ms)> = self.open_groups(None).iter().filter_map(|g| {
+            let s = self.group_state(g, now);
+            if s.pre_first || s.billed < 1.0 { return None; }
+            Some((g.clone(), vec![s.billed], s.c.stmt, add_days(s.c.due, 7)))
+        }).collect();
+        let mut out = HashMap::new();
+        // a round amount (₹500, ₹2,000) is as likely a transfer to someone: only an odd amount is taken as the bill
+        let odd = |a: f64| ((a * 100.0).round() as i64) % 10_000 != 0;
+        for t in self.tx.iter().filter(|t| self.is_bank(t) && t.out() && odd(t.amt) && !taken.contains_key(&t.id) && !self.self_tx.contains(&t.id) && !self.is_family_tx(t)
+            && self.pay_assign.get(&t.id).and_then(|v| v.as_str()) != Some("none")) {
+            let hits: Vec<&String> = bills.iter().filter(|(_, amts, lo, hi)| t.ts >= *lo && t.ts <= *hi && amts.iter().any(|a| (t.amt - a).abs() <= 1.0)).map(|b| &b.0).collect();
+            if hits.len() == 1 { out.insert(t.id.clone(), hits[0].clone()); }
+        }
+        out
+    }
+
+    /// A bank payment that was money to your family (marked on the payment, or to a payee you said always is).
+    pub fn is_family_tx(&self, t: &Tx) -> bool {
+        if !self.is_bank(t) || !t.out() || self.family.is_empty() { return false; }
+        match self.overrides.get(&format!("fam|{}", t.id)) {
+            Some(Value::Bool(b)) => *b,
+            _ => self.overrides.get("famPayees").and_then(|v| v.as_array()).map(|a| a.iter().any(|p| p.as_str() == Some(rule_key(&t.desc).as_str()))).unwrap_or(false),
+        }
+    }
+
     /// The transfers that pay planned items (and the family share, SIP and emergency fund) are already set aside from
     /// the salary, so they don't count as spending a second time.
     pub fn match_planned(&mut self) {
@@ -266,6 +301,10 @@ impl Engine {
                 if amt >= 500.0 { want.push(Want { name, amt, at: c.p0, lo: 5, hi: 12 }); }
             }
         }
+        // payments you marked as money to your family count towards the family share, whatever their size
+        let fam = self.family_item();
+        let marked: Vec<String> = self.tx.iter().filter(|t| self.is_family_tx(t) && !self.self_tx.contains(&t.id)).map(|t| t.id.clone()).collect();
+        for id in marked { self.planned_tx.insert(id, fam.clone()); }
         want.sort_by_key(|w| w.at);
         for w in want {
             let tol = 50f64.max(0.02 * w.amt);
