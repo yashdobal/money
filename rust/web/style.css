@@ -742,3 +742,7 @@ html, body { overflow-x: hidden; }
 .set-seg { padding: 0 14px 14px 62px; margin-top: -2px; }
 .goal-hide { display: flex; justify-content: center; margin-top: 4px; }
 .goal-hide .btn { font-size: 13px; color: var(--ink3); }
+
+/* a newer version of the website is live (host.js) */
+.update-bar { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 60; padding: 10px 16px; border-radius: 22px;
+  background: var(--ink); color: var(--ground); font: inherit; font-size: 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
