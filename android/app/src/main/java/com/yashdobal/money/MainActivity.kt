@@ -271,7 +271,7 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
-        val bg = if (dark) 0xFF0C0C0C.toInt() else 0xFFF6F6F4.toInt()
+        val bg = if (dark) 0xFF000000.toInt() else 0xFFF3F3F1.toInt()
         topBar.setBackgroundColor(bg)
         bottomBar.setBackgroundColor(bg)
         root.setBackgroundColor(bg)

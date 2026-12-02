@@ -57,6 +57,15 @@ pub fn parse_int(s: &str) -> Option<i64> {
     d.parse::<i64>().ok().map(|n| if neg { -n } else { n })
 }
 /// A number as JSON writes it: 1500, not 1500.0.
+/// A new item's id: the letter and the moment it was made ("m1796…"); never one already in the list (the demo's clock
+/// stands still, so two added in a row there would otherwise share one, and a list can't show two with the same id).
+fn fresh_id(prefix: &str, now: i64, list: &[Value]) -> String {
+    let taken = |id: &str| list.iter().any(|x| x.get("id").and_then(|v| v.as_str()) == Some(id));
+    let mut id = format!("{}{}", prefix, now);
+    let mut k = 2;
+    while taken(&id) { id = format!("{}{}-{}", prefix, now, k); k += 1; }
+    id
+}
 pub fn jnum(x: f64) -> Value {
     if x.is_finite() && x.fract() == 0.0 && x.abs() < 9.0e15 { Value::from(x as i64) } else if x.is_finite() { Value::from(x) } else { Value::Null }
 }
@@ -142,7 +151,7 @@ impl Engine {
         if start < 0.0 || start > target { return "Already saved should be between zero and the target.".into(); }
         let prio = parse_int(prio).filter(|p| *p != 0).unwrap_or(2);
         let mut g = Map::new();
-        g.insert("id".into(), Value::from(format!("g{}", self.now()))); g.insert("name".into(), Value::from(name)); g.insert("target".into(), jnum(target));
+        g.insert("id".into(), Value::from(fresh_id("g", self.now(), &self.saved.goals))); g.insert("name".into(), Value::from(name)); g.insert("target".into(), jnum(target));
         g.insert("start".into(), jnum(start)); g.insert("date".into(), Value::from(date)); g.insert("prio".into(), Value::from(prio));
         self.saved.goals.push(Value::Object(g));
         self.changed();
@@ -158,7 +167,7 @@ impl Engine {
         if !(amt > 0.0) { return "Enter an amount above zero.".into(); }
         if !time::is_iso(date) { return "Pick the date you moved it.".into(); }
         let mut c = Map::new();
-        c.insert("id".into(), Value::from(format!("c{}", self.now()))); c.insert("goal".into(), Value::from(goal)); c.insert("amt".into(), jnum(amt)); c.insert("date".into(), Value::from(date));
+        c.insert("id".into(), Value::from(fresh_id("c", self.now(), &self.saved.contribs))); c.insert("goal".into(), Value::from(goal)); c.insert("amt".into(), jnum(amt)); c.insert("date".into(), Value::from(date));
         self.saved.contribs.push(Value::Object(c));
         self.changed();
         String::new()
@@ -176,7 +185,7 @@ impl Engine {
         let Some(d) = parse_iso(date).filter(|_| time::is_iso(date)) else { return if inn { "Pick the day it came in." } else { "Pick the day you paid." }.into() };
         let ok = if inn { IN_PICK.iter().any(|p| p.0 == c) } else { CATS.contains(&c) };
         let mut m = Map::new();
-        m.insert("id".into(), Value::from(format!("m{}", self.now()))); m.insert("d".into(), Value::from(time::date(d))); m.insert("t".into(), Value::from(t));
+        m.insert("id".into(), Value::from(fresh_id("m", self.now(), &self.saved.manual))); m.insert("d".into(), Value::from(time::date(d))); m.insert("t".into(), Value::from(t));
         m.insert("amt".into(), jnum(amt)); m.insert("c".into(), Value::from(if ok { c } else if inn { "Other income" } else { "Other" })); m.insert("ym".into(), Value::from(ym_of(d)));
         if inn { m.insert("dir".into(), Value::from("in")); }
         if !acct.is_empty() { m.insert("acct".into(), Value::from(acct)); }
@@ -241,7 +250,7 @@ impl Engine {
         if !(amt > 0.0) { return "Enter an amount above zero.".into(); }
         if !time::is_iso(date) { return "Pick the date you paid.".into(); }
         let mut p = Map::new();
-        p.insert("id".into(), Value::from(format!("p{}", self.now()))); p.insert("card".into(), Value::from(group)); p.insert("date".into(), Value::from(date)); p.insert("amt".into(), jnum(amt));
+        p.insert("id".into(), Value::from(fresh_id("p", self.now(), &self.saved.payments))); p.insert("card".into(), Value::from(group)); p.insert("date".into(), Value::from(date)); p.insert("amt".into(), jnum(amt));
         self.saved.payments.push(Value::Object(p));
         self.changed();
         String::new()

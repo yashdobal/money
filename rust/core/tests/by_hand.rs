@@ -515,4 +515,9 @@ fn money_in_on_a_card() {
     assert_eq!(e.add_manual("Coffee", "250", "Food & dining", &today, &g, ""), "");
     near(owed(&e) - owed0, 250.0, 0.5, "the card owes it");
     near(e.spend_model(&ym).spend - spend0, 250.0, 0.5, "it's spending");
+
+    // two added at the same moment (the demo's clock stands still) still get their own ids
+    assert_eq!(e.add_manual("Tea", "40", "Food & dining", &today, "", ""), "");
+    let ids: Vec<String> = e.saved.manual.iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids.len(), ids.iter().collect::<HashSet<_>>().len(), "no two the same: {:?}", ids);
 }

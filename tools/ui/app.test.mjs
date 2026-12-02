@@ -22,6 +22,7 @@ const PW = "/opt/pw-browsers";
 const CHROMIUM = process.env.CHROMIUM || (fs.existsSync(PW) ? fs.readdirSync(PW).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse()
   .flatMap((d) => ["chrome-linux64", "chrome-linux"].map((sub) => path.join(PW, d, sub, "chrome"))).find((f) => fs.existsSync(f)) : undefined);
 const browser = await chromium.launch(CHROMIUM ? { executablePath: CHROMIUM } : {});
+const pages = [];
 async function page(opts) {
   // no service worker: it would fetch from the real site, past the stand-in below
   const ctx = await browser.newContext({ ...opts, serviceWorkers: "block" });
@@ -35,6 +36,7 @@ async function page(opts) {
   });
   ctx.setDefaultTimeout(15000);
   const p = await ctx.newPage();
+  pages.push(p);
   const errors = [];
   p.on("pageerror", (e) => errors.push(String(e)));
   p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_FAILED/.test(m.text())) errors.push(m.text()); });
@@ -42,7 +44,14 @@ async function page(opts) {
   return p;
 }
 let n = 0;
-const ok = async (name, fn) => { await fn(); n++; console.log("ok   " + name); };
+// on a failure, what any page that crashed says (the crash screen covers everything, so a click elsewhere times out)
+const ok = async (name, fn) => {
+  try { await fn(); } catch (e) {
+    for (const p of pages) { const c = await p.locator("#crash").innerText({ timeout: 2000 }).catch(() => ""); if (c) console.log("crash on the page:\n" + c.slice(0, 3000)); }
+    throw e;
+  }
+  n++; console.log("ok   " + name);
+};
 const shot = (p, name) => p.screenshot({ path: path.join(OUT, name + ".png") });
 const healthy = async (p, where) => {
   if (await p.locator("#crash").count()) assert.fail(where + ": the page crashed: " + (await p.locator("#crash").textContent()));
