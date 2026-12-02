@@ -126,6 +126,7 @@ await ok("money in on a card: a refund, and a bill payment", async () => {
   await phone.locator(".sheet .chip").filter({ hasText: /^Refund$/ }).click();
   await phone.locator(".sheet input").first().fill("321");
   await phone.locator(".sheet input").nth(1).fill("Shoe refund");
+  await phone.waitForTimeout(300);   // the chips' colour change settles first
   await shot(phone, "phone-light-add-card-in");
   await phone.locator(".sheet .actions .btn").click(); await phone.waitForTimeout(500);
   assert.strictEqual(await sheet(phone).count(), 0, "the sheet closes");
