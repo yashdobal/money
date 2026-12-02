@@ -11,6 +11,10 @@ use serde_json::Value;
 
 #[component]
 pub fn Plan() -> Element {
+    // a laptop: the planner (and the EMIs under it) beside where the salary goes, the calendar and the goals
+    if WIDE() {
+        return rsx! { div { class: "page wide-plan", div { class: "cols", div { class: "col c5", Planner {} Emis {} } div { class: "col c7", Flow {} Calendar {} Goals {} } } } };
+    }
     rsx! { div { class: "page", Planner {} Flow {} Calendar {} Goals {} Emis {} } }
 }
 

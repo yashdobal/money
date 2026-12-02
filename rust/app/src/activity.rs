@@ -1,4 +1,5 @@
-//! Activity: search, filters, every transaction, and the Add button.
+//! Activity: search, filters, every transaction, and the Add button. On a laptop: the payments as a table (payee,
+//! category, account, amount), with what's in the list (spent, money in, the top categories) beside it.
 
 use crate::kit::*;
 use crate::state::*;
@@ -45,19 +46,17 @@ pub fn acct_short(e: &Engine, x: &Tx) -> String {
     e.bank_of(&x.t.account).map(|b| b.name.clone()).unwrap_or_else(|| x.t.account.clone())
 }
 
-/// One transaction as a row: payee, where and what, and anything you changed about it.
-#[component]
-pub fn TxRow(x: Tx) -> Element {
-    let _ = VER();
-    let (title, extra) = nice(&x.t.desc);
-    let mut bits = vec![eng(|e| acct_short(e, &x))];
-    if x.t.cat == "Card payment" {
-        bits.push(match (&x.pay_other, &x.pay_card) {
+/// What a row says besides the payee: for a card bill, which card it paid; then anything else about it (from an SMS,
+/// reversed, refunded, for someone else, a note …).
+fn flags(e: &Engine, x: &Tx, extra: String) -> (Option<String>, Vec<String>) {
+    let paid = if x.t.cat == "Card payment" {
+        Some(match (&x.pay_other, &x.pay_card) {
             (Some(o), _) => format!("card ·{} (not tracked)", o),
-            (None, Some(c)) => format!("paid {}{}", eng(|e| e.card_short(c)), if x.pay_confirmed { ", confirmed" } else { "" }),
+            (None, Some(c)) => format!("paid {}{}", e.card_short(c), if x.pay_confirmed { ", confirmed" } else { "" }),
             _ => "which card?".into(),
-        });
-    } else { bits.push(x.t.cat.clone()); }
+        })
+    } else { None };
+    let mut bits = vec![];
     if x.t.sms { bits.push("from SMS".into()); }
     if x.reversed { bits.push("reversed, not counted".into()); }
     else if let Some(r) = &x.refunded { bits.push(format!("refunded {}", time::parse_iso(r).map(time::fmt).unwrap_or_default())); }
@@ -67,6 +66,18 @@ pub fn TxRow(x: Tx) -> Element {
     else if !x.t.counted && x.t.dir == "out" { bits.push("not counted".into()); }
     if !extra.is_empty() { bits.push(extra); }
     if let Some(n) = &x.note { bits.push(format!("“{}”", n)); }
+    (paid, bits)
+}
+
+/// One transaction as a row: payee, where and what, and anything you changed about it.
+#[component]
+pub fn TxRow(x: Tx) -> Element {
+    let _ = VER();
+    let (title, extra) = nice(&x.t.desc);
+    let (paid, more) = eng(|e| flags(e, &x, extra));
+    let mut bits = vec![eng(|e| acct_short(e, &x))];
+    bits.push(paid.unwrap_or_else(|| x.t.cat.clone()));
+    bits.extend(more);
     let inn = x.t.dir == "in";
     let cat = if inn && x.t.cat == "Money in" { "Money in".to_string() } else { x.t.cat.clone() };
     let id = x.t.id.clone();
@@ -74,6 +85,65 @@ pub fn TxRow(x: Tx) -> Element {
     rsx! {
         Row { icon: rsx! { CatIc { cat } }, title, detail: bits.join(" · "), value: amt_s(x.t.amt, if inn { "in" } else { "out" }), tone: if inn { "pos".to_string() } else { String::new() },
             sub: Engine::clock_of(x.t.ts), uncounted, onclick: move |_| *SHEET.write() = Some(format!("{}:{}", if x.t.sms { "sms" } else { "tx" }, id)) }
+    }
+}
+
+/// One transaction as a table line (a laptop): payee (with its time and anything about it), category, account,
+/// amount. Lit while its panel is open.
+#[component]
+fn TxLine(x: Tx, on: bool) -> Element {
+    let _ = VER();
+    let (title, extra) = nice(&x.t.desc);
+    let (acct, (paid, mut bits)) = eng(|e| (acct_short(e, &x), flags(e, &x, extra)));
+    if let Some(p) = paid { bits.insert(0, p); }
+    let clock = Engine::clock_of(x.t.ts);
+    if !clock.is_empty() { bits.insert(0, clock); }
+    let inn = x.t.dir == "in";
+    let cat = if inn && x.t.cat == "Money in" { "Money in".to_string() } else { x.t.cat.clone() };
+    let hue = cat_hue(&cat);
+    let id = x.t.id.clone();
+    let uncounted = !(x.t.counted || inn);
+    let cls = format!("txt-row{}{}", if on { " on" } else { "" }, if uncounted { " uncounted" } else { "" });
+    let detail = bits.join(" · ");
+    rsx! {
+        button { class: "{cls}", onclick: move |_| *SHEET.write() = Some(format!("{}:{}", if x.t.sms { "sms" } else { "tx" }, id)),
+            span { class: "c-payee",
+                CatIc { cat: cat.clone() }
+                span { class: "p-main", span { class: "p-t", title: "{title}", "{title}" } if !detail.is_empty() { span { class: "p-d", title: "{detail}", "{detail}" } } }
+            }
+            span { class: "c-cat", i { style: "background:{hue}" } span { "{cat}" } }
+            span { class: "c-acct", "{acct}" }
+            span { class: if inn { "c-amt t-pos" } else { "c-amt" }, {shown(&amt_s(x.t.amt, if inn { "in" } else { "out" }))} }
+        }
+    }
+}
+
+/// Beside the table: what the list holds (spent, money in) and its biggest categories; a category narrows the list.
+#[component]
+fn ListSummary(n: usize, spend: f64, inn: f64, cats: Vec<(String, f64)>) -> Element {
+    let top = cats.first().map(|c| c.1).unwrap_or(1.0).max(1.0);
+    rsx! {
+        section { class: "panel k-w list-sum",
+            div { class: "panel-head", h2 { "In this list" } div { class: "grow" } span { class: "avg", "{plural(n as i64, \"payment\")}" } }
+            div { class: "ls-figs",
+                div { span { "Spent" } b { {shown(&amt(spend))} } }
+                div { span { "Money in" } b { class: "t-pos", {shown(&amt(inn))} } }
+            }
+            if !cats.is_empty() {
+                h3 { class: "sub-h", "By category" }
+                div { class: "ls-cats",
+                    for (name, v) in cats.into_iter() {
+                        button { key: "{name}", class: "ls-cat", title: "Show only {name}", onclick: { let n = name.clone(); move |_| ACT.write().cat = n.clone() },
+                            CatIc { cat: name.clone() }
+                            span { class: "grow",
+                                span { class: "ls-row", span { class: "ls-n", "{name}" } b { {shown(&amt(v))} } }
+                                span { class: "bar", i { style: "width:{v / top * 100.0}%;background:{cat_hue(&name)}" } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -129,6 +199,77 @@ pub fn Activity() -> Element {
     let more = n.saturating_sub(shown());
     // the SMS payments still waiting for their email (when they count straight away they're in the list itself)
     let sms = if !crate::sms::counting() && (p.f.is_empty() || p.f == "out") && q().is_empty() && active.is_empty() { crate::sms::pending() } else { vec![] };
+    if WIDE() {
+        // what the list holds, for the column beside it
+        let (spend, inn, cats) = eng(|e| {
+            let spend = e.spend_of(&list).spend;
+            let inn: f64 = list.iter().filter(|x| x.t.dir == "in").map(|x| x.t.amt).sum();
+            let mut by: Vec<(String, f64)> = vec![];
+            for x in list.iter().filter(|x| x.t.out() && x.t.counted) {
+                match by.iter_mut().find(|c| c.0 == x.t.cat) { Some(c) => c.1 += x.t.amt, None => by.push((x.t.cat.clone(), x.t.amt)) }
+            }
+            by.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            by.truncate(6);
+            (spend, inn, by)
+        });
+        let sel = SHEET().and_then(|s| s.strip_prefix("tx:").map(String::from)).unwrap_or_default();
+        return rsx! {
+            div { class: "page wide-act",
+                div { class: "act-bar",
+                    div { class: "search",
+                        Icon { name: "search".to_string(), size: 18.0 }
+                        input { r#type: "text", placeholder: "Search payee, category, amount or note", aria_label: "Search transactions", value: "{q}",
+                            oninput: move |e| { q.set(e.value()); shown.set(60); } }
+                        if !q().is_empty() { button { class: "ib", aria_label: "Clear the search", onclick: move |_| q.set(String::new()), Icon { name: "close".to_string(), size: 16.0 } } }
+                        else { kbd { "/" } }
+                    }
+                    Chips { small: true, value: if p.f.is_empty() { "all".to_string() } else { p.f.clone() },
+                        options: FILTERS.iter().map(|(v, l)| opt(v, l)).collect::<Vec<_>>(),
+                        onchange: move |v: String| { shown.set(60); ACT.write().f = if v == "all" { String::new() } else { v }; } }
+                }
+                if !active.is_empty() {
+                    div { class: "active-f",
+                        for (k, v) in active.into_iter() {
+                            Chip { key: "{k}", small: true, on: true, removable: true, label: v.clone(), onclick: move |_| {
+                                shown.set(60);
+                                let mut a = ACT.write();
+                                match k { "cat" => a.cat.clear(), "card" => a.card.clear(), "acct" => a.acct.clear(), "m" => a.m.clear(), _ => a.d.clear() }
+                            } }
+                        }
+                    }
+                }
+                div { class: "cols",
+                    div { class: "col c8",
+                        if !sms.is_empty() {
+                            section { class: "panel k-tray",
+                                div { class: "rows",
+                                    DayHead { left: "From your SMS · waiting for the bank's email".to_string(), right: String::new() }
+                                    for x in sms.into_iter() { SmsRow { key: "{x.id}", x } }
+                                }
+                            }
+                        }
+                        section { class: "panel k-w txt-panel",
+                            if n == 0 {
+                                p { class: "note", style: "padding:32px 0;text-align:center", if data_in { "Nothing matches." } else { "Loading…" } }
+                            } else {
+                                div { class: "txt", role: "table",
+                                    div { class: "txt-head", span { class: "c-payee", "Payee" } span { class: "c-cat", "Category" } span { class: "c-acct", "Account" } span { class: "c-amt", "Amount" } }
+                                    for (key, head, rows) in items.into_iter() {
+                                        div { key: "h{key}", class: "txt-day", span { {head.split('\u{1}').next().unwrap_or("").to_string()} } span { {head.split('\u{1}').nth(1).unwrap_or("").to_string()} } }
+                                        for x in rows.into_iter() { TxLine { key: "{x.t.id}", on: x.t.id == sel, x } }
+                                    }
+                                }
+                            }
+                            if more > 0 {
+                                button { class: "btn b-ghost", style: "width:100%;margin-top:12px", onclick: move |_| shown.set(shown() + 120), "Show {more.min(120)} more of {n}" }
+                            }
+                        }
+                    }
+                    div { class: "col c4 stick", ListSummary { n, spend, inn, cats } }
+                }
+            }
+        };
+    }
     rsx! {
         div { class: "page one",
             div { class: "search rise", style: "--i:0",

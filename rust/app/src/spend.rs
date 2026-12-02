@@ -35,11 +35,13 @@ pub fn Spend() -> Element {
             (base.six.iter().cloned().map(|mut x| { x.cur = x.ym == ym; x }).collect::<Vec<_>>(), base.avg)
         } else { (s.six.clone(), s.avg) }
     };
-    rsx! {
-        div { class: "page",
-            div { class: "rise span", style: "--i:0;margin-bottom:10px", Chips { scroll: true, small: true, value: ym.clone(), options: opts, onchange: move |k| *MONTH.write() = k } }
-            // the blocks stay put when the month changes (they used to be rebuilt and fade in from nothing): the figures
-            // roll to the new month and the lists cross-fade
+    let wide = WIDE();
+    let months_row = rsx! {
+            div { class: "rise span months", style: "--i:0;margin-bottom:10px", Chips { scroll: !wide, small: true, value: ym.clone(), options: opts, onchange: move |k| *MONTH.write() = k } }
+    };
+    // the blocks stay put when the month changes (they used to be rebuilt and fade in from nothing): the figures roll to
+    // the new month and the lists cross-fade
+    let hero = rsx! {
             section { class: "panel k-d rise", style: "--i:1",
                 div { class: "d-l", "Spent in {name}" }
                 Odo { value: s.spend, class: "odo d-fig" }
@@ -52,8 +54,10 @@ pub fn Spend() -> Element {
                         sub: if s.is_cur { format!("by the {}", time::ordinal(s.up_to)) } else { "the whole month".to_string() } }
                 }
             }
+    };
+    let cats = rsx! {
             if !s.cats.is_empty() {
-                section { class: "panel k-tray rise", style: "--i:2",
+                section { class: "panel k-tray rise cats", style: "--i:2",
                     div { class: "panel-head", h2 { "Categories" } }
                     Donut { key: "{ym}", cats: s.cats.clone(), total: s.spend }
                     div { key: "{ym}", class: "rows swap",
@@ -74,6 +78,8 @@ pub fn Spend() -> Element {
             } else {
                 Panel { title: "Categories", i: 2, Note { "Nothing spent in {name} yet." } }
             }
+    };
+    let payees = rsx! {
             if !s.payees.is_empty() {
                 section { class: "panel k-tray rise", style: "--i:3",
                     div { class: "panel-head", h2 { "Where it went" } }
@@ -85,14 +91,26 @@ pub fn Spend() -> Element {
                     }
                 }
             }
+    };
+    let six = rsx! {
             Panel { title: "Six months", kind: "w", i: 4, right: win_avg.map(|a| rsx! { span { class: "avg", "average ", {shown(&amt(a))} } }),
                 Trend { six: win, avg: win_avg }
             }
-        }
+    };
+    // a laptop: the month's total beside six months, then the categories beside where it went
+    if wide {
+        return rsx! {
+            div { class: "page wide-spend",
+                {months_row}
+                div { class: "cols", div { class: "col c5", {hero} } div { class: "col c7", {six} } }
+                div { class: "cols", div { class: "col c7", {cats} } div { class: "col c5", {payees} } }
+            }
+        };
     }
+    rsx! { div { class: "page", {months_row} {hero} {cats} {payees} {six} } }
 }
 
-/// The categories as a ring, drawn round in turn.
+/// The categories as a ring, shown in one sweep from the top (two shutters turn away: style.css .dn-shut).
 #[component]
 fn Donut(cats: Vec<CatTotal>, total: f64) -> Element {
     let r = 42.0_f64;
@@ -100,21 +118,21 @@ fn Donut(cats: Vec<CatTotal>, total: f64) -> Element {
     let gap = if cats.len() > 1 { 1.6 } else { 0.0 };
     let mut off = 0.0;
     let n = cats.len();
-    let segs: Vec<(String, f64, f64, f64)> = cats.iter().map(|c| {
+    let segs: Vec<(String, f64, f64)> = cats.iter().map(|c| {
         let len = (c.amt / total * cc - gap).max(0.0);
         let o = off; off += c.amt / total * cc;
-        (cat_hue(&c.name).to_string(), len, o, o / cc)
+        (cat_hue(&c.name).to_string(), len, o)
     }).collect();
     rsx! {
         div { class: "donut",
             svg { width: "150", height: "150", view_box: "0 0 120 120",
                 circle { cx: "60", cy: "60", r: "42", fill: "none", stroke: "var(--inset2)", stroke_width: "16" }
-                for (k, (col, len, o, start)) in segs.into_iter().enumerate() {
-                    circle { key: "{k}", class: "dn-seg", cx: "60", cy: "60", r: "42", fill: "none", stroke: "{col}", stroke_width: "16",
-                        stroke_dasharray: "{len:.2} {cc - len:.2}", stroke_dashoffset: "{-o:.2}", transform: "rotate(-90 60 60)",
-                        style: "--len:{len:.2};--cc:{cc:.2};animation-delay:{80.0 + start * 900.0}ms" }
+                for (k, (col, len, o)) in segs.into_iter().enumerate() {
+                    circle { key: "{k}", cx: "60", cy: "60", r: "42", fill: "none", stroke: "{col}", stroke_width: "16",
+                        stroke_dasharray: "{len:.2} {cc - len:.2}", stroke_dashoffset: "{-o:.2}", transform: "rotate(-90 60 60)" }
                 }
             }
+            div { class: "dn-shut", div { class: "dn-h r", i {} } div { class: "dn-h l", i {} } }
             div { class: "dn-c", b { "{n}" } span { if n == 1 { "category" } else { "categories" } } }
         }
     }

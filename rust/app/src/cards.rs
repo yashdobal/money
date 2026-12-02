@@ -86,7 +86,7 @@ pub fn Cards() -> Element {
     let base = if n_un > 0 { 1 } else { 0 };
     let ncards = cards.len();
     rsx! {
-        div { class: "page",
+        div { class: if WIDE() { "page wide-cards" } else { "page" },
             if n_un > 0 {
                 Panel { title: if n_un == 1 { "A card payment needs its card".to_string() } else { format!("{} card payments need their card", n_un) }, i: 0,
                     Note { "These left your bank like a card bill, but no confirmation email said which card. Pick one." }
@@ -103,8 +103,13 @@ pub fn Cards() -> Element {
                     }
                 }
             }
-            if ncards > 0 { Summary { cards: cards.clone(), i: base } }
-            if ncards > 1 { BestToday { cards: cards.clone(), today, i: base + 1 } }
+            // a laptop: what's to pay beside the best card for today; then each card's face beside its bill
+            if WIDE() && ncards > 1 {
+                div { class: "cols", div { class: "col c7", Summary { cards: cards.clone(), i: base } } div { class: "col c5", BestToday { cards: cards.clone(), today, i: base + 1 } } }
+            } else {
+                if ncards > 0 { Summary { cards: cards.clone(), i: base } }
+                if ncards > 1 { BestToday { cards: cards.clone(), today, i: base + 1 } }
+            }
             for (i, c) in cards.into_iter().enumerate() {
                 div { key: "{c.key}", id: format!("card-{}", c.key), class: "cardblock", CardBlock { c: c.clone(), i, today } }
             }

@@ -58,6 +58,13 @@ fn badge(text: &str, tone: &str) -> Element { rsx! { span { class: "badge2 b-{to
 pub fn Trips() -> Element {
     let _ = VER();
     let m = eng(|e| e.trip_model());
+    // a laptop: your trip on the left, staying in view while you read what it takes on the right
+    if WIDE() {
+        return rsx! { div { class: "page wide-trips", div { class: "cols",
+            div { class: "col c5 stick", Trip { m: m.clone() } }
+            div { class: "col c7", Points { m: m.clone() } Airline { m: m.clone() } Best { m: m.clone() } Get { m: m.clone() } Foot { m } }
+        } } };
+    }
     rsx! { div { class: "page", Trip { m: m.clone() } Airline { m: m.clone() } Points { m: m.clone() } Best { m: m.clone() } Get { m: m.clone() } Foot { m } } }
 }
 

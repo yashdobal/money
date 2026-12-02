@@ -54,6 +54,14 @@ pub fn way_text(w: Option<&Way>) -> String {
 pub fn Rewards() -> Element {
     let _ = VER();
     let m = memo("rewards_model", |e| e.rewards_model());
+    // a laptop: what you earned and left on the table on the left; which card for a spend, your next card and how it
+    // counts on the right
+    if WIDE() {
+        return rsx! { div { class: "page wide-rew", div { class: "cols",
+            div { class: "col c6", ThisMonth { m: m.clone() } Missed { m: m.clone() } Goals { m: m.clone() } }
+            div { class: "col c6", SearchBox {} NextCard { m: m.clone() } Prefs { m } }
+        } } };
+    }
     rsx! { div { class: "page", ThisMonth { m: m.clone() } SearchBox {} Missed { m: m.clone() } NextCard { m: m.clone() } Goals { m: m.clone() } Prefs { m } } }
 }
 

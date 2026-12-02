@@ -1,6 +1,7 @@
 // The website (rust/dist, built by rust/build-web.sh) used like a person would, on the made-up demo data (?demo, as
 // if it were 8 Dec 2026): every tab and the sheets behind them, adding a payment, searching, editing one, hiding
-// amounts, the colour and theme choices, an address that opens a sheet, the phone's Back, and the laptop layout.
+// amounts, the colour and theme choices, an address that opens a sheet, the phone's Back, and the laptop: its sidebar
+// and header, the payments table with a payment open beside it, the keys (1–7, N, /, Esc), dark, 1024 to 1920 wide.
 // Fails on anything the page reports as broken (a crash, an error in the console). Saves a picture of every screen.
 //   node tools/ui/app.test.mjs [pictures folder]
 import { chromium } from "playwright";
@@ -270,15 +271,94 @@ await ok("inside the Android app: the phone's bars, its settings rows, and a pay
 });
 
 /* ---------------- a laptop ---------------- */
-await ok("a laptop: the sidebar and wide screens", async () => {
-  const lap = await page({ viewport: { width: 1366, height: 860 } });
+const lapTitle = (p) => p.locator(".main > .top .title").innerText();
+await ok("a laptop: the sidebar, the header, every page laid out side by side", async () => {
+  const lap = await page({ viewport: { width: 1440, height: 900 } });
   await open(lap);
+  assert.strictEqual(await lap.locator(".app.wide").count(), 1, "the laptop layout");
+  assert.match(await lap.locator(".safe-mini").innerText(), /Safe to spend\s*₹/, "Safe to spend in the sidebar");
+  assert.strictEqual(await lap.locator(".fab").count(), 0, "Add payment is in the header, not floating");
   for (const t of TABS) {
     await lap.locator("nav.dock").getByLabel(t, { exact: true }).click(); await lap.waitForTimeout(600);
+    assert.strictEqual((await lapTitle(lap)).trim(), t, "the header says " + t);
     await shot(lap, "laptop-" + t.toLowerCase());
   }
+  await lap.locator('[aria-label="Settings"]:visible').first().click(); await lap.waitForTimeout(600);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Settings");
+  assert.doesNotMatch(await lap.locator(".page").first().innerText(), /Vibration/, "a laptop can't vibrate");
+  await shot(lap, "laptop-settings");
   await healthy(lap, "laptop");
   await lap.context().close();
+});
+
+await ok("a laptop: payments as a table, one open beside the list, the keys", async () => {
+  const lap = await page({ viewport: { width: 1440, height: 900 } });
+  await open(lap);
+  await lap.keyboard.press("5"); await lap.waitForTimeout(600);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Activity", "5 opens Activity");
+  const rows = lap.locator(".txt-row");
+  assert.ok((await rows.count()) > 10, "the payments as a table");
+  assert.match(await lap.locator(".txt-head").innerText(), /Payee[\s\S]*Category[\s\S]*Account[\s\S]*Amount/);
+  await rows.nth(0).click(); await sheet(lap).waitFor();
+  const first = await lap.locator(".sheet .tx-payee").innerText();
+  await rows.nth(1).click(); await lap.waitForTimeout(400);
+  assert.notStrictEqual(await lap.locator(".sheet .tx-payee").innerText(), first, "the next payment opens in the same panel, straight from the list");
+  assert.strictEqual(await lap.locator(".txt-row.on").count(), 1, "the open one is lit");
+  await shot(lap, "laptop-activity-panel");
+  await lap.keyboard.press("2"); await lap.waitForTimeout(300);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Activity", "the page keys wait while a panel is open");
+  await lap.keyboard.press("Escape"); await lap.waitForTimeout(350);
+  assert.strictEqual(await sheet(lap).count(), 0, "Esc closes the panel");
+  // what's in the list: a category narrows it
+  const cat = (await lap.locator(".ls-cat .ls-n").first().innerText()).trim();
+  await lap.locator(".ls-cat").first().click(); await lap.waitForTimeout(400);
+  assert.match(await lap.locator(".active-f").innerText(), new RegExp(cat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "filtered to " + cat);
+  await lap.locator(".active-f .chip").first().click(); await lap.waitForTimeout(300);
+  // N adds a payment; the header button does too; / searches
+  await lap.keyboard.press("n"); await sheet(lap).waitFor();
+  assert.match(await sheet(lap).innerText(), /Add a payment/, "N opens Add a payment");
+  await shot(lap, "laptop-add");
+  await lap.keyboard.press("Escape"); await lap.waitForTimeout(350);
+  await lap.keyboard.press("2"); await lap.waitForTimeout(500);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Plan", "2 opens Plan");
+  await lap.locator(".add-top").click(); await sheet(lap).waitFor();
+  assert.match(await sheet(lap).innerText(), /Add a payment/);
+  await lap.locator("nav.dock").getByLabel("Cards", { exact: true }).click(); await lap.waitForTimeout(500);
+  assert.strictEqual(await sheet(lap).count(), 0, "going to another page closes the panel");
+  await lap.keyboard.press("/"); await lap.waitForTimeout(500);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Activity", "/ opens Activity");
+  assert.ok(await lap.evaluate(() => !!document.activeElement && !!document.activeElement.closest(".search")), "and puts you in the search");
+  await lap.keyboard.type("Swiggy"); await lap.waitForTimeout(400);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Activity", "typing in the search is just typing");
+  assert.ok((await rows.count()) >= 1 && (await rows.count()) < 40, "the search narrows the table");
+  await lap.locator(".safe-mini").click(); await lap.waitForTimeout(500);
+  assert.strictEqual((await lapTitle(lap)).trim(), "Today", "Safe to spend in the sidebar opens Today");
+  await healthy(lap, "laptop keys");
+  await lap.context().close();
+});
+
+await ok("a laptop in dark, and every laptop width without sideways scrolling", async () => {
+  const dk = await page({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  await open(dk);
+  await shot(dk, "laptop-dark-today");
+  await dk.locator("nav.dock").getByLabel("Activity", { exact: true }).click(); await dk.waitForTimeout(600);
+  await shot(dk, "laptop-dark-activity");
+  await dk.locator("nav.dock").getByLabel("Cards", { exact: true }).click(); await dk.waitForTimeout(600);
+  await shot(dk, "laptop-dark-cards");
+  await healthy(dk, "laptop dark");
+  await dk.context().close();
+  for (const [w, h] of [[1024, 700], [1280, 800], [1920, 1080]]) {
+    const lap = await page({ viewport: { width: w, height: h } });
+    await open(lap);
+    for (const t of TABS) {
+      await lap.locator("nav.dock").getByLabel(t, { exact: true }).click(); await lap.waitForTimeout(450);
+      const over = await lap.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(over <= 0, `${w} px wide: ${t} scrolls sideways by ${over} px`);
+    }
+    if (w === 1024) { await lap.locator("nav.dock").getByLabel("Today", { exact: true }).click(); await lap.waitForTimeout(500); await shot(lap, "laptop-1024-today"); }
+    await healthy(lap, `laptop ${w}`);
+    await lap.context().close();
+  }
 });
 
 await healthy(phone, "the end");

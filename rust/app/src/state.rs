@@ -48,6 +48,20 @@ pub static BUSY: GlobalSignal<bool> = Signal::global(|| false);
 pub static HIDDEN: GlobalSignal<bool> = Signal::global(|| false);
 pub static SHEET: GlobalSignal<Option<String>> = Signal::global(|| None);
 pub static TAB: GlobalSignal<usize> = Signal::global(|| 0);
+/// A laptop-sized window (1024 px wide or more): a sidebar, a header with each page's actions, pages laid out side by
+/// side, and sheets opening as a panel on the right. Follows the window as it's resized.
+pub static WIDE: GlobalSignal<bool> = Signal::global(wide_now);
+fn wide_query() -> Option<web_sys::MediaQueryList> { web_sys::window()?.match_media("(min-width: 1024px)").ok()? }
+fn wide_now() -> bool { wide_query().map(|m| m.matches()).unwrap_or(false) }
+/// Keeps WIDE true to the window's width.
+pub fn watch_wide() {
+    use wasm_bindgen::{closure::Closure, JsCast};
+    let Some(mq) = wide_query() else { return };
+    let rt = dioxus::core::Runtime::current();
+    let f = Closure::<dyn Fn()>::new(move || rt.in_scope(ScopeId::ROOT, || { let w = wide_now(); if *WIDE.peek() != w { *WIDE.write() = w; } }));
+    let _ = mq.add_event_listener_with_callback("change", f.as_ref().unchecked_ref());
+    f.forget();
+}
 /// Made-up data (?demo), for trying the app and for the checks.
 pub static DEMO: GlobalSignal<bool> = Signal::global(|| false);
 

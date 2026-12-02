@@ -18,7 +18,10 @@ saved with your account (and set in the app); every test runs on invented data.
   each number with its source and the day it was checked.
 - `rust/app` is the app (Dioxus, compiled to WebAssembly). `rust/build-web.sh` builds it with `rust/web` (the page,
   the look in `style.css`, fonts, icons, the service worker) into `rust/dist`: that is the website, and the Android
-  app carries the same build inside it. See `rust/README.md`.
+  app carries the same build inside it, so both have every feature. In a window 1024 px wide or more (a laptop) the
+  same app lays itself out for the screen: a sidebar, a header with each page's actions, pages side by side, payments
+  as a table, and details in a panel beside the page; keys 1–7 for the pages, N to add a payment, / to search, Esc
+  to close. See `rust/README.md`.
 - `rust/server` is the same engine for the server: `rust/server/build.sh` compiles it into
   `supabase/functions/_shared/money/`, and the functions use it for the home-screen widget's numbers and the 9 PM
   summary, so they are always the app's own figures.

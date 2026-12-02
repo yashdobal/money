@@ -120,8 +120,9 @@ pub fn Settings() -> Element {
     let bal_detail = match &bb { Some(b) => b.parts.iter().map(|p| format!("{}{}", p.name, if p.set { format!(" {}", if hidden { "₹••••".into() } else { money(p.bal) }) } else { " not set".into() })).collect::<Vec<_>>().join(" · "),
         None => if banks > 0 { format!("{}, not set yet", bank_names) } else { "add your banks first".into() } };
     let last = last_run.map(|t| { let p = time::parts(t); format!("{} · {} {}, {}", ago, p.d, ym_short(&time::ym_of(t)), Engine_clock(t)) }).unwrap_or_else(|| "not yet".into());
+    let wide = WIDE();
     rsx! {
-        div { class: "page",
+        div { class: if wide { "page wide-set" } else { "page" },
             Group { title: "Appearance", i: 0,
                 SetRow { icon: "palette", title: "Theme", right: rsx! { Seg { value: theme(), onchange: move |v: String| { set_theme(&v); theme.set(v); bump(); }, options: vec![opt("auto", "Auto"), opt("light", "Light"), opt("dark", "Dark")] } } }
                 Colours {}
@@ -131,8 +132,8 @@ pub fn Settings() -> Element {
                 }
                 SetRow { icon: "eyeOff", title: "Hide amounts", detail: "shows dots in place of every amount until you tap the eye",
                     right: rsx! { Switch { on: hidden, label: "Hide amounts", onchange: move |v| set_hidden(v) } } }
-                // a laptop's browser can't vibrate: the switch shows only where it can
-                if crate::haptics::available() {
+                // a laptop can't vibrate: the switch shows only where it can (a phone's browser, the app)
+                if crate::haptics::available() && !wide {
                     SetRow { icon: "phone", title: "Vibration", detail: "a light buzz as you pick, drag and save",
                         right: rsx! { Switch { on: buzz(), label: "Vibration", onchange: move |v: bool| { crate::haptics::set_enabled(v); buzz.set(v); } } } }
                 }

@@ -21,7 +21,6 @@ mod txsheets;
 
 use dioxus::prelude::*;
 use state::{Phase, PHASE};
-use wasm_bindgen::JsCast;
 
 fn main() {
     install_panic_hook();
@@ -52,6 +51,8 @@ fn App() -> Element {
     use_hook(routes);
     use_hook(lock::start);
     use_hook(native::start);
+    use_hook(state::watch_wide);
+    use_hook(keys);
     if lock::LOCKED() { return rsx! { lock::PinLock {} }; }
     let mut slow = use_signal(|| false);
     use_future(move || async move { gloo_timers::future::TimeoutFuture::new(12_000).await; slow.set(true); });
@@ -95,6 +96,43 @@ fn routes() {
     let rt = dioxus::core::Runtime::current();
     let f = Closure::<dyn Fn()>::new(move || rt.in_scope(ScopeId::ROOT, take));
     if let Some(w) = web_sys::window() { let _ = w.add_event_listener_with_callback("hashchange", f.as_ref().unchecked_ref()); }
+    f.forget();
+}
+
+/// Keyboard shortcuts (for a laptop): 1–7 the pages, N add a payment, / search Activity, Esc closes the open panel.
+/// Not while typing in a field, and only Esc while a panel is open.
+fn keys() {
+    use wasm_bindgen::prelude::*;
+    let rt = dioxus::core::Runtime::current();
+    let f = Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |ev: web_sys::KeyboardEvent| {
+        rt.in_scope(ScopeId::ROOT, || {
+            if !matches!(*PHASE.peek(), Phase::Ready) || *lock::LOCKED.peek() { return; }
+            let k = ev.key();
+            if k == "Escape" {
+                if state::SHEET.peek().is_some() { *state::SHEET.write() = None; ev.prevent_default(); }
+                return;
+            }
+            if ev.ctrl_key() || ev.meta_key() || ev.alt_key() || state::SHEET.peek().is_some() { return; }
+            let typing = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .map(|el| matches!(el.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") || el.has_attribute("contenteditable")).unwrap_or(false);
+            if typing { return; }
+            match k.as_str() {
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" => { let i = k.parse::<usize>().unwrap() - 1; if *state::TAB.peek() != i { *state::TAB.write() = i; } }
+                "n" | "N" => { *state::SHEET.write() = Some("add".into()); }
+                "/" => {
+                    ev.prevent_default();
+                    *state::TAB.write() = 4;
+                    dioxus::core::spawn_forever(async {
+                        gloo_timers::future::TimeoutFuture::new(80).await;
+                        let el = web_sys::window().and_then(|w| w.document()).and_then(|d| d.query_selector(".search input").ok().flatten());
+                        if let Some(el) = el.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) { let _ = el.focus(); }
+                    });
+                }
+                _ => {}
+            }
+        })
+    });
+    if let Some(d) = web_sys::window().and_then(|w| w.document()) { let _ = d.add_event_listener_with_callback("keydown", f.as_ref().unchecked_ref()); }
     f.forget();
 }
 

@@ -2,7 +2,7 @@
 //! month.
 
 use crate::kit::*;
-use crate::state::{eng, SHEET, TAB, VER};
+use crate::state::{eng, SHEET, TAB, VER, WIDE};
 use dioxus::prelude::*;
 use money_core::engine::{CardState, Chart, Hero};
 use money_core::time::{self, Ms};
@@ -23,9 +23,7 @@ pub fn Today() -> Element {
         let n = tx.iter().filter(|x| x.t.out() && x.t.counted).count();
         (cards, hero, net, att, spent, n, td)
     });
-    rsx! {
-        div { class: "page",
-            HeroCard { hero: hero.clone() }
+    let attention = rsx! {
             if !att.is_empty() {
                 Panel { title: "Needs attention", i: 1,
                     div { class: "rows",
@@ -37,11 +35,32 @@ pub fn Today() -> Element {
                     }
                 }
             }
+    };
+    let tiles = rsx! {
             div { class: "tray two rise", style: "--i:2",
                 Tile { label: "Where you stand", value: net.as_ref().map(|n| amt(n.now)).unwrap_or("—".into()), tone: if net.as_ref().map(|n| n.now < 0.0).unwrap_or(false) { "alert".to_string() } else { String::new() },
                     sub: if net.is_some() { "after every card".to_string() } else { "set your bank balance".to_string() }, onclick: move |_| open("net") }
                 Tile { label: "Spent today", value: amt(spent), sub: if n_today > 0 { plural(n_today as i64, "payment") } else { "nothing yet".to_string() }, onclick: move |_| *TAB.write() = 4 }
             }
+    };
+    // a laptop: Safe to spend across the top, then what's coming and a usual month beside what needs attention, the
+    // two tiles and the bank balance
+    if WIDE() {
+        return rsx! {
+            div { class: "page wide-today",
+                HeroCard { hero: hero.clone() }
+                div { class: "cols",
+                    div { class: "col c7", ComingUp { cards: cards.clone(), hero: hero.clone(), today } Usual {} }
+                    div { class: "col c5", {attention} {tiles} BankPanel { hero: hero.clone() } }
+                }
+            }
+        };
+    }
+    rsx! {
+        div { class: "page",
+            HeroCard { hero: hero.clone() }
+            {attention}
+            {tiles}
             ComingUp { cards: cards.clone(), hero: hero.clone(), today }
             BankPanel { hero: hero.clone() }
             Usual {}
@@ -125,7 +144,7 @@ fn HeroChart(c: Chart, start: f64) -> Element {
                 for (i, px) in paydays.iter().enumerate() { line { key: "{i}", x1: "{px}", x2: "{px}", y1: "0", y2: "{h}", stroke: "rgba(255,255,255,0.12)", stroke_width: "1", vector_effect: "non-scaling-stroke" } }
                 path { class: "hc-line", d: "{d}", fill: "none", stroke: "#EDEDEB", stroke_width: "2", stroke_linejoin: "round", path_length: "1", vector_effect: "non-scaling-stroke" }
             }
-            span { class: if short { "hc-low short" } else { "hc-low" }, style: "left:{lx / w * 100.0}%; top:{ly}px" }
+            span { class: if short { "hc-low short" } else { "hc-low" }, style: "left:{lx / w * 100.0}%; top:calc(var(--ch, 96px) * {ly / h})" }
             div { class: "hc-axis", span { "Today" } span { {time::fmt(c.to - 86_400_000)} } }
         }
     }

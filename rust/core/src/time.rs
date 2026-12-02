@@ -92,6 +92,12 @@ pub fn fmt(ms: Ms) -> String { let p = parts(ms); format!("{} {}", p.d, MON[p.m 
 pub fn fmt_y(ms: Ms) -> String { format!("{} {}", fmt(ms), year(ms)) }
 /// "Thu 5 Nov".
 pub fn fmt_d(ms: Ms) -> String { format!("{} {}", DOW[dow(ms) as usize], fmt(ms)) }
+/// "Tuesday, 8 December" (a laptop page's date line).
+pub fn fmt_long(ms: Ms) -> String {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    let p = parts(ms);
+    format!("{}, {} {}", DAYS[dow(ms) as usize], p.d, MONFULL[p.m as usize])
+}
 /// Whole days from a to b (local days).
 pub fn days(a: Ms, b: Ms) -> i32 { (((sod(b) - sod(a)) as f64) / DAY as f64).round() as i32 }
 pub fn ordinal(n: i32) -> String {
