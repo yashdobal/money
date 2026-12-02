@@ -142,7 +142,7 @@ fn HeroChart(c: Chart, start: f64) -> Element {
                 path { class: "hc-area", d: "{area}", fill: "url(#hcFill)" }
                 line { x1: "0", x2: "{w}", y1: "{zero}", y2: "{zero}", stroke: "rgba(255,255,255,0.35)", stroke_width: "1", stroke_dasharray: "3 4", vector_effect: "non-scaling-stroke" }
                 for (i, px) in paydays.iter().enumerate() { line { key: "{i}", x1: "{px}", x2: "{px}", y1: "0", y2: "{h}", stroke: "rgba(255,255,255,0.12)", stroke_width: "1", vector_effect: "non-scaling-stroke" } }
-                path { class: "hc-line", d: "{d}", fill: "none", stroke: "#EDEDEB", stroke_width: "2", stroke_linejoin: "round", path_length: "1", vector_effect: "non-scaling-stroke" }
+                path { class: "hc-line", d: "{d}", fill: "none", stroke: "#EDEDEB", stroke_width: "2", stroke_linejoin: "round", vector_effect: "non-scaling-stroke" }
             }
             span { class: if short { "hc-low short" } else { "hc-low" }, style: "left:{lx / w * 100.0}%; top:calc(var(--ch, 96px) * {ly / h})" }
             div { class: "hc-axis", span { "Today" } span { {time::fmt(c.to - 86_400_000)} } }
@@ -243,7 +243,7 @@ pub fn BankChart(pts: Vec<(Ms, f64)>, ahead: Vec<(Ms, f64)>) -> Element {
             svg { view_box: "0 0 {w} {h}", preserve_aspect_ratio: "none", width: "100%", height: "{h}",
                 defs { linearGradient { id: "bcFill", x1: "0", x2: "0", y1: "0", y2: "1", stop { offset: "0", stop_color: "var(--accent)", stop_opacity: "0.22" } stop { offset: "1", stop_color: "var(--accent)", stop_opacity: "0" } } }
                 path { d: "{area}", fill: "url(#bcFill)" }
-                path { class: "bc-line", d: "{line}", fill: "none", stroke: "var(--accent)", stroke_width: "2", stroke_linejoin: "round", path_length: "1", vector_effect: "non-scaling-stroke" }
+                path { class: "bc-line", d: "{line}", fill: "none", stroke: "var(--accent)", stroke_width: "2", stroke_linejoin: "round", vector_effect: "non-scaling-stroke" }
                 if !ahead_d.is_empty() { path { d: "{ahead_d}", fill: "none", stroke: "var(--ink3)", stroke_width: "1.6", stroke_dasharray: "4 4", vector_effect: "non-scaling-stroke" } }
             }
         }

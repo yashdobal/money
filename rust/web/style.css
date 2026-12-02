@@ -158,9 +158,13 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .hero-line.warn { color: #E8C27A; }
 .hero-chart { position: relative; margin-top: 16px; --ch: 96px; }
 .hero-chart svg { display: block; overflow: visible; height: var(--ch); }
-.hc-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1100ms var(--spring) 200ms forwards; }
+/* the charts draw in from the left: the whole picture is uncovered (a dash the path's length drew only part of a line
+   stretched wider than its 320 units, as on a laptop) */
+.hero-chart svg { animation: uncover 1100ms var(--spring) 200ms both; }
+.bank-chart svg { animation: uncover 1000ms var(--spring) 250ms both; }
+@keyframes uncover { from { clip-path: inset(-6px 100% -6px -6px); } to { clip-path: inset(-6px -6px -6px -6px); } }
+@media (prefers-reduced-motion: reduce) { .hero-chart svg, .bank-chart svg { animation: none; } }
 .hc-area { opacity: 0; animation: fade 700ms ease 600ms forwards; }
-@keyframes draw { to { stroke-dashoffset: 0; } }
 @keyframes fade { to { opacity: 1; } }
 .hc-low { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 4px; background: #EDEDEB; box-shadow: 0 0 0 2px var(--hero); }
 .hc-low.short { background: #FF8F80; }
@@ -189,7 +193,6 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .small1 { font-size: 13px; line-height: 17px; color: var(--ink3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bank-chart { margin-top: 12px; }
 .bank-chart svg { display: block; overflow: visible; }
-.bc-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1000ms var(--spring) 250ms forwards; }
 .bank-keys { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 4px; margin-top: 10px; font-size: 13px; color: var(--ink2); }
 .bank-keys span { display: inline-flex; align-items: center; gap: 6px; }
 .key-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--accent); }
