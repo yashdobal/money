@@ -73,6 +73,8 @@ jobs:
         continue-on-error: true
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          # the built website too (as it goes live; nothing private in it), to try a change in look on the real build
+          mkdir -p site-shots && rm -rf site-shots/dist && cp -r rust/dist site-shots/dist
           cd site-shots
           echo "From ${{ github.sha }} on ${{ github.ref_name }}" > README.txt
           git init -q -b ci-site-shots

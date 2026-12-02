@@ -72,12 +72,13 @@ impl Engine {
         if let Some(d) = pst.as_ref().filter(|s| !s.due.is_empty()).and_then(|s| parse_iso(&s.due)) { c.prev_due = d; }
         let win_start = if pre_first || is_first { NEG_INF } else { end_of(c.prev_stmt) };
         let win_end = end_of(c.stmt);
-        let mine = |t: &Tx| members.iter().any(|m| *m == t.account);
+        // the card's own alerts, and what you added by hand on this card (a charge, or money in: a refund, cashback)
+        let added = self.manual_card_tx(g, &members);
+        let lines: Vec<&Tx> = self.tx.iter().filter(|t| members.iter().any(|m| *m == t.account)).chain(added.iter()).collect();
 
         let (mut billed_alerts, mut unbilled, mut refunds) = (0.0, 0.0, 0.0);
         let mut by_card: Vec<(String, f64)> = members.iter().map(|m| (m.clone(), 0.0)).collect();
-        for t in &self.tx {
-            if !mine(t) { continue; }
+        for t in lines.iter().copied() {
             let amt = if t.out() { t.amt } else { -t.amt };
             if !t.out() && (pre_first || t.ts > win_end) { refunds += t.amt; }
             if pre_first || t.ts > win_end {
@@ -90,7 +91,7 @@ impl Engine {
         let ov = self.override_for(g, c.stmt);
         let source = if ov.is_some() { "you".to_string() } else if let Some(s) = &st { s.src.clone() } else { "alerts".to_string() };
         let billed = if pre_first { 0.0 } else if let Some(o) = ov { o } else if let Some(s) = &st { s.amt } else { billed_alerts };
-        let spend_in = |a: Ms, b: Ms| self.tx.iter().filter(|t| mine(t) && t.ts > a && t.ts <= b).map(|t| if t.out() { t.amt } else { -t.amt }).sum::<f64>();
+        let spend_in = |a: Ms, b: Ms| lines.iter().filter(|t| t.ts > a && t.ts <= b).map(|t| if t.out() { t.amt } else { -t.amt }).sum::<f64>();
         let pay_in = |a: Ms, b: Ms| self.eff_payments.iter().filter(|p| p.group == g && p.ts > a && p.ts <= b).map(|p| p.amt).sum::<f64>();
 
         let (from, paid, prev_unpaid);
@@ -123,8 +124,8 @@ impl Engine {
         let mut others_from = POS_INF;
         let mut others_in = |a: Ms, b: Ms| {
             let mut s = 0.0;
-            for t in &self.tx {
-                if !mine(t) || !t.out() || !(t.ts > a && t.ts <= b) { continue; }
+            for t in lines.iter() {
+                if !t.out() || !(t.ts > a && t.ts <= b) { continue; }
                 if !self.note_of(&t.id).map(|n| n.for_someone_else).unwrap_or(false) { continue; }
                 others_from = others_from.min(t.ts); s += t.amt;
             }
@@ -137,6 +138,14 @@ impl Engine {
             min_due: st.as_ref().and_then(|s| s.min).filter(|m| *m != 0.0), st, has_override: ov.is_some(), from, prev_unpaid, refunds, to_billed, billed_left,
             pre_first, unbilled, by_card, to_unbilled, unbilled_left, credit, paid, owed: billed_left + unbilled_left, due_in,
             others_billed, others_unbilled, others_from, state: if billed_left < 0.5 { "settled" } else { urgency(due_in) }, back: 0.0 }
+    }
+
+    /// What you added by hand on a card account, shaped like the card's alerts (on its first card): a charge the bank
+    /// didn't email, or money in (a refund, cashback). Bill payments you add are payments (add_payment), not these.
+    pub fn manual_card_tx(&self, g: &str, members: &[String]) -> Vec<Tx> {
+        let Some(first) = members.first() else { return vec![] };
+        self.manual.iter().filter(|m| m.acct == g).map(|m| Tx { id: m.id.clone(), ts: self.manual_when(m), day: m.d, ym: m.ym.clone(), account: first.clone(),
+            kind: "card".into(), desc: m.t.clone(), cat: m.c.clone(), amt: m.amt, dir: if m.dir == "in" { "in".into() } else { "out".into() }, ..Default::default() }).collect()
     }
 
     pub fn owed_back(&self, cards: &[CardState]) -> OwedBack {

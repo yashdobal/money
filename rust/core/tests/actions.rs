@@ -92,8 +92,9 @@ fn same_changes_as_recorded() {
     e.clock = Some(at);
     e.ingest(&shape::shape_data(&shape::rows_from_fixture(&fixture)));
     let steps = script["steps"].as_array().unwrap();
-    assert_eq!(steps.len(), expected.len());
-    for (i, (step, js)) in steps.iter().zip(&expected).enumerate() {
+    if !updating() { assert_eq!(steps.len(), expected.len(), "a step was added or taken out: record again (UPDATE_GOLDEN=1)"); }
+    for (i, step) in steps.iter().enumerate() {
+        let js = expected.get(i).unwrap_or(&Value::Null);
         e.clock = Some(at + i as i64 * 1000);
         let st = step.as_array().unwrap();
         let name = st[0].as_str().unwrap();

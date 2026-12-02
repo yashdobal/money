@@ -246,8 +246,12 @@ pub fn SmsSheet(id: String) -> Element {
     }
 }
 
-/// Add money the alerts missed: out (a payment) or in (salary, from someone, paid back, a refund). `sms`: filled in
-/// from that SMS payment (which then drops away).
+/// Money in on a card: a bill payment from somewhere the emails don't cover (a payment, not spending), a refund, or
+/// cashback (both come off what the card owes and off your spending).
+const CARD_IN: [(&str, &str); 3] = [("Card payment", "Bill payment"), ("Refunds", "Refund"), ("Other income", "Cashback or other")];
+
+/// Add money the alerts missed: out (a payment) or in (salary, from someone, paid back, a refund; on a card, a bill
+/// payment, a refund or cashback). `sms`: filled in from that SMS payment (which then drops away).
 #[component]
 pub fn AddSheet(#[props(default)] sms: String) -> Element {
     let _ = VER();
@@ -259,8 +263,11 @@ pub fn AddSheet(#[props(default)] sms: String) -> Element {
     });
     let first_bank = banks.first().map(|b| b.0.clone()).unwrap_or("cash".into());
     let pre_acct = pre.as_ref().and_then(|p| p.acct_key.clone());
-    let pre_bank = pre_acct.clone().filter(|k| banks.iter().any(|b| &b.0 == k));
-    let second = pre_bank.unwrap_or_else(|| if banks.len() > 1 { banks[1].0.clone() } else { first_bank.clone() });
+    let pre_in = pre_acct.clone().filter(|k| banks.iter().any(|b| &b.0 == k) || groups.iter().any(|g| &g.0 == k));
+    let second = pre_in.unwrap_or_else(|| if banks.len() > 1 { banks[1].0.clone() } else { first_bank.clone() });
+    let card_keys: Vec<String> = groups.iter().map(|g| g.0.clone()).collect();
+    let on_card = { let k = card_keys.clone(); move |v: &str| k.iter().any(|g| g == v) };
+    let card0 = on_card(&second);
     let p0 = pre.clone();
     let mut dir = use_signal(move || p0.as_ref().map(|p| p.dir.clone()).unwrap_or_else(|| "out".to_string()));
     let p1 = pre.clone();
@@ -270,7 +277,7 @@ pub fn AddSheet(#[props(default)] sms: String) -> Element {
     let mut cat = use_signal(|| "Food & dining".to_string());
     let fb = pre_acct.unwrap_or_else(|| first_bank.clone());
     let mut acct = use_signal(move || fb.clone());
-    let mut kind = use_signal(|| "Salary".to_string());
+    let mut kind = use_signal(move || if card0 { "Card payment" } else { "Salary" }.to_string());
     let mut into = use_signal(move || second.clone());
     let pre_day = pre.as_ref().map(|p| time::iso(p.ts));
     let pd = pre_day.clone();
@@ -281,44 +288,73 @@ pub fn AddSheet(#[props(default)] sms: String) -> Element {
     let from_sms = sms.clone();
     let mut err = use_signal(|| (String::new(), String::new()));
     let ph = |k: &str| match k { "Salary" => "Salary from work", "Money in" => "Who sent it", "Paid back" => "A friend, for dinner", "Refunds" => "A shop's refund", _ => "What it's for" };
+    let card_in = on_card(&into());
+    let bill = card_in && kind() == "Card payment";
     let accts: Vec<Opt> = banks.iter().map(|b| opt(&b.0, &format!("{} (UPI)", b.1))).chain(groups.iter().map(|g| opt(&g.0, &g.1))).chain(std::iter::once(opt("cash", "Cash"))).collect();
-    let intos: Vec<Opt> = banks.iter().map(|b| opt(&b.0, &b.2)).chain(std::iter::once(opt("cash", "Cash"))).collect();
+    let intos: Vec<Opt> = banks.iter().map(|b| opt(&b.0, &b.2)).chain(groups.iter().map(|g| opt(&g.0, &g.1))).chain(std::iter::once(opt("cash", "Cash"))).collect();
+    let card_name = groups.iter().find(|g| g.0 == into()).map(|g| g.1.clone()).unwrap_or_default();
     let (td, yd) = (today.clone(), yest.clone());
+    let (cn, oc) = (card_name.clone(), on_card.clone());
     let save = move |_| {
         let v = money_core::engine::parse_float(&value());
         if !(v > 0.0) { err.set(("Enter the amount".into(), String::new())); return; }
         let inn = dir() == "in";
-        let words = { let w = desc().trim().to_string(); if !w.is_empty() || !inn { w } else { IN_PICK.iter().find(|q| q.0 == kind()).map(|q| q.1).unwrap_or("Money in").to_string() } };
-        if words.is_empty() { err.set((String::new(), "Say what it was for".into())); return; }
         let d = match when().as_str() { "today" => td.clone(), "yest" => yd.clone(), _ => date() };
+        // a payment towards a card's bill is a payment to that card, not money in to spend
+        if inn && oc(&into()) && kind() == "Card payment" {
+            let g = into();
+            let owed = |e: &money_core::Engine| e.all_cards().into_iter().find(|x| x.key == g).map(|x| x.billed_left).unwrap_or(0.0);
+            let was = eng(|e| owed(e)) >= 0.5;
+            let msg = act(|e| e.add_payment(&g, &d, &value()));
+            if !msg.is_empty() { return fail(msg); }
+            if !from_sms.is_empty() { crate::sms::dismiss(&from_sms); }
+            let cleared = was && eng(|e| owed(e)) < 0.5;
+            close();
+            toast(if cleared { format!("{} bill paid in full", cn) } else { format!("{} payment to {} recorded", rup(v), cn) }, "");
+            return;
+        }
+        let pick = if oc(&into()) { &CARD_IN[..] } else { &IN_PICK[..] };
+        let words = { let w = desc().trim().to_string(); if !w.is_empty() || !inn { w } else { pick.iter().find(|q| q.0 == kind()).map(|q| if q.0 == "Other income" && oc(&into()) { "Cashback" } else { q.1 }).unwrap_or("Money in").to_string() } };
+        if words.is_empty() { err.set((String::new(), "Say what it was for".into())); return; }
         let msg = if inn { act(|e| e.add_manual(&words, &value(), &kind(), &d, &into(), "in")) } else { act(|e| e.add_manual(&words, &value(), &cat(), &d, &acct(), "")) };
         if !msg.is_empty() { return fail(msg); }
         if !from_sms.is_empty() { crate::sms::dismiss(&from_sms); }
         close();
         toast(if inn { format!("Added {} in", rup(v)) } else { format!("Added {}", rup(v)) }, "");
     };
+    let oc2 = on_card.clone();
     let inn = dir() == "in";
     rsx! {
         h2 { class: "sheet-t", "Add a payment" }
         Seg { full: true, value: dir(), onchange: move |v| dir.set(v), options: vec![opt("out", "Money out"), opt("in", "Money in")] }
         Field { big: true, prefix: "₹", value: value(), numeric: true, placeholder: "0", label: "Amount (₹)", error: err().0, oninput: move |t| { value.set(t); err.set(Default::default()); } }
-        Field { label: if inn { "From / what for" } else { "What for" }, value: desc(), placeholder: if inn { ph(&kind()) } else { "Auto to office" }, error: err().1,
-            oninput: move |t| { desc.set(t); err.set(Default::default()); } }
+        if !(inn && bill) {
+            Field { label: if inn { "From / what for" } else { "What for" }, value: desc(), placeholder: if inn { if card_in && kind() == "Other income" { "Cashback" } else { ph(&kind()) } } else { "Auto to office" }, error: err().1,
+                oninput: move |t| { desc.set(t); err.set(Default::default()); } }
+        }
         if !inn {
             SubHead { text: "Category" }
             Chips { value: cat(), onchange: move |v| cat.set(v), options: spend_cats().into_iter().filter(|c| !c.contains("unknown")).map(cat_opt).collect::<Vec<_>>() }
             SubHead { text: "Paid with" }
             Chips { value: acct(), onchange: move |v| acct.set(v), options: accts }
         } else {
-            SubHead { text: "What is it" }
-            Chips { value: kind(), onchange: move |v| kind.set(v), options: IN_PICK.iter().map(|(v, l)| Opt { v: v.to_string(), label: l.to_string(), icon: cat_icon(v), hue: cat_hue(v).into() }).collect::<Vec<_>>() }
             SubHead { text: "Received in" }
-            Chips { value: into(), onchange: move |v| into.set(v), options: intos }
-            Note { "A salary added here counts as that month's salary, and money into a bank goes into its balance." }
+            Chips { value: into(), onchange: move |v: String| {
+                // the kinds differ for a card: keep the one picked when it fits, else the first that does
+                let (now_card, k) = (oc2(&v), kind());
+                if now_card && !CARD_IN.iter().any(|q| q.0 == k) { kind.set("Card payment".into()); }
+                if !now_card && !IN_PICK.iter().any(|q| q.0 == k) { kind.set("Salary".into()); }
+                into.set(v);
+            }, options: intos }
+            SubHead { text: "What is it" }
+            Chips { value: kind(), onchange: move |v| kind.set(v), options: (if card_in { &CARD_IN[..] } else { &IN_PICK[..] }).iter().map(|(v, l)| Opt { v: v.to_string(), label: l.to_string(), icon: cat_icon(v), hue: cat_hue(v).into() }).collect::<Vec<_>>() }
+            if bill { Note { "A payment towards the {card_name} bill, from somewhere these emails don't cover. A payment from your bank account is found by itself." } }
+            else if card_in { Note { "Money back on {card_name} comes off what the card owes, and off your spending." } }
+            else { Note { "A salary added here counts as that month's salary, and money into a bank goes into its balance." } }
         }
         SubHead { text: "When" }
         Chips { value: when(), onchange: move |v| when.set(v), options: vec![opt("today", "Today"), opt("yest", "Yesterday"), opt("pick", "Pick a date")] }
         if when() == "pick" { Field { label: "Date", kind: "date", value: date(), max: today.clone(), oninput: move |v| date.set(v) } }
-        div { class: "actions", button { class: "btn b-solid big", onclick: save, Icon { name: "plus".to_string(), size: 20.0 } span { style: "margin-left:6px", if inn { "Add money in" } else { "Add payment" } } } }
+        div { class: "actions", button { class: "btn b-solid big", onclick: save, Icon { name: "plus".to_string(), size: 20.0 } span { style: "margin-left:6px", if bill && inn { "Record payment" } else if inn { "Add money in" } else { "Add payment" } } } }
     }
 }

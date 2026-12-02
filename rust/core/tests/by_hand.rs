@@ -486,3 +486,33 @@ fn bill_paid_by_upi_and_money_to_family() {
     e.set_family_tx("upi-round", false, false);
     assert!(!e.planned_tx.contains_key("upi-round") && !e.family_payee("upi-round"), "undone");
 }
+
+/* ---------------- money in on a card (a refund, cashback), and a card charge added by hand ---------------- */
+#[test]
+fn money_in_on_a_card() {
+    let mut e = make();
+    let g = e.all_cards().into_iter().find(|c| !c.pre_first).expect("an open card").key;
+    let today = time::iso(e.today());
+    let ym = time::ym_of(AT);
+    let cyc = e.pay_cycle();
+    let later = e.cards_paid_later(&cyc);
+    let (owed0, credit0, spend0, cyc0) = (owed(&e), credit(&e), e.spend_model(&ym).spend, e.cycle_spend(&cyc));
+
+    // a refund to the card: the card owes less (or holds it as a credit), and it comes off spending
+    assert_eq!(e.add_manual("Refund from the shoe shop", "400", "Refunds", &today, &g, "in"), "");
+    near(owed0 - owed(&e) + credit(&e) - credit0, 400.0, 0.5, "what the card owes goes down by it, or it's a credit");
+    near(spend0 - e.spend_model(&ym).spend, 400.0, 0.5, "this month's spending less by it");
+    near(cyc0 - e.cycle_spend(&cyc), if later { 0.0 } else { 400.0 }, 0.5, "spending since payday less by it, when this salary pays the card");
+    let id = e.saved.manual.last().unwrap()["id"].as_str().unwrap().to_string();
+    let row = e.all_tx().into_iter().find(|x| x.t.id == id).unwrap();
+    assert!(row.man && row.t.dir == "in" && row.t.kind == "card" && row.card.as_deref() == Some(g.as_str()) && !row.t.counted, "in Activity as money in on that card");
+    assert_eq!(e.bank_balance().map(|b| b.bal), make().bank_balance().map(|b| b.bal), "no bank balance changes");
+    e.del_manual(&id);
+    near(owed(&e), owed0, 0.5, "deleted: the bill is back");
+    near(e.spend_model(&ym).spend, spend0, 0.5, "deleted: spending is back");
+
+    // a charge added by hand on the card goes on its next bill as well as into spending
+    assert_eq!(e.add_manual("Coffee", "250", "Food & dining", &today, &g, ""), "");
+    near(owed(&e) - owed0, 250.0, 0.5, "the card owes it");
+    near(e.spend_model(&ym).spend - spend0, 250.0, 0.5, "it's spending");
+}

@@ -211,6 +211,8 @@ impl Engine {
             let y: i32 = m.ym.get(0..4).and_then(|s| s.parse().ok()).unwrap_or(1970);
             let mo: i32 = m.ym.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
             if local(y, mo - 1, m.d) < cyc.p0 { continue; }
+            // money back on a card (a refund, cashback) comes off spending, like the card's own refund alerts
+            if m.dir == "in" && self.groups.contains_key(&m.acct) { if !skip_cards { total -= m.amt; } continue; }
             if m.dir == "in" { if m.c == "Paid back" { total -= Self::own_back(&own, &m.id, m.amt); } continue; }
             if self.manual_counted(m) && !(skip_cards && self.groups.contains_key(&m.acct)) { total += m.amt; }
         }

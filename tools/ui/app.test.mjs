@@ -103,6 +103,39 @@ await ok("add a payment, find it by searching, edit it", async () => {
   await healthy(phone, "Activity");
 });
 
+await ok("money in on a card: a refund, and a bill payment", async () => {
+  await tab(phone, "Activity"); await phone.waitForTimeout(500);
+  const addIn = async () => {
+    await phone.locator(".fab").click(); await sheet(phone).waitFor();
+    await phone.locator(".sheet .seg-o").filter({ hasText: "Money in" }).click(); await phone.waitForTimeout(250);
+    await phone.locator(".sheet .chip").filter({ hasText: "Lotus Orbit" }).first().click(); await phone.waitForTimeout(250);
+  };
+  // a refund to the card
+  await addIn();
+  const kinds = await phone.locator(".sheet .chips").nth(1).innerText();
+  assert.match(kinds, /Bill payment/); assert.match(kinds, /Refund/); assert.doesNotMatch(kinds, /Salary/, "a card's own kinds");
+  await phone.locator(".sheet .chip").filter({ hasText: /^Refund$/ }).click();
+  await phone.locator(".sheet input").first().fill("321");
+  await phone.locator(".sheet input").nth(1).fill("Shoe refund");
+  await shot(phone, "phone-light-add-card-in");
+  await phone.locator(".sheet .actions .btn").click(); await phone.waitForTimeout(500);
+  assert.strictEqual(await sheet(phone).count(), 0, "the sheet closes");
+  assert.match(await phone.locator(".toast").first().textContent(), /Added ₹321 in/);
+  await phone.locator(".search input").fill("Shoe refund"); await phone.waitForTimeout(400);
+  const row = phone.locator(".page .rows").getByText("Shoe refund").first();
+  await row.waitFor();
+  assert.match(await phone.locator(".page .rows").first().innerText(), /Lotus Orbit/, "listed on the card");
+  await phone.locator(".search input").fill("");
+  // a bill payment to the card from somewhere the emails don't cover
+  await addIn();
+  assert.strictEqual(await phone.locator(".sheet input").count(), 1, "only the amount (and the day) to fill in");
+  await phone.locator(".sheet input").first().fill("1000");
+  assert.match(await phone.locator(".sheet .actions .btn").innerText(), /Record payment/);
+  await phone.locator(".sheet .actions .btn").click(); await phone.waitForTimeout(500);
+  assert.match(await phone.locator(".toast").first().textContent(), /payment to Lotus Orbit recorded|Lotus Orbit bill paid in full/);
+  await healthy(phone, "money in on a card");
+});
+
 await ok("hide amounts, then show them again", async () => {
   await tab(phone, "Today"); await phone.waitForTimeout(400);
   await phone.getByLabel("Hide amounts").click(); await phone.waitForTimeout(400);
