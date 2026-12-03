@@ -521,3 +521,68 @@ fn money_in_on_a_card() {
     let ids: Vec<String> = e.saved.manual.iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
     assert_eq!(ids.len(), ids.iter().collect::<HashSet<_>>().len(), "no two the same: {:?}", ids);
 }
+
+/* ---------------- changes a bank has announced start on their own day ---------------- */
+#[test]
+fn announced_changes_start_on_their_day() {
+    use money_core::engine::rulebook::{change_days, rulebook_at};
+    let day = |d: &str| time::parse_iso(d).unwrap();   // midnight, India time
+    let now = rulebook();
+    assert!(std::ptr::eq(rulebook_at(AT), now), "4 Dec 2026: the rules as written");
+
+    // every change starts after the rules were checked, and every version hangs together
+    let days = change_days();
+    assert!(!days.is_empty());
+    for d in &days {
+        assert!(time::is_iso(d) && d.as_str() > now.rew_checked.as_str() && d.as_str() > now.trips_checked.as_str(), "a change starts on {}", d);
+        let (before, from) = (rulebook_at(day(d) - 1), rulebook_at(day(d)));
+        assert!(!std::ptr::eq(before, from), "{} starts new rules", d);
+        for rb in [before, from] {
+            assert_eq!(rb.trip_cards.iter().map(|c| &c.id).collect::<Vec<_>>(), now.trip_cards.iter().map(|c| &c.id).collect::<Vec<_>>(), "the same Trips cards on {}", d);
+            assert_eq!(rb.rew_cards.iter().map(|c| &c.id).collect::<Vec<_>>(), now.rew_cards.iter().map(|c| &c.id).collect::<Vec<_>>(), "the same Rewards cards on {}", d);
+            for c in &rb.rew_cards {
+                if let Some(t) = &c.trip { let tc = rb.trip_card(t).unwrap(); assert_eq!((c.fee, c.waive), (Some(tc.fee), tc.waive), "{} has its Trips card's fee on {}", c.id, d); }
+                for r in &c.routes { if let Some(cp) = &r.cap { assert!(cp.max > 0.0, "{} {}", c.id, r.id); } }
+            }
+            for c in &rb.trip_cards { assert!(c.earn.base > 0.0 && c.fee >= 0.0, "{} on {}", c.id, d); }
+        }
+    }
+
+    // Axis Magnus on Axis Travel EDGE: 5× (30 per ₹100) on ₹2 lakh of bookings a month until 31 December 2026, on
+    // ₹50,000 from 1 January 2027: 24 extra per ₹100 × ₹50,000 = 12,000 extra points at most
+    let edge = |at: i64| rulebook_at(at).rew_card("axis-magnus").unwrap().routes.iter().find(|r| r.id == "traveledge").unwrap().cap.clone().unwrap().max;
+    assert_eq!((edge(AT), edge(day("2027-01-01") - 1), edge(day("2027-01-01"))), (48000.0, 48000.0, 12000.0));
+    let e = make();
+    let none = HashMap::new();
+    let flight = sp(100000.0, "flights", None, true, false);
+    let on_edge = |at: i64| e.rew_ways(rulebook_at(at).rew_card("axis-magnus").unwrap(), &flight, &none, at).into_iter().find(|w| w.route == "traveledge").unwrap();
+    let (dec, jan) = (on_edge(day("2026-12-31")), on_edge(day("2027-01-15")));
+    assert_eq!((dec.pts, dec.extra, dec.capped), (30000.0, 24000.0, false), "a ₹1 lakh flight in December: 30 per ₹100 on all of it");
+    assert_eq!((jan.pts, jan.extra, jan.capped), (18000.0, 12000.0, true), "in January: 6 per ₹100 on all of it, and 12,000 extra");
+    let notes = |at: i64| rulebook_at(at).rew_card("axis-magnus").unwrap().note.clone().unwrap();
+    assert!(notes(AT).contains("35 per ₹200") && notes(AT).contains("From 1 January 2027"), "December says what's coming");
+    assert!(notes(day("2027-01-01")).contains("24 per ₹200") && !notes(day("2027-01-01")).contains("35"), "January says what is");
+
+    // its fee: ₹12,500, waived at ₹25 lakh of spending a year, until 30 June 2027; then ₹15,000, which spending doesn't waive
+    let fee = |at: i64| { let c = rulebook_at(at).trip_card("axis-magnus").unwrap(); (c.fee, c.waive) };
+    assert_eq!((fee(AT), fee(day("2027-06-30"))), ((12500.0, Some(2500000.0)), (12500.0, Some(2500000.0))));
+    assert_eq!(fee(day("2027-07-01")), (15000.0, None));
+    let r = rulebook_at(day("2027-07-01")).rew_card("axis-magnus").unwrap();
+    assert_eq!((r.fee, r.waive, r.routes[0].cap.as_ref().unwrap().max), (Some(15000.0), None, 12000.0), "Rewards follows, and keeps January's change");
+
+    // the screens go by the engine's own clock
+    let mut e = make();
+    e.set_trip("income", json!(3000000));
+    e.clock = Some(day("2027-01-15") + 10 * 3_600_000);
+    let s = e.rew_search(&flight);
+    let mg = s.could.iter().find(|c| c.card.id == "axis-magnus").expect("Magnus on ₹30 lakh");
+    assert_eq!(mg.ways.iter().find(|w| w.route == "traveledge").map(|w| w.pts), Some(18000.0), "Rewards in January");
+    assert_eq!(e.rew_next().rows.iter().find(|r| r.card.id == "axis-magnus").map(|r| r.card.waive), Some(Some(2500000.0)), "the waiver until July");
+    e.clock = Some(day("2027-07-01") + 10 * 3_600_000);
+    let m = e.trip_model();
+    let t = m.all.iter().find(|x| x.card.id == "axis-magnus").unwrap();
+    assert_eq!((t.card.fee, t.card.waive), (15000.0, None), "Trips from July");
+    let n = e.rew_next();
+    let row = n.rows.iter().find(|r| r.card.id == "axis-magnus").expect("Magnus as a next card");
+    assert!(!row.waived && row.fee == (15000.0 * 1.18_f64).round(), "no spending waives it: {:?}", (row.fee, row.waived));
+}

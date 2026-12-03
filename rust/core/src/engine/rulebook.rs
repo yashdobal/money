@@ -1,6 +1,7 @@
 //! The card rulebooks (Trips: cards, countries, award prices; Rewards: cards, kinds of spending, shops), read from
 //! data/cards.json. Edit that file to change a card's rules; tests/by_hand.rs checks it hangs together. Public
-//! information only, with its sources.
+//! information only, with its sources. A change a bank has announced goes in the card's "later" list with the day it
+//! starts; rulebook_at gives the rules in force on a day.
 
 use regex::Regex;
 use serde::Deserialize;
@@ -79,9 +80,12 @@ pub struct Source { pub name: String, #[serde(default)] pub url: String, #[serde
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct LeftOut { pub name: String, pub why: String }
 
+#[derive(Clone)]
 pub struct Shop { pub id: String, pub name: String, pub re: JsRe, pub kind: String, pub sells: Vec<String>, pub voucher: bool, pub ap: bool, pub airline: bool, pub online: Option<bool> }
+#[derive(Clone)]
 pub struct Kind { pub id: String, pub name: String, pub re: Option<JsRe> }
 
+#[derive(Clone)]
 pub struct Rulebook {
     pub trips_checked: String, pub usd: f64, pub eur: f64, pub accor_per: f64, pub accor_eur: f64,
     pub air: Map<String, Value>, pub countries: Vec<Country>, pub trip_cards: Vec<TripCard>, pub trip_out: Vec<LeftOut>, pub trip_sources: Map<String, Value>,
@@ -103,6 +107,7 @@ impl Rulebook {
 
 /// A JavaScript regular expression (case-insensitive), with its one negative lookahead (`a(?!b)c`) done by hand:
 /// the regex crate has no lookarounds.
+#[derive(Clone)]
 pub enum JsRe { Plain(Regex), Ahead { prefix: Regex, not: Regex, rest: Regex } }
 impl JsRe {
     pub fn new(src: &str) -> JsRe {
@@ -140,43 +145,96 @@ impl JsRe {
     }
 }
 
+fn data() -> Value { serde_json::from_str(include_str!("../../data/cards.json")).expect("data/cards.json") }
+
+/// A card on a day: its own fields, with each change its bank announced ("later": [{"from": "2027-01-01", field: new
+/// value, …}]) that has started by then laid over them, oldest first. A null takes the field away. day "" is the card
+/// as it stands, before any of them.
+fn on_day(c: &Value, day: &str) -> Value {
+    let mut o = c.as_object().cloned().unwrap_or_default();
+    let mut later = o.remove("later").and_then(|l| l.as_array().cloned()).unwrap_or_default();
+    later.sort_by(|a, b| a["from"].as_str().cmp(&b["from"].as_str()));
+    for ch in later.iter().filter(|ch| ch["from"].as_str().map(|f| !day.is_empty() && f <= day).unwrap_or(false)) {
+        for (k, v) in ch.as_object().unwrap() { if k != "from" { o.insert(k.clone(), v.clone()); } }
+    }
+    Value::Object(o)
+}
+
+/// The Trips and Rewards cards on a day ("" for the rules as they stand now).
+fn cards_on(d: &Value, day: &str) -> (Vec<TripCard>, Vec<RewCard>) {
+    let trips: Vec<Value> = d["trips"]["cards"].as_array().unwrap().iter().map(|c| on_day(c, day)).collect();
+    // a rewards card takes its name, fee, income, status and transfer ratios from its Trips card on the same day (rewCard)
+    let rew_cards: Vec<RewCard> = d["rewards"]["cards"].as_array().unwrap().iter().map(|c| {
+        let c = on_day(c, day);
+        let tc = c.get("trip").and_then(|x| x.as_str()).and_then(|id| trips.iter().find(|x| x["id"] == id));
+        let mut o = Map::new();
+        let g = |k: &str| tc.and_then(|x| x.get(k)).cloned().unwrap_or(Value::Null);
+        o.insert("name".into(), g("name")); o.insert("bank".into(), g("bank"));
+        o.insert("fee".into(), if tc.is_some() { g("fee") } else { Value::from(0) }); o.insert("waive".into(), g("waive")); o.insert("income".into(), g("income"));
+        o.insert("status".into(), if tc.is_some() { g("status") } else { Value::from("open") }); o.insert("held".into(), if tc.is_some() { g("held") } else { Value::from("") });
+        o.insert("to".into(), g("to")); o.insert("why".into(), g("why"));
+        for (k, v) in c.as_object().unwrap() { o.insert(k.clone(), v.clone()); }
+        serde_json::from_value(Value::Object(o)).expect("rewards card")
+    }).collect();
+    (serde_json::from_value(Value::Array(trips)).expect("trip cards"), rew_cards)
+}
+
+/// The rulebook as data/cards.json has it: the cards' rules as they stand now, before any change a bank has announced
+/// starts. Right for everything that doesn't change by the day (kinds of spending, shops, countries, sources); for what
+/// a card earns and costs on a given day, rulebook_at.
 pub fn rulebook() -> &'static Rulebook {
     static R: OnceLock<Rulebook> = OnceLock::new();
-    R.get_or_init(|| {
-        let d: Value = serde_json::from_str(include_str!("../../data/cards.json")).expect("data/cards.json");
-        let t = &d["trips"];
-        let trip_cards: Vec<TripCard> = serde_json::from_value(t["cards"].clone()).expect("trip cards");
-        // a rewards card takes its name, fee, income, status and transfer ratios from its Trips card (rewCard)
-        let rew_cards: Vec<RewCard> = d["rewards"]["cards"].as_array().unwrap().iter().map(|c| {
-            let tc = c.get("trip").and_then(|x| x.as_str()).and_then(|id| t["cards"].as_array().unwrap().iter().find(|x| x["id"] == id));
-            let mut o = Map::new();
-            let g = |k: &str| tc.and_then(|x| x.get(k)).cloned().unwrap_or(Value::Null);
-            o.insert("name".into(), g("name")); o.insert("bank".into(), g("bank"));
-            o.insert("fee".into(), if tc.is_some() { g("fee") } else { Value::from(0) }); o.insert("waive".into(), g("waive")); o.insert("income".into(), g("income"));
-            o.insert("status".into(), if tc.is_some() { g("status") } else { Value::from("open") }); o.insert("held".into(), if tc.is_some() { g("held") } else { Value::from("") });
-            o.insert("to".into(), g("to")); o.insert("why".into(), g("why"));
-            for (k, v) in c.as_object().unwrap() { o.insert(k.clone(), v.clone()); }
-            serde_json::from_value(Value::Object(o)).expect("rewards card")
-        }).collect();
-        let s = |v: &Value| v.as_str().unwrap_or("").to_string();
-        let strs = |v: &Value| v.as_array().map(|a| a.iter().map(s).collect()).unwrap_or_default();
-        Rulebook {
-            trips_checked: s(&t["checked"]), usd: t["fx"]["usd"].as_f64().unwrap(), eur: t["fx"]["eur"].as_f64().unwrap(),
-            accor_per: t["accor"]["per"].as_f64().unwrap(), accor_eur: t["accor"]["eur"].as_f64().unwrap(),
-            air: t["air"].as_object().cloned().unwrap_or_default(), countries: serde_json::from_value(t["countries"].clone()).expect("countries"),
-            trip_cards, trip_out: serde_json::from_value(t["out"].clone()).unwrap_or_default(), trip_sources: t["sources"].as_object().cloned().unwrap_or_default(),
-            trip_re: d["tripRe"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), JsRe::new(v.as_str().unwrap()))).collect(),
-            trip_left_out: strs(&d["tripLeftOut"]),
-            hotel_tier: strs(&t["hotelTier"]), cabins: t["cabins"].as_array().map(|a| a.iter().map(|c| (s(&c["id"]), s(&c["name"]))).collect()).unwrap_or_default(),
-            accor_src: strs(&t["accor"]["src"]), fx_src: strs(&t["fx"]["src"]),
-            rew_checked: s(&d["rewards"]["checked"]), value_ai: d["rewards"]["value"]["ai"].as_f64().unwrap_or(1.0), value_kf: d["rewards"]["value"]["kf"].as_f64().unwrap_or(1.0),
-            rew_cards, rew_sources: d["rewards"]["sources"].as_object().cloned().unwrap_or_default(),
-            kinds: d["kinds"].as_array().unwrap().iter().map(|k| Kind { id: s(&k["id"]), name: s(&k["name"]), re: k["re"].as_str().map(JsRe::new) }).collect(),
-            shops: d["shops"].as_array().unwrap().iter().map(|x| Shop { id: s(&x["id"]), name: s(&x["name"]), re: JsRe::new(x["re"].as_str().unwrap()), kind: s(&x["kind"]),
-                sells: strs(&x["sells"]), voucher: x["voucher"] == true, ap: x["ap"] == true, airline: x["airline"] == true, online: x["online"].as_bool() }).collect(),
-            online: strs(&d["online"]), left_out: strs(&d["leftOut"]),
-        }
+    R.get_or_init(|| build(&data()))
+}
+
+/// Each day an announced change starts, in order, each with its rulebook (built the first time it's needed).
+fn changes() -> &'static [(String, OnceLock<Rulebook>)] {
+    static C: OnceLock<Vec<(String, OnceLock<Rulebook>)>> = OnceLock::new();
+    C.get_or_init(|| {
+        let d = data();
+        let mut days: Vec<String> = ["trips", "rewards"].iter().flat_map(|s| d[*s]["cards"].as_array().cloned().unwrap_or_default())
+            .flat_map(|c| c["later"].as_array().cloned().unwrap_or_default()).filter_map(|ch| ch["from"].as_str().map(String::from)).collect();
+        days.sort(); days.dedup();
+        days.into_iter().map(|day| (day, OnceLock::new())).collect()
     })
+}
+/// The days announced changes start on (for the tests).
+pub fn change_days() -> Vec<String> { changes().iter().map(|c| c.0.clone()).collect() }
+
+/// The rulebook in force at a moment: every card with the changes its bank announced for that day or earlier (India
+/// time), so new rules start on their own day without a new version of the app.
+pub fn rulebook_at(at: crate::time::Ms) -> &'static Rulebook {
+    let day = crate::time::iso(at);
+    match changes().iter().rev().find(|(from, _)| from.as_str() <= day.as_str()) {
+        None => rulebook(),
+        Some((from, r)) => r.get_or_init(|| {
+            let (trip_cards, rew_cards) = cards_on(&data(), from);
+            Rulebook { trip_cards, rew_cards, ..rulebook().clone() }
+        }),
+    }
+}
+
+fn build(d: &Value) -> Rulebook {
+    let t = &d["trips"];
+    let (trip_cards, rew_cards) = cards_on(d, "");
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let strs = |v: &Value| v.as_array().map(|a| a.iter().map(s).collect()).unwrap_or_default();
+    Rulebook {
+        trips_checked: s(&t["checked"]), usd: t["fx"]["usd"].as_f64().unwrap(), eur: t["fx"]["eur"].as_f64().unwrap(),
+        accor_per: t["accor"]["per"].as_f64().unwrap(), accor_eur: t["accor"]["eur"].as_f64().unwrap(),
+        air: t["air"].as_object().cloned().unwrap_or_default(), countries: serde_json::from_value(t["countries"].clone()).expect("countries"),
+        trip_cards, trip_out: serde_json::from_value(t["out"].clone()).unwrap_or_default(), trip_sources: t["sources"].as_object().cloned().unwrap_or_default(),
+        trip_re: d["tripRe"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), JsRe::new(v.as_str().unwrap()))).collect(),
+        trip_left_out: strs(&d["tripLeftOut"]),
+        hotel_tier: strs(&t["hotelTier"]), cabins: t["cabins"].as_array().map(|a| a.iter().map(|c| (s(&c["id"]), s(&c["name"]))).collect()).unwrap_or_default(),
+        accor_src: strs(&t["accor"]["src"]), fx_src: strs(&t["fx"]["src"]),
+        rew_checked: s(&d["rewards"]["checked"]), value_ai: d["rewards"]["value"]["ai"].as_f64().unwrap_or(1.0), value_kf: d["rewards"]["value"]["kf"].as_f64().unwrap_or(1.0),
+        rew_cards, rew_sources: d["rewards"]["sources"].as_object().cloned().unwrap_or_default(),
+        kinds: d["kinds"].as_array().unwrap().iter().map(|k| Kind { id: s(&k["id"]), name: s(&k["name"]), re: k["re"].as_str().map(JsRe::new) }).collect(),
+        shops: d["shops"].as_array().unwrap().iter().map(|x| Shop { id: s(&x["id"]), name: s(&x["name"]), re: JsRe::new(x["re"].as_str().unwrap()), kind: s(&x["kind"]),
+            sells: strs(&x["sells"]), voucher: x["voucher"] == true, ap: x["ap"] == true, airline: x["airline"] == true, online: x["online"].as_bool() }).collect(),
+        online: strs(&d["online"]), left_out: strs(&d["leftOut"]),
+    }
 }
 
 /// JavaScript's Array.prototype.sort as V8 does it (TimSort: a run, then binary insertion sort, for up to 63 items),

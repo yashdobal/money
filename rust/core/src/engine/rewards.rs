@@ -3,7 +3,7 @@
 //! bank's portal, a brand voucher, Amazon Pay), with bonus rates, spending that earns nothing and the caps; what this
 //! month earned on each card; what a better card would have earned; your next card; milestones and fee waivers.
 
-use super::rulebook::{js_sort, rulebook, Cap, RewCard};
+use super::rulebook::{js_sort, rulebook, rulebook_at, Cap, RewCard};
 use super::*;
 use crate::fmt::{group_in, locale_in, round};
 use crate::time::{local, month_days, parts, ym_of};
@@ -150,7 +150,7 @@ pub fn rew_parse(text: &str) -> Spend {
 impl Engine {
     /// Your open card accounts, each with its rulebook card (None when the rulebook doesn't have it).
     pub fn rew_held(&self) -> Vec<Held> {
-        let rb = rulebook();
+        let rb = rulebook_at(self.now());
         self.open_groups(None).into_iter().map(|g| {
             let gr = &self.groups[&g];
             let name = gr.short.to_lowercase();
@@ -317,7 +317,7 @@ impl Engine {
     }
     /// This month on each card you hold: the points so far, what they're worth, and the caps used.
     pub fn rew_month(&self) -> Vec<MonthCard> {
-        let rb = rulebook();
+        let rb = rulebook_at(self.now());
         let now = self.now(); let ym = ym_of(now);
         let held = self.rew_held();
         let mut list: Vec<Row> = self.tx_for(Some(&ym), false).into_iter().filter(|x| x.t.dir == "out" && x.card.is_some() && x.t.amt > 0.0 && x.refunded.is_none()
@@ -366,7 +366,7 @@ impl Engine {
     pub fn rew_income(&self) -> Income { self.trip_income(&self.trip_plan()) }
     /// Every card for a spend: yours (with your caps used) and the ones you could get, best way first.
     pub fn rew_search(&self, sp: &Spend) -> Search {
-        let rb = rulebook();
+        let rb = rulebook_at(self.now());
         let now = self.now();
         let amt = sp.amt.filter(|a| *a > 0.0).unwrap_or(REW_DEFAULT_AMT);
         let s = Spend { amt: Some(amt), ..sp.clone() };
@@ -423,7 +423,7 @@ impl Engine {
     }
     /// This month: what you earned against the best of your cards for every spend.
     pub fn rew_missed(&self) -> Missed {
-        let rb = rulebook();
+        let rb = rulebook_at(self.now());
         let ym = ym_of(self.now());
         let held = self.rew_held();
         let cards: Vec<&'static RewCard> = held.iter().filter_map(|h| h.card).collect();
@@ -469,7 +469,7 @@ impl Engine {
     }
     /// Your next card: your last three full months of spending through your cards and each card you could get.
     pub fn rew_next(&self) -> Next {
-        let rb = rulebook();
+        let rb = rulebook_at(self.now());
         let now = self.now(); let cur = ym_of(now);
         let held = self.rew_held();
         let mine: Vec<&'static RewCard> = held.iter().filter_map(|h| h.card).collect();

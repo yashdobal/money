@@ -15,7 +15,8 @@ saved with your account (and set in the app); every test runs on invented data.
   family share goes to); your pay, split and fixed payments from your saved plan (Plan → Salary & fixed payments). A
   setup can be brought in from Settings → Your banks and cards, by pasting it or opening a setup link.
   `rust/core/data/cards.json` is the card rulebook for Rewards and Trips: public card, airline and hotel data only,
-  each number with its source and the day it was checked.
+  each number with its source and the day it was checked. A change a bank has announced goes in the card's `later`
+  list with the day it starts, and the app switches to it on that day.
 - `rust/app` is the app (Dioxus, compiled to WebAssembly). `rust/build-web.sh` builds it with `rust/web` (the page,
   the look in `style.css`, fonts, icons, the service worker) into `rust/dist`: that is the website, and the Android
   app carries the same build inside it, so both have every feature. In a window 1024 px wide or more (a laptop) the

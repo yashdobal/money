@@ -2,7 +2,7 @@
 //! out the points the flights and the hotel cost, and for every card worth considering how much spending earns them,
 //! how long that takes at your own spending, what it costs in fees, and whether your income clears the card's bar.
 
-use super::rulebook::{js_sort, rulebook, Country, TripCard};
+use super::rulebook::{js_sort, rulebook, rulebook_at, Country, TripCard};
 use super::*;
 use crate::fmt::{group_in, money, round};
 use crate::time::{local, month_days, parts, ym_of};
@@ -116,7 +116,7 @@ impl Engine {
         for g in self.open_groups(None) {
             let gr = &self.groups[&g];
             let name = gr.short.to_lowercase();
-            for c in &rulebook().trip_cards {
+            for c in &rulebook_at(self.now()).trip_cards {
                 if gr.catalog == c.id || (gr.catalog.is_empty() && !c.held.is_empty() && name.contains(&c.held)) { mine.insert(c.id.clone(), (true, name.contains("add-on"))); }
             }
         }
@@ -279,7 +279,7 @@ impl Engine {
     }
     /// Everything the Trips screen shows.
     pub fn trip_model(&self) -> TripModel {
-        let rb = rulebook();
+        let rb = rulebook_at(self.now());
         let plan = self.trip_plan(); let income = self.trip_income(&plan); let need = Self::trip_need(&plan); let prof = self.trip_profile();
         let mix = Self::trip_mix(&plan, &prof); let held = self.trip_held(&plan);
         let now = parts(self.now());

@@ -1,7 +1,7 @@
 {
- "about": "Written by tools/rust/data.mjs from app/trips.js and app/rewards.js. Don't edit: change those and run it again.",
+ "about": "The card rulebook for Rewards and Trips: public card, airline and hotel data only, each number with its source and the day it was checked. Edit it by hand; rust/core/tests/by_hand.rs checks it hangs together. A card's \"later\" list holds changes its bank has announced: from the \"from\" day (India time), each field there replaces the card's own (null takes it away), and a rewards card takes its Trips card's fee and waiver.",
  "trips": {
-  "checked": "2026-11-10",
+  "checked": "2026-12-03",
   "fx": {
    "usd": 94.5,
    "eur": 105,
@@ -629,10 +629,20 @@
      "accor": 5
     },
     "capA": 100000,
-    "note": "Earns fast, but five points make two airline miles.",
+    "note": "Earns fast, but five points make two airline miles. From 1 April 2027 its points can't be pooled with other Axis cards' points, and from 1 July 2027 the fee is ₹15,000 and spending no longer waives it.",
     "src": [
      "ca-magnus",
-     "axis-groups"
+     "axis-groups",
+     "axis-magnus-27",
+     "tw-magnus-fee"
+    ],
+    "later": [
+     {
+      "from": "2027-07-01",
+      "fee": 15000,
+      "waive": null,
+      "note": "Earns fast, but five points make two airline miles. Its points can't be pooled with other Axis cards', and spending doesn't waive the fee: keeping ₹30 lakh with Axis, or being paid into an Axis Burgundy salary account, does."
+     }
     ]
    },
    {
@@ -739,11 +749,11 @@
   "out": [
    {
     "name": "Axis Atlas",
-    "why": "Axis has paused new applications."
+    "why": "Closed to new applications since early 2026. From 1 January 2027 its EDGE Miles move to most airlines at half or a quarter of today's rate, and from 1 July 2027 its fee doubles to ₹10,000."
    },
    {
     "name": "American Express (India)",
-    "why": "New applications have been paused since March 2025."
+    "why": "New applications are paused."
    },
    {
     "name": "Axis Olympus",
@@ -865,6 +875,16 @@
     "name": "Euro at about ₹105 (Wise)",
     "url": "https://www.wise.com/au/currency-converter/eur-to-inr-rate",
     "at": "10 Nov 2026"
+   },
+   "axis-magnus-27": {
+    "name": "Axis Bank: changes to the Magnus credit card (1 Jan, 1 Apr and 1 Jul 2027)",
+    "url": "https://www.axis.bank.in/docs/default-source/default-document-library/terms-and-conditions-for-revision-of-magnus-credit-card.pdf",
+    "at": "3 Dec 2026"
+   },
+   "tw-magnus-fee": {
+    "name": "travelwith.cc: Axis Magnus fee rises to ₹15,000 and spending stops waiving it",
+    "url": "https://travelwith.cc/news/2026-12-01-axis-magnus-fee-rises-to-15000-and-spend-stops-waiving-it",
+    "at": "3 Dec 2026"
    }
   }
  },
@@ -887,7 +907,7 @@
   "sbi-miles"
  ],
  "rewards": {
-  "checked": "2026-11-14",
+  "checked": "2026-12-03",
   "value": {
    "ai": 1,
    "kf": 1,
@@ -1116,9 +1136,10 @@
      "per": 1,
      "how": "as NeuCoins (₹1 each, at Tata brands)"
     },
-    "note": "NeuCoins are spent at Tata brands (Tata Neu, BigBasket, Croma, Air India, Taj …), not as cash.",
+    "note": "NeuCoins are spent at Tata brands (Tata Neu, BigBasket, Croma, Air India, Taj …), not as cash. Since 25 November 2026 they wait on the card until you claim them in the Tata Neu app (100 or more at a time); any not claimed within 12 months of their statement are lost.",
     "src": [
-     "ca-neu"
+     "ca-neu",
+     "tw-neu"
     ]
    },
    {
@@ -1841,9 +1862,34 @@
      "per": 0.2,
      "how": "as cashback or vouchers"
     },
-    "note": "More than ₹1.5 lakh of spending in a month earns 35 per ₹200 above that.",
+    "note": "More than ₹1.5 lakh of spending in a month earns 35 per ₹200 above that. From 1 January 2027 that's 24 per ₹200, until the extra points reach 20,000 a month, and Travel EDGE's 5× covers only the first ₹50,000 of bookings a month (₹2 lakh until then).",
     "src": [
-     "ca-magnus2"
+     "ca-magnus2",
+     "axis-magnus-27",
+     "tw-magnus"
+    ],
+    "later": [
+     {
+      "from": "2027-01-01",
+      "routes": [
+       {
+        "id": "traveledge",
+        "label": "Axis Travel EDGE",
+        "how": "Book on Axis Travel EDGE",
+        "kinds": {
+         "flights": 30,
+         "hotels": 30
+        },
+        "cap": {
+         "id": "mg-edge",
+         "max": 12000,
+         "per": "month",
+         "on": "extra"
+        }
+       }
+      ],
+      "note": "More than ₹1.5 lakh of spending in a month earns 24 per ₹200 above that, until the extra points reach 20,000 a month. Travel EDGE's 5× covers only the first ₹50,000 of bookings a month."
+     }
     ]
    }
   ],
@@ -1937,6 +1983,21 @@
     "name": "CardAdvisor: Axis Magnus",
     "url": "https://cardadvisor.in/cards/axis-magnus",
     "at": "11 Oct 2026"
+   },
+   "axis-magnus-27": {
+    "name": "Axis Bank: changes to the Magnus credit card (1 Jan, 1 Apr and 1 Jul 2027)",
+    "url": "https://www.axis.bank.in/docs/default-source/default-document-library/terms-and-conditions-for-revision-of-magnus-credit-card.pdf",
+    "at": "3 Dec 2026"
+   },
+   "tw-magnus": {
+    "name": "travelwith.cc: Axis Magnus earn above ₹1.5 lakh falls from 35 to 24",
+    "url": "https://travelwith.cc/news/2026-12-01-axis-magnus-devaluation-earn-above-15-lakh-falls-from-35-to",
+    "at": "3 Dec 2026"
+   },
+   "tw-neu": {
+    "name": "travelwith.cc: Tata Neu HDFC cards stop crediting NeuCoins automatically",
+    "url": "https://travelwith.cc/news/2026-11-14-tata-neu-hdfc-cards-stop-crediting-neucoins-automatically-fr",
+    "at": "3 Dec 2026"
    }
   }
  },
