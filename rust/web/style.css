@@ -239,7 +239,7 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .fb::before { content: ""; position: absolute; inset: 1px; border-radius: inherit; background: linear-gradient(180deg, rgba(255,255,255,0.35), rgba(255,255,255,0) 55%); pointer-events: none; }
 .dk .fb::before { background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0) 55%); }
 .fb:active { transform: scale(0.9); }
-.fb.fb-add { width: 66px; height: 66px; border-radius: 33px; }
+.fb.fb-mid { width: 66px; height: 66px; border-radius: 33px; }
 .fb.on { background: var(--ink); color: var(--surface); }
 .fb.on::before { display: none; }
 .fb-menu .icon { transition: transform 300ms var(--spring); }
@@ -255,6 +255,10 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .mi-ic { width: 52px; height: 52px; border-radius: 26px; display: grid; place-items: center; color: var(--ink);
   background: var(--glass-strong); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); }
 .mi.on .mi-ic { background: var(--ink); color: var(--surface); }
+/* Add a payment, at the foot of the list: the one in colour */
+.mi-add .mi-ic { background: var(--accent); color: var(--accent-ink); }
+.mi-add .mi-l { color: var(--accent); }
+.dk .mi-add .mi-l { color: var(--accent2); }
 .mi:active .mi-l, .mi:active .mi-ic { transform: scale(0.94); }
 .mi-l, .mi-ic { transition: transform .15s; }
 /* a short phone: the list a little tighter */

@@ -1,6 +1,6 @@
 //! The frame around the screens: the title (tap it for the list of pages) and the line under it ("Emails checked just
 //! now"), the eye and refresh in one glass capsule and Settings beside it, the three floating glass buttons at the foot
-//! (Cards, Add a payment, the list of pages), the sideways page push, and sheets.
+//! (Cards, Today, the list of pages with Add a payment), the sideways page push, and sheets.
 //! On a laptop (WIDE): a sidebar with the pages, Safe to spend and the sync line; a header with the page's actions
 //! (Add payment among them); sheets open as a panel on the right.
 
@@ -106,9 +106,9 @@ fn Soon(name: String) -> Element {
     rsx! { div { class: "page", Panel { title: name.clone(), kind: "w", Note { "Nothing here." } } } }
 }
 
-/// The bottom of the phone: three round glass buttons floating over the page (Cards, Add a payment, and the grid that
-/// lists every page). Open, the list rises above the grid button, nearest page first, and the grid turns into ✕; the
-/// page behind dims and a tap anywhere on it closes the list.
+/// The bottom of the phone: three round glass buttons floating over the page (Cards, Today in the middle, and the grid
+/// that lists every page, with Add a payment at its foot). Open, the list rises above the grid button, nearest first,
+/// and the grid turns into ✕; the page behind dims and a tap anywhere on it closes the list.
 #[component]
 fn Dock(tab: usize, from: usize, feed: Feed) -> Element {
     if WIDE() { return rsx! { Sidebar { tab, feed } }; }
@@ -124,18 +124,24 @@ fn Dock(tab: usize, from: usize, feed: Feed) -> Element {
             if menu {
                 div { class: "menu", role: "menu",
                     for (k, (i, name, icon)) in pages.into_iter().enumerate() {
-                        button { key: "{i}", class: if i == tab { "mi on" } else { "mi" }, role: "menuitem", aria_label: "{name}", style: "--k:{7 - k}",
+                        button { key: "{i}", class: if i == tab { "mi on" } else { "mi" }, role: "menuitem", aria_label: "{name}", style: "--k:{8 - k}",
                             onclick: move |_| { close_menu(); go_tab(i) },
                             span { class: "mi-l", "{name}" }
                             span { class: "mi-ic", Icon { name: icon.to_string(), size: 22.0 } }
                         }
                     }
+                    // adding a payment: last, nearest your thumb, in the accent colour
+                    button { key: "add", class: "mi mi-add", role: "menuitem", aria_label: "Add a payment", style: "--k:0",
+                        onclick: move |_| { close_menu(); haptic("tap"); *SHEET.write() = Some("add".into()) },
+                        span { class: "mi-l", "Add payment" }
+                        span { class: "mi-ic", Icon { name: "plus".to_string(), size: 24.0, sw: 2.2 } }
+                    }
                 }
             }
             button { class: if tab == 2 && !menu { "fb on" } else { "fb" }, aria_label: "Cards", onclick: move |_| { close_menu(); go_tab(2) },
                 Icon { name: "card".to_string(), size: 24.0, sw: 1.9 } }
-            button { class: "fb fb-add", aria_label: "Add a payment", onclick: move |_| { close_menu(); haptic("tap"); *SHEET.write() = Some("add".into()) },
-                Icon { name: "plus".to_string(), size: 30.0, sw: 2.0 } }
+            button { class: if tab == 0 && !menu { "fb fb-mid on" } else { "fb fb-mid" }, aria_label: "Today", onclick: move |_| { close_menu(); go_tab(0) },
+                Icon { name: "today".to_string(), size: 28.0, sw: 1.9 } }
             button { class: if menu { "fb fb-menu open" } else { "fb fb-menu" }, aria_label: if menu { "Close pages" } else { "Pages" }, aria_expanded: "{menu}", onclick: move |_| toggle_menu(),
                 if menu { Icon { name: "close".to_string(), size: 24.0, sw: 2.1 } } else { Icon { name: "grid".to_string(), size: 23.0, sw: 0.0 } } }
             }

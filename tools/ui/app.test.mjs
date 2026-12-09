@@ -68,6 +68,8 @@ const tab = async (p, name) => {
   } else await p.locator("nav.dock").getByLabel(name, { exact: true }).click();
 };
 const sheet = (p) => p.locator(".sheet");
+// Add a payment: on a phone the last thing in the grid button's list
+const addPayment = async (p) => { await p.locator(".fb-menu").click(); await p.locator(".menu").waitFor(); await p.locator(".menu").getByLabel("Add a payment", { exact: true }).click(); };
 const closeSheet = async (p) => { await p.locator(".sheet-x").click(); await p.waitForTimeout(350); };
 const open = async (p, q) => { await p.goto("https://yash-money.pages.dev/" + (q || "?demo&at=2026-12-08")); await p.locator("nav.dock").waitFor({ timeout: 30000 }); await p.waitForTimeout(800); };
 
@@ -101,7 +103,7 @@ await ok("Today: Safe to spend, and how it's worked out", async () => {
 
 await ok("add a payment, find it by searching, edit it", async () => {
   await tab(phone, "Activity"); await phone.waitForTimeout(500);
-  await phone.locator(".fb-add").click(); await sheet(phone).waitFor();
+  await addPayment(phone); await sheet(phone).waitFor();
   await phone.locator(".sheet input").first().fill("432");
   await phone.locator(".sheet input").nth(1).fill("Test lunch");
   await shot(phone, "phone-light-add");
@@ -123,7 +125,7 @@ await ok("add a payment, find it by searching, edit it", async () => {
 await ok("money in on a card: a refund, and a bill payment", async () => {
   await tab(phone, "Activity"); await phone.waitForTimeout(500);
   const addIn = async () => {
-    await phone.locator(".fb-add").click(); await sheet(phone).waitFor();
+    await addPayment(phone); await sheet(phone).waitFor();
     await phone.locator(".sheet .seg-o").filter({ hasText: "Money in" }).click(); await phone.waitForTimeout(250);
     await phone.locator(".sheet .chip").filter({ hasText: "Lotus Orbit" }).first().click(); await phone.waitForTimeout(250);
   };
@@ -182,10 +184,11 @@ await ok("the sheets behind Plan, Cards, Trips and Rewards open and close", asyn
   }
 });
 
-await ok("the floating buttons: the list of pages, Cards and Add", async () => {
+await ok("the floating buttons: Cards, Today in the middle, and the list of pages with Add", async () => {
   await tab(phone, "Today"); await phone.waitForTimeout(400);
   await phone.locator(".fb-menu").click(); await phone.locator(".menu").waitFor(); await phone.waitForTimeout(450);
-  assert.strictEqual(await phone.locator(".menu .mi").count(), 8, "every page and Settings");
+  assert.strictEqual(await phone.locator(".menu .mi").count(), 9, "every page, Settings and Add a payment");
+  assert.strictEqual((await phone.locator(".menu .mi").last().innerText()).trim(), "Add payment", "Add a payment nearest the thumb");
   assert.strictEqual((await phone.locator(".menu .mi.on").innerText()).trim(), "Today", "the page you're on is marked");
   await shot(phone, "phone-light-menu");
   await phone.locator(".menu-scrim").click({ position: { x: 40, y: 200 } }); await phone.waitForTimeout(300);
@@ -195,6 +198,8 @@ await ok("the floating buttons: the list of pages, Cards and Add", async () => {
   assert.strictEqual(await phone.locator(".menu").count(), 0);
   await phone.locator(".fb-row").getByLabel("Cards", { exact: true }).click(); await phone.waitForTimeout(600);
   assert.strictEqual((await phone.locator(".title").first().textContent()).trim(), "Cards", "the card button opens Cards");
+  await phone.locator(".fb-row > .fb").nth(1).click(); await phone.waitForTimeout(600);
+  assert.strictEqual((await phone.locator(".title").first().textContent()).trim(), "Today", "the middle button opens Today");
   await healthy(phone, "floating buttons");
 });
 
@@ -219,6 +224,30 @@ await ok("Cards: the wallet, a card's sheet, its back, and Payments from it", as
   assert.match(await sheet(phone).innerText(), /Payments to/, "Payments opens from the card");
   await closeSheet(phone);
   await healthy(phone, "Cards");
+});
+
+await ok("Cards: add a card by hand; it joins the wallet with its limit", async () => {
+  await tab(phone, "Cards"); await phone.waitForTimeout(500);
+  const n = await phone.locator(".stack .face").count();
+  await phone.locator(".addrow").filter({ hasText: "Add a card" }).click(); await sheet(phone).waitFor();
+  await phone.locator(".sheet .chip").filter({ hasText: /^Axis$/ }).click();
+  await phone.locator(".sheet .chip").filter({ hasText: "Axis Horizon" }).click(); await phone.waitForTimeout(200);
+  assert.strictEqual(await phone.locator(".sheet input").first().inputValue(), "Axis Horizon", "picking the card fills its name");
+  await phone.locator(".sheet .actions .btn").click(); await phone.waitForTimeout(300);
+  assert.match(await sheet(phone).innerText(), /last 4 digits/, "the missing digits are asked for");
+  await phone.locator(".sheet input").nth(1).fill("9876");
+  await phone.locator(".sheet input").nth(2).fill("131000");
+  await phone.locator(".sheet input").nth(3).fill("15");
+  await shot(phone, "phone-light-add-card");
+  await phone.locator(".sheet .actions .btn").click(); await phone.waitForTimeout(600);
+  assert.strictEqual(await sheet(phone).count(), 0, "the sheet closes");
+  assert.match(await phone.locator(".toast").first().textContent(), /Axis Horizon added/);
+  assert.strictEqual(await phone.locator(".stack .face").count(), n + 1, "one more card in the wallet");
+  await phone.locator(".stack .slot.last .face").click(); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  const t = await sheet(phone).innerText();
+  assert.match(t, /Remaining limit[\s\S]*1,31,000/, "its limit"); assert.match(t, /No bill yet|First bill/, "a new card: no bill yet");
+  await closeSheet(phone);
+  await healthy(phone, "add a card");
 });
 
 await ok("Rewards: a search answers", async () => {
@@ -323,7 +352,7 @@ await ok("a laptop: the sidebar, the header, every page laid out side by side", 
   await open(lap);
   assert.strictEqual(await lap.locator(".app.wide").count(), 1, "the laptop layout");
   assert.match(await lap.locator(".safe-mini").innerText(), /Safe to spend\s*₹/, "Safe to spend in the sidebar");
-  assert.strictEqual(await lap.locator(".fb-add").count(), 0, "Add payment is in the header, not floating");
+  assert.strictEqual(await lap.locator(".fbar").count(), 0, "Add payment is in the header, not floating");
   for (const t of TABS) {
     await lap.locator("nav.dock").getByLabel(t, { exact: true }).click(); await lap.waitForTimeout(600);
     assert.strictEqual((await lapTitle(lap)).trim(), t, "the header says " + t);

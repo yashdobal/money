@@ -279,6 +279,62 @@ impl Engine {
         self.changed();
     }
 
+    /// One new card added to your banks and cards (the rest stay as they are): its name, bank, last 4 digits, network,
+    /// statement day and how many days later the bill is due, which card it is in the rules book (for its rewards),
+    /// whether it's new (no bill yet: its first statement is the next statement day) and its limit. Payments already
+    /// in with these last 4 digits join it. Returns what's wrong, or "" when it's added.
+    pub fn add_card(&mut self, name: &str, issuer: &str, last4: &str, net: &str, stmt_day: i32, due_after: i32, catalog: &str, is_new: bool, limit: Option<f64>) -> String {
+        let name = name.trim();
+        let last4 = last4.trim();
+        if name.is_empty() { return "Give the card a name.".into(); }
+        if last4.len() != 4 || !last4.chars().all(|c| c.is_ascii_digit()) { return "Enter the card's last 4 digits.".into(); }
+        if !(1..=31).contains(&stmt_day) { return "The statement day is a day of the month, 1 to 31.".into(); }
+        if !(5..=35).contains(&due_after) { return "The bill is usually due 15 to 25 days after the statement.".into(); }
+        if self.group_of_last4.contains_key(last4) { return format!("A card ending {} is already in Money.", last4); }
+        if let Some(l) = limit { if !(l >= 1000.0) { return "Enter the limit in rupees (at least ₹1,000), or leave it empty.".into(); } }
+        let mut p = self.profile.as_object().cloned().unwrap_or_default();
+        let mut groups = p.get("groups").and_then(|g| g.as_object()).cloned().unwrap_or_default();
+        let mut cards = p.get("cards").and_then(|c| c.as_object()).cloned().unwrap_or_default();
+        // its key: the name in plain letters, and a number after it if that's taken
+        let base: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>()
+            .split('-').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-");
+        let base = if base.is_empty() { format!("card-{}", last4) } else { base };
+        let mut key = base.clone();
+        let mut n = 2;
+        while groups.contains_key(&key) { key = format!("{}-{}", base, n); n += 1; }
+        let mut g = Map::new();
+        g.insert("short".into(), Value::from(name));
+        if !issuer.trim().is_empty() { g.insert("issuer".into(), Value::from(issuer.trim())); }
+        g.insert("stmtDay".into(), Value::from(stmt_day));
+        g.insert("dueAfter".into(), Value::from(due_after));
+        if !net.trim().is_empty() { g.insert("net".into(), Value::from(net.trim().to_lowercase())); }
+        if !catalog.trim().is_empty() { g.insert("catalog".into(), Value::from(catalog.trim())); }
+        if is_new {
+            // the first statement: the next statement day from today (the month's last day when it's shorter)
+            let t = time::parts(self.today());
+            let at = |y: i32, m: i32| { let last = time::parts(time::local(y, m + 1, 1) - time::DAY).d; time::local(y, m, stmt_day.min(last)) };
+            let this = at(t.y, t.m);
+            let first = if this > self.today() { this } else if t.m == 11 { at(t.y + 1, 0) } else { at(t.y, t.m + 1) };
+            g.insert("firstStmt".into(), Value::from(time::iso(first)));
+        }
+        groups.insert(key.clone(), Value::Object(g));
+        let mut c = Map::new();
+        c.insert("group".into(), Value::from(key.clone()));
+        c.insert("last4".into(), Value::from(last4));
+        let label = if issuer.trim().is_empty() { "Credit Card".to_string() } else { format!("{} Credit Card", issuer.trim()) };
+        cards.insert(format!("{} XX{}", label, last4), Value::Object(c));
+        p.insert("groups".into(), Value::Object(groups));
+        p.insert("cards".into(), Value::Object(cards));
+        self.apply_profile(&Value::Object(p));
+        if let Some(l) = limit { self.overrides.insert(format!("limit|{}", key), jnum(l)); }
+        // payments already in with these digits belong to it now
+        let all: Vec<Tx> = self.raw.iter().chain(self.scheduled.iter()).cloned().collect();
+        self.raw = self.take_tx(all);
+        self.use_tx(true);
+        self.changed();
+        String::new()
+    }
+
     /* ---------------- salary & fixed payments ---------------- */
     /// The current values in cfg form (what the editor shows and saves).
     pub fn cfg_now(&self) -> Value {

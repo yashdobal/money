@@ -276,7 +276,8 @@ pub fn SetupSheet(#[props(default)] arg: String) -> Element {
     let has = mine.get("groups").and_then(|g| g.as_object()).map(|o| !o.is_empty()).unwrap_or(false) || mine.get("banks").and_then(|b| b.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
     rsx! {
         h2 { class: "sheet-t", "Your banks and cards" }
-        if has { {list_of(&mine)} } else { Note { "None yet. They come in with a setup: paste one below, or open the setup link you were sent." } }
+        if has { {list_of(&mine)} } else { Note { "None yet. Add a card below, or bring in a setup: paste one, or open the setup link you were sent." } }
+        button { class: "addrow", onclick: move |_| *SHEET.write() = Some("addcard".into()), Icon { name: "plus".to_string(), size: 18.0, sw: 2.2 } span { "Add a card" } }
         SubHead { text: "Bring in a setup" }
         Field { label: "Paste the setup text", value: text(), multiline: true, placeholder: "{{\"profile\": …}}", oninput: move |t| { text.set(t); err.set(String::new()); } }
         if !text().is_empty() && incoming.is_none() { Note { "That isn't a Money setup." } }

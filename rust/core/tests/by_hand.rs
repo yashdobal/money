@@ -586,3 +586,36 @@ fn announced_changes_start_on_their_day() {
     let row = n.rows.iter().find(|r| r.card.id == "axis-magnus").expect("Magnus as a next card");
     assert!(!row.waived && row.fee == (15000.0 * 1.18_f64).round(), "no spending waives it: {:?}", (row.fee, row.waived));
 }
+
+/// Adding one card keeps the others, files payments with its digits under it, starts it with no bill yet, and keeps its
+/// limit; the same digits twice, or a bad statement day, are refused.
+#[test]
+fn a_card_added_by_hand() {
+    let mut e = make();
+    let before = e.group_order.len();
+    let today = e.today();
+    assert_eq!(e.add_card("Test Wings", "Axis", "4218", "Visa", 15, 18, "axis-horizon", true, Some(131000.0)), "");
+    assert_eq!(e.group_order.len(), before + 1, "the other cards stay");
+    let g = e.groups.get("test-wings").expect("filed under its name");
+    assert_eq!((g.stmt_day, g.due_after, g.issuer.as_str(), g.catalog.as_str()), (15, 18, "Axis", "axis-horizon"));
+    let first = time::parse_iso(g.first_stmt.as_deref().unwrap()).unwrap();
+    assert!(first > today && time::days(today, first) <= 31, "the first bill is the next 15th");
+    assert_eq!(time::date(first), 15);
+    assert_eq!(e.group_of_last4.get("4218").map(String::as_str), Some("test-wings"));
+    assert_eq!(e.overrides.get("limit|test-wings").and_then(|v| v.as_f64()), Some(131000.0));
+    let c = e.all_cards().into_iter().find(|c| c.key == "test-wings").unwrap();
+    assert!(c.pre_first, "no bill yet");
+    assert!(e.unsaved, "saved to the account");
+    // the same last 4 again, a missing name, a statement day that isn't one
+    assert!(e.add_card("Again", "Axis", "4218", "", 15, 18, "", false, None).contains("already"));
+    assert!(e.add_card(" ", "Axis", "9999", "", 15, 18, "", false, None).contains("name"));
+    assert!(e.add_card("Odd", "Axis", "9999", "", 40, 18, "", false, None).contains("statement day"));
+    assert!(e.add_card("Odd", "Axis", "99", "", 10, 18, "", false, None).contains("last 4"));
+    // a second card with the same name gets its own key
+    assert_eq!(e.add_card("Test Wings", "Axis", "7531", "", 3, 20, "", false, None), "");
+    assert!(e.groups.contains_key("test-wings-2"));
+    // a statement day past a short month's end falls on its last day
+    assert_eq!(e.add_card("Late Day", "", "8642", "", 31, 20, "", true, None), "");
+    let f = time::parse_iso(e.groups["late-day"].first_stmt.as_deref().unwrap()).unwrap();
+    assert!(f > today);
+}

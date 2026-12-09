@@ -92,7 +92,8 @@ pub fn Cards() -> Element {
             }
     };
     if ncards == 0 {
-        return rsx! { div { class: "page", {unmatched} Panel { kind: "w", Note { "No cards yet. Add your cards under Settings → Your banks and cards." } } } };
+        return rsx! { div { class: "page", {unmatched}
+            Panel { kind: "w", Note { "No cards yet." } button { class: "addrow", onclick: move |_| *SHEET.write() = Some("addcard".into()), Icon { name: "plus".to_string(), size: 18.0, sw: 2.2 } span { "Add a card" } } } } };
     }
     // a laptop: the wallet on the left, what's to pay and the best card beside it
     if wide {
@@ -100,7 +101,8 @@ pub fn Cards() -> Element {
             div { class: "page wide-cards",
                 {unmatched}
                 div { class: "cols",
-                    div { class: "col c5 stick", Stack { cards: cards.clone() } }
+                    div { class: "col c5 stick", Stack { cards: cards.clone() }
+                        button { class: "addrow", onclick: move |_| *SHEET.write() = Some("addcard".into()), Icon { name: "plus".to_string(), size: 18.0, sw: 2.2 } span { "Add a card" } } }
                     div { class: "col c7", Alerts { cards: cards.clone(), today } Summary { cards: cards.clone(), i: base } if ncards > 1 { BestToday { cards: cards.clone(), today, i: base + 1 } } }
                 }
             }
@@ -121,6 +123,7 @@ pub fn Cards() -> Element {
             }
             Alerts { cards: cards.clone(), today }
             Stack { cards: cards.clone() }
+            button { class: "addrow", onclick: move |_| *SHEET.write() = Some("addcard".into()), Icon { name: "plus".to_string(), size: 18.0, sw: 2.2 } span { "Add a card" } }
         }
     }
 }
@@ -511,6 +514,83 @@ fn FaceBack(c: CardState, lim: Option<f64>, onclick: EventHandler<MouseEvent>) -
 
 /* ---------------- the card sheets ---------------- */
 fn close() { *SHEET.write() = None; }
+
+/// The banks you can pick for a new card, and the start of their cards' ids in the rules book.
+const BANKS: [(&str, &str); 9] = [("Axis", "axis-"), ("HDFC", "hdfc-"), ("ICICI", "icici-"), ("SBI", "sbi-"), ("HSBC", "hsbc-"), ("Kotak", "kotak-"),
+    ("IDFC FIRST", "idfc-"), ("Amex", "amex-"), ("Other", "")];
+/// The cards the rules book knows for a bank: (id, name).
+fn known_cards(prefix: &str) -> Vec<(String, String)> {
+    if prefix.is_empty() { return vec![]; }
+    let rb = money_core::engine::rulebook::rulebook();
+    rb.rew_cards.iter().filter(|c| c.id.starts_with(prefix))
+        .map(|c| (c.id.clone(), rb.trip_card(c.trip.as_deref().unwrap_or(&c.id)).map(|t| t.name.clone()).or(c.name.clone()).unwrap_or_else(|| c.id.clone())))
+        .collect()
+}
+
+/// Add a card: its bank and which card it is (for its rewards), a name, the last 4 digits, the network, the statement
+/// day and when the bill is due, the limit, and whether it's new. The rest of your banks and cards stay as they are.
+#[component]
+pub fn AddCardSheet() -> Element {
+    let mut bank = use_signal(|| "Axis".to_string());
+    let mut other = use_signal(String::new);
+    let mut catalog = use_signal(String::new);
+    let mut name = use_signal(String::new);
+    let mut last4 = use_signal(String::new);
+    let mut net = use_signal(|| "Visa".to_string());
+    let mut stmt = use_signal(String::new);
+    let mut due = use_signal(|| "20".to_string());
+    let mut lim = use_signal(String::new);
+    let mut is_new = use_signal(|| true);
+    let mut err = use_signal(String::new);
+    let prefix = BANKS.iter().find(|b| b.0 == bank()).map(|b| b.1).unwrap_or("");
+    let known = known_cards(prefix);
+    let mut opts: Vec<Opt> = known.iter().map(|(id, n)| opt(id, n)).collect();
+    if !opts.is_empty() { opts.push(opt("", "Another card")); }
+    let save = move |_| {
+        let issuer = if bank() == "Other" { other().trim().to_string() } else { bank() };
+        let l = lim().trim().to_string();
+        let limit = if l.is_empty() { None } else { Some(money_core::engine::parse_float(&l)) };
+        let sd: i32 = stmt().trim().parse().unwrap_or(0);
+        let da: i32 = due().trim().parse().unwrap_or(0);
+        let n = name();
+        let m = act(|e| e.add_card(&n, &issuer, &last4(), &net(), sd, da, &catalog(), is_new(), limit));
+        if !m.is_empty() { err.set(m); return; }
+        close();
+        toast(format!("{} added", n.trim()), "");
+    };
+    rsx! {
+        h2 { class: "sheet-t", "Add a card" }
+        Note { "Your other cards stay as they are. Payments already in Money with these last 4 digits move onto it." }
+        div { class: "f-label", style: "margin-top:12px", "Bank" }
+        Chips { small: true, value: bank(), options: BANKS.iter().map(|b| opt(b.0, b.0)).collect::<Vec<_>>(),
+            onchange: move |v: String| { bank.set(v); catalog.set(String::new()); err.set(String::new()); } }
+        if bank() == "Other" { Field { label: "Bank's name", value: other(), oninput: move |t| other.set(t) } }
+        if !opts.is_empty() {
+            div { class: "f-label", style: "margin-top:14px", "Which card is it?" }
+            Chips { small: true, value: catalog(), options: opts,
+                onchange: move |v: String| {
+                    let n = known_cards(BANKS.iter().find(|b| b.0 == bank()).map(|b| b.1).unwrap_or("")).into_iter().find(|k| k.0 == v).map(|k| k.1);
+                    if let Some(n) = n { name.set(n); }
+                    catalog.set(v);
+                } }
+        }
+        Field { label: "Name in Money", value: name(), placeholder: "Axis Horizon", oninput: move |t| { name.set(t); err.set(String::new()); } }
+        div { class: "row2",
+            Field { label: "Last 4 digits", value: last4(), numeric: true, placeholder: "1234", oninput: move |t: String| { last4.set(t.chars().filter(|c| c.is_ascii_digit()).take(4).collect()); err.set(String::new()); } }
+            Field { label: "Credit limit (₹)", value: lim(), numeric: true, placeholder: "optional", oninput: move |t| lim.set(t) }
+        }
+        div { class: "f-label", style: "margin-top:14px", "Network" }
+        Chips { small: true, value: net(), options: ["Visa", "Mastercard", "RuPay", "Amex", "Diners"].iter().map(|n| opt(n, n)).collect::<Vec<_>>(), onchange: move |v: String| net.set(v) }
+        div { class: "row2",
+            Field { label: "Statement day", value: stmt(), numeric: true, placeholder: "1 to 31", oninput: move |t: String| { stmt.set(t.chars().filter(|c| c.is_ascii_digit()).take(2).collect()); err.set(String::new()); } }
+            Field { label: "Bill due, days later", value: due(), numeric: true, oninput: move |t: String| due.set(t.chars().filter(|c| c.is_ascii_digit()).take(2).collect()) }
+        }
+        Note { "Both are in your bank's app or on the card's welcome letter: the day each bill is made, and how many days after it the bill is due." }
+        SwRow { title: "It's a new card", detail: "no bill yet: the first one comes on the next statement day", on: is_new(), onchange: move |v: bool| is_new.set(v) }
+        if !err().is_empty() { Note { tone: "alert", "{err}" } }
+        div { class: "actions", button { class: "btn b-solid big", onclick: save, "Add card" } }
+    }
+}
 
 /// Record a payment made from somewhere the emails don't cover.
 #[component]
