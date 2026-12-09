@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- the same colours as the web app (app/app.css) -->
 <resources>
-    <color name="ground">#F3F3F1</color>
+    <color name="ground">#ECEDF0</color>
     <color name="surface">#FFFFFF</color>
     <color name="ink">#141414</color>
     <color name="ink2">#5E5E5A</color>

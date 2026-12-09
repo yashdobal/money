@@ -26,7 +26,7 @@ sed "s/%SUPABASE_PUBLISHABLE_KEY%/$KEY/" web/status.html > dist/status.html
 # the service worker: this build's name and the files it keeps for opening offline
 SHELL_LIST=$(cd dist && python3 -c "
 import json, os
-keep = ['/', '/index.html', '/style.css', '/host.js', '/money_app.js', '/money_app_bg.wasm', '/manifest.webmanifest', '/fonts/anek-latin.woff2', '/fonts/anek-rupee.woff2',
+keep = ['/', '/index.html', '/style.css', '/host.js', '/money_app.js', '/money_app_bg.wasm', '/manifest.webmanifest', '/fonts/inter-latin.woff2', '/fonts/inter-rupee.woff2',
         '/icons/icon-192.png', '/icons/badge-96.png', '/icons/mark.svg']
 for f in keep: assert f == '/' or os.path.exists(f[1:]), f
 print(json.dumps(keep))")

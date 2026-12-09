@@ -317,13 +317,13 @@ fn tidy_end(t: &str) -> String {
     t
 }
 pub fn cap(t: &str) -> String { let mut c = t.chars(); match c.next() { Some(f) => f.to_uppercase().collect::<String>() + c.as_str(), None => String::new() } }
-/// Category colours (muted), as kit.js CAT_C.
+/// Category colours: clear and bright, one for each, so the ring and the lists read at a glance.
 pub fn cat_hue(c: &str) -> &'static str {
     match c {
-        "Food & dining" => "#B08968", "Groceries" => "#7F9C7A", "Travel" => "#7A93A8", "Shopping" => "#A88595", "Bills & subscriptions" => "#8A86A8",
-        "Entertainment" => "#9A8AAE", "Health" => "#7FA3A0", "Transfers to people" => "#A08F80", "Investments" => "#7E9A8E", "Cash & transfers" => "#8F8F94",
-        "Card payment" => "#8F8F94", "Moved to goals" => "#7A93A8", "Planned payment" => "#A08F80", "Money in" | "Refunds" | "Paid back" | "Salary" | "Other income" => "#6F9A82",
-        _ => "#9A9A9A",
+        "Food & dining" => "#F39C12", "Groceries" => "#22A75A", "Travel" => "#2F7BF6", "Shopping" => "#E5609A", "Bills & subscriptions" => "#E8483A",
+        "Entertainment" => "#8B5CF6", "Health" => "#14B38A", "Transfers to people" => "#F06A2A", "Investments" => "#0EA5B7", "Cash & transfers" => "#8E8E95",
+        "Card payment" => "#4F6BED", "Moved to goals" => "#5B5BD6", "Planned payment" => "#D97706", "Money in" | "Refunds" | "Paid back" | "Salary" | "Other income" => "#22A75A",
+        _ => "#9A9AA2",
     }
 }
 /// The icon a category is drawn with.
@@ -331,7 +331,7 @@ pub fn cat_icon(c: &str) -> String { match c { "Salary" => "salary".into(), "Oth
 /// The row icon for a category.
 #[component]
 pub fn CatIc(cat: String, #[props(default)] big: bool) -> Element {
-    rsx! { div { class: if big { "ic big" } else { "ic" }, Icon { name: cat_icon(&cat), size: if big { 22.0 } else { 20.0 } } } }
+    rsx! { div { class: if big { "ic hue big" } else { "ic hue" }, style: "--hue:{cat_hue(&cat)}", Icon { name: cat_icon(&cat), size: if big { 22.0 } else { 20.0 } } } }
 }
 #[component]
 pub fn SubHead(text: String) -> Element { rsx! { h3 { class: "sub-h", "{text}" } } }

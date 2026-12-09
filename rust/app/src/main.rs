@@ -109,6 +109,7 @@ fn keys() {
             if !matches!(*PHASE.peek(), Phase::Ready) || *lock::LOCKED.peek() { return; }
             let k = ev.key();
             if k == "Escape" {
+                if *shell::MENU.peek() { shell::close_menu(); ev.prevent_default(); return; }
                 if state::SHEET.peek().is_some() { *state::SHEET.write() = None; ev.prevent_default(); }
                 return;
             }
@@ -136,13 +137,14 @@ fn keys() {
     f.forget();
 }
 
-/// window.UI for the Android app: back() (the phone's back button: close a sheet, else go back to Today; false lets
+/// window.UI for the Android app: back() (the phone's back button: close the list of pages or a sheet, else go back to Today; false lets
 /// the app go to the background) and open(route) (a notification or the widget while the app is open).
 fn back_button() {
     use wasm_bindgen::prelude::*;
     let rt = dioxus::core::Runtime::current();
     let f = Closure::<dyn Fn() -> bool>::new(move || {
         rt.in_scope(ScopeId::ROOT, || {
+            if *shell::MENU.peek() { shell::close_menu(); return true; }
             if state::SHEET.peek().is_some() { *state::SHEET.write() = None; return true; }
             if *state::TAB.peek() != 0 { *state::TAB.write() = 0; return true; }
             false

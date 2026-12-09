@@ -1,5 +1,6 @@
-//! The frame around the screens: the title and the line under it ("Emails checked just now"), the eye / refresh /
-//! settings buttons, the bottom bar with its sliding pill, the sideways page push, and sheets.
+//! The frame around the screens: the title (tap it for the list of pages) and the line under it ("Emails checked just
+//! now"), the eye and refresh in one glass capsule and Settings beside it, the three floating glass buttons at the foot
+//! (Cards, Add a payment, the list of pages), the sideways page push, and sheets.
 //! On a laptop (WIDE): a sidebar with the pages, Safe to spend and the sync line; a header with the page's actions
 //! (Add payment among them); sheets open as a panel on the right.
 
@@ -64,23 +65,29 @@ pub fn Shell() -> Element {
             }
         };
     }
+    let menu = MENU();
     rsx! {
-        div { class: "app",
+        div { class: if menu { "app menu-open" } else { "app" },
             header { class: "top",
                 div { class: "top-l",
-                    h1 { key: "{tab}", class: "title push-{dir}", "{title}" }
+                    // the page's name opens the list of pages, as the grid button does
+                    button { class: "title-btn", aria_label: "Pages", aria_expanded: "{menu}", onclick: move |_| toggle_menu(),
+                        h1 { key: "{tab}", class: "title push-{dir}", "{title}" }
+                        span { class: if menu { "title-chev up" } else { "title-chev" }, Icon { name: "down".to_string(), size: 22.0, sw: 2.6 } }
+                    }
                     div { class: "feed f-{feed.tone}", i {} span { "{feed.text}" } }
                 }
                 div { class: "top-r",
-                    button { class: "round", aria_label: if hidden { "Show amounts" } else { "Hide amounts" }, onclick: move |_| { haptic("tick"); set_hidden(!hidden) },
-                        Icon { name: if hidden { "eyeOff".to_string() } else { "eye".to_string() }, size: 22.0 } }
-                    button { class: if busy { "round spin" } else { "round" }, aria_label: "Refresh", onclick: move |_| { if !busy { haptic("tap"); } dioxus::core::spawn_forever(async { refresh().await; }); },
-                        Icon { name: "refresh".to_string(), size: 22.0 } }
-                    button { class: if tab == 7 { "round set-btn on" } else { "round set-btn" }, aria_label: "Settings", onclick: move |_| go_tab(7), Icon { name: "settings".to_string(), size: 22.0 } }
+                    div { class: "glass-grp",
+                        button { class: "gb", aria_label: if hidden { "Show amounts" } else { "Hide amounts" }, onclick: move |_| { haptic("tick"); set_hidden(!hidden) },
+                            Icon { name: if hidden { "eyeOff".to_string() } else { "eye".to_string() }, size: 21.0 } }
+                        button { class: if busy { "gb spin" } else { "gb" }, aria_label: "Refresh", onclick: move |_| { if !busy { haptic("tap"); } dioxus::core::spawn_forever(async { refresh().await; }); },
+                            Icon { name: "refresh".to_string(), size: 21.0 } }
+                    }
+                    button { class: if tab == 7 { "round set-btn on" } else { "round set-btn" }, aria_label: "Settings", onclick: move |_| go_tab(7), Icon { name: "settings".to_string(), size: 21.0 } }
                 }
             }
             {screen}
-            if tab == 4 { crate::activity::Fab {} }
             Dock { tab, from: prev(), feed: feed.clone() }
             SheetHost {}
             ToastHost {}
@@ -88,38 +95,49 @@ pub fn Shell() -> Element {
     }
 }
 
+/// The list of pages (from the grid button or the page's name): open or not.
+pub static MENU: GlobalSignal<bool> = Signal::global(|| false);
+fn toggle_menu() { let open = !*MENU.peek(); haptic(if open { "tap" } else { "tick" }); *MENU.write() = open; }
+pub fn close_menu() { if *MENU.peek() { *MENU.write() = false; } }
+
 /// A tab that doesn't exist (never reached: every tab has its screen).
 #[component]
 fn Soon(name: String) -> Element {
     rsx! { div { class: "page", Panel { title: name.clone(), kind: "w", Note { "Nothing here." } } } }
 }
 
-/// The bottom bar: a capsule with a soft tile behind the chosen tab. The tile glides to the tab you pick, its leading
-/// edge a touch ahead of the trailing one, so it moves calmly rather than snapping.
+/// The bottom of the phone: three round glass buttons floating over the page (Cards, Add a payment, and the grid that
+/// lists every page). Open, the list rises above the grid button, nearest page first, and the grid turns into ✕; the
+/// page behind dims and a tap anywhere on it closes the list.
 #[component]
 fn Dock(tab: usize, from: usize, feed: Feed) -> Element {
     if WIDE() { return rsx! { Sidebar { tab, feed } }; }
-    let n = TABS.len() as f64;
-    let at = if tab < TABS.len() { tab } else { from.min(TABS.len() - 1) };
-    let right_moves = at >= from;
-    let (l, r) = (at as f64 / n * 100.0, (n - at as f64 - 1.0) / n * 100.0);
-    // the edge in front moves fast, the one behind slowly
-    // the bar has 10px of padding at each end: the tile sits inside it, 3px in from its tab's edges
-    let style = format!("left:calc(10px + (100% - 20px) * {} + 3px);right:calc(10px + (100% - 20px) * {} + 3px);", l / 100.0, r / 100.0) + &format!("transition:left {}ms cubic-bezier(.25,.8,.3,1),right {}ms cubic-bezier(.25,.8,.3,1),opacity 200ms ease;",
-        if right_moves { 380 } else { 300 }, if right_moves { 300 } else { 380 });
+    let _ = from;
+    let menu = MENU();
+    // top to bottom; the last is nearest your thumb
+    let pages: [(usize, &str, &str); 8] = [(7, "Settings", "settings"), (6, "Rewards", "rewards"), (5, "Trips", "trips"), (4, "Activity", "activity"),
+        (3, "Spending", "spend"), (2, "Cards", "cards"), (1, "Plan", "plan"), (0, "Today", "today")];
     rsx! {
-        nav { class: "dock",
-            // on a laptop the bar is a sidebar: the app's name on top, the screens, and Settings at the foot
-            div { class: "side-brand", i { "₹" } b { "Money" } }
-            div { class: if tab < TABS.len() { "pill" } else { "pill gone" }, style: "{style}" }
-            for (i, (name, icon)) in TABS.iter().enumerate() {
-                button { key: "{i}", class: if i == tab { "tab on" } else { "tab" }, aria_label: "{name}", onclick: move |_| go_tab(i),
-                    Icon { name: icon.to_string(), size: 23.0 } span { "{name}" }
+        nav { class: "dock fbar",
+            if menu { div { class: "menu-scrim", onclick: move |_| close_menu() } }
+            div { class: "fb-row",
+            if menu {
+                div { class: "menu", role: "menu",
+                    for (k, (i, name, icon)) in pages.into_iter().enumerate() {
+                        button { key: "{i}", class: if i == tab { "mi on" } else { "mi" }, role: "menuitem", aria_label: "{name}", style: "--k:{7 - k}",
+                            onclick: move |_| { close_menu(); go_tab(i) },
+                            span { class: "mi-l", "{name}" }
+                            span { class: "mi-ic", Icon { name: icon.to_string(), size: 22.0 } }
+                        }
+                    }
                 }
             }
-            div { class: "side-gap" }
-            button { class: if tab == 7 { "tab side-set on" } else { "tab side-set" }, aria_label: "Settings", onclick: move |_| go_tab(7),
-                Icon { name: "settings".to_string(), size: 22.0 } span { "Settings" }
+            button { class: if tab == 2 && !menu { "fb on" } else { "fb" }, aria_label: "Cards", onclick: move |_| { close_menu(); go_tab(2) },
+                Icon { name: "card".to_string(), size: 24.0, sw: 1.9 } }
+            button { class: "fb fb-add", aria_label: "Add a payment", onclick: move |_| { close_menu(); haptic("tap"); *SHEET.write() = Some("add".into()) },
+                Icon { name: "plus".to_string(), size: 30.0, sw: 2.0 } }
+            button { class: if menu { "fb fb-menu open" } else { "fb fb-menu" }, aria_label: if menu { "Close pages" } else { "Pages" }, aria_expanded: "{menu}", onclick: move |_| toggle_menu(),
+                if menu { Icon { name: "close".to_string(), size: 24.0, sw: 2.1 } } else { Icon { name: "grid".to_string(), size: 23.0, sw: 0.0 } } }
             }
         }
     }

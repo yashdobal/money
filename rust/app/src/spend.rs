@@ -1,5 +1,5 @@
-//! Spending: a month's total against the month before, categories (with the ring), where
-//! it went, and six months as bars.
+//! Spending: the month as a ring of categories with its total in the middle, the month in three figures (a day, the
+//! biggest, against the month before), the categories, where it went, and six months as bars.
 
 use crate::kit::*;
 use crate::state::*;
@@ -41,25 +41,41 @@ pub fn Spend() -> Element {
     };
     // the blocks stay put when the month changes (they used to be rebuilt and fade in from nothing): the figures roll to
     // the new month and the lists cross-fade
+    // the ring with the month's total in it, then the month in three figures
+    let (vs_pct, vs_up) = (s.vs.map(|v| money_core::fmt::round(v.abs()) as i64), s.vs.map(|v| v > 0.5).unwrap_or(false));
     let hero = rsx! {
-            section { class: "panel k-d rise", style: "--i:1",
-                div { class: "d-l", "Spent in {name}" }
-                Odo { value: s.spend, class: "odo d-fig" }
-                if let Some(v) = vs { div { class: "d-vs {tone_class(vs_tone)}", "{v}" } }
-                div { class: "d-tiles",
-                    Tile { label: "Per day", value: amt(s.per_day), sub: if s.is_cur { format!("over {}", plural(s.up_to as i64, "day")) } else { format!("in {}", name) } }
-                    if let Some(b) = big { Tile { label: "Biggest", value: amt(b.t.amt), sub: nice(&b.t.desc).0, onclick: move |_| *SHEET.write() = Some(format!("tx:{}", b.t.id)) } }
-                    else { Tile { label: "Biggest", value: "—", sub: "nothing yet" } }
-                    Tile { label: format!("{}{}", money_core::fmt::take(&prev, 3), if s.is_cur { " so far" } else { "" }), value: amt(s.last_by),
-                        sub: if s.is_cur { format!("by the {}", time::ordinal(s.up_to)) } else { "the whole month".to_string() } }
+            section { class: "ringbox rise", style: "--i:1",
+                Donut { key: "{ym}", cats: s.cats.clone(), total: s.spend, label: time::ym_name(&ym).split(' ').next().unwrap_or("").to_string() }
+            }
+            section { class: "panel k-w stats3 rise", style: "--i:2",
+                div { class: "s3-h", "Expense" }
+                div { class: "s3",
+                    div { class: "s3-c",
+                        span { class: "s3-l", "Per day" }
+                        b { class: "s3-v", {shown(&amt(s.per_day))} }
+                        span { class: "s3-s", if s.is_cur { {format!("over {}", plural(s.up_to as i64, "day"))} } else { {format!("in {}", name)} } }
+                    }
+                    if let Some(b) = big.clone() {
+                        button { class: "s3-c", onclick: move |_| *SHEET.write() = Some(format!("tx:{}", b.t.id)),
+                            span { class: "s3-l", "Biggest" } b { class: "s3-v", {shown(&amt(b.t.amt))} } span { class: "s3-s", "{nice(&b.t.desc).0}" } }
+                    } else {
+                        div { class: "s3-c", span { class: "s3-l", "Biggest" } b { class: "s3-v", "—" } span { class: "s3-s", "nothing yet" } }
+                    }
+                    div { class: "s3-c",
+                        span { class: "s3-l", "vs {money_core::fmt::take(&prev, 3)}" }
+                        if let Some(p) = vs_pct {
+                            span { class: if vs_up { "s3-pill up" } else { "s3-pill down" }, if vs_up { "↑ " } else { "↓ " } "{p}%" }
+                        } else { b { class: "s3-v", "—" } }
+                        span { class: "s3-s", if s.is_cur { {format!("by the {}", time::ordinal(s.up_to))} } else { "whole month" } }
+                    }
                 }
             }
     };
+    let _ = (&vs, vs_tone);
     let cats = rsx! {
             if !s.cats.is_empty() {
-                section { class: "panel k-tray rise cats", style: "--i:2",
+                section { class: "panel k-tray rise cats", style: "--i:3",
                     div { class: "panel-head", h2 { "Categories" } }
-                    Donut { key: "{ym}", cats: s.cats.clone(), total: s.spend }
                     div { key: "{ym}", class: "rows swap",
                         for (k, c) in s.cats.iter().cloned().enumerate() {
                             button { key: "{c.name}", class: "row press", onclick: { let (n, m) = (c.name.clone(), ym2.clone()); move |_| show_activity(ActParams { cat: n.clone(), m: m.clone(), ..Default::default() }) },
@@ -76,12 +92,12 @@ pub fn Spend() -> Element {
                     }
                 }
             } else {
-                Panel { title: "Categories", i: 2, Note { "Nothing spent in {name} yet." } }
+                Panel { title: "Categories", i: 3, Note { "Nothing spent in {name} yet." } }
             }
     };
     let payees = rsx! {
             if !s.payees.is_empty() {
-                section { class: "panel k-tray rise", style: "--i:3",
+                section { class: "panel k-tray rise", style: "--i:4",
                     div { class: "panel-head", h2 { "Where it went" } }
                     div { key: "{ym}", class: "rows swap",
                         for (k, p) in s.payees.iter().cloned().enumerate() {
@@ -93,7 +109,7 @@ pub fn Spend() -> Element {
             }
     };
     let six = rsx! {
-            Panel { title: "Six months", kind: "w", i: 4, right: win_avg.map(|a| rsx! { span { class: "avg", "average ", {shown(&amt(a))} } }),
+            Panel { title: "Six months", kind: "w", i: 5, right: win_avg.map(|a| rsx! { span { class: "avg", "average ", {shown(&amt(a))} } }),
                 Trend { six: win, avg: win_avg }
             }
     };
@@ -102,40 +118,98 @@ pub fn Spend() -> Element {
         return rsx! {
             div { class: "page wide-spend",
                 {months_row}
-                div { class: "cols", div { class: "col c5", {hero} } div { class: "col c7", {six} } }
-                div { class: "cols", div { class: "col c7", {cats} } div { class: "col c5", {payees} } }
+                div { class: "cols", div { class: "col c5", {hero} } div { class: "col c7", {six} {payees} } }
+                {cats}
             }
         };
     }
     rsx! { div { class: "page", {months_row} {hero} {cats} {payees} {six} } }
 }
 
-/// The categories as a ring, shown in one sweep from the top (two shutters turn away: style.css .dn-shut).
+/// The categories as a thick ring of rounded pieces with a gap between each, the total in the middle and each bigger
+/// category's name floating beside its piece in a pill of its colour. The pieces pop in one after another, clockwise.
 #[component]
-fn Donut(cats: Vec<CatTotal>, total: f64) -> Element {
-    let r = 42.0_f64;
-    let cc = 2.0 * std::f64::consts::PI * r;
-    let gap = if cats.len() > 1 { 1.6 } else { 0.0 };
-    let mut off = 0.0;
+fn Donut(cats: Vec<CatTotal>, total: f64, label: String) -> Element {
+    use std::f64::consts::PI;
+    // the box is 340 × 290; the ring sits in its middle
+    let (w, h, cx, cy, r0, r1) = (360.0_f64, 300.0_f64, 180.0_f64, 150.0_f64, 64.0_f64, 96.0_f64);
+    let pt = |r: f64, a: f64| (cx + r * a.sin(), cy - r * a.cos());
+    let f = |p: (f64, f64)| format!("{:.2} {:.2}", p.0, p.1);
     let n = cats.len();
-    let segs: Vec<(String, f64, f64)> = cats.iter().map(|c| {
-        let len = (c.amt / total * cc - gap).max(0.0);
-        let o = off; off += c.amt / total * cc;
-        (cat_hue(&c.name).to_string(), len, o)
-    }).collect();
-    rsx! {
-        div { class: "donut",
-            svg { width: "150", height: "150", view_box: "0 0 120 120",
-                circle { cx: "60", cy: "60", r: "42", fill: "none", stroke: "var(--inset2)", stroke_width: "16" }
-                for (k, (col, len, o)) in segs.into_iter().enumerate() {
-                    circle { key: "{k}", cx: "60", cy: "60", r: "42", fill: "none", stroke: "{col}", stroke_width: "16",
-                        stroke_dasharray: "{len:.2} {cc - len:.2}", stroke_dashoffset: "{-o:.2}", transform: "rotate(-90 60 60)" }
-                }
-            }
-            div { class: "dn-shut", div { class: "dn-h r", i {} } div { class: "dn-h l", i {} } }
-            div { class: "dn-c", b { "{n}" } span { if n == 1 { "category" } else { "categories" } } }
+    let tot = if total > 0.0 { total } else { cats.iter().map(|c| c.amt).sum::<f64>().max(1.0) };
+    let gap = if n > 1 { 5.0 / ((r0 + r1) / 2.0) } else { 0.0 };
+    let mut a = 0.0_f64;
+    let mut segs: Vec<(String, String, f64)> = vec![];
+    let mut labels: Vec<(String, String, f64, f64, bool)> = vec![];
+    for c in cats.iter() {
+        let span = c.amt / tot * 2.0 * PI;
+        let (a0, a1) = (a + gap / 2.0, a + span - gap / 2.0);
+        let mid = a + span / 2.0;
+        a += span;
+        let hue = cat_hue(&c.name).to_string();
+        if n == 1 {
+            segs.push((hue.clone(), String::new(), mid));
+        } else if a1 - a0 > 0.004 {
+            let cr = (8.0_f64).min((r1 - r0) / 2.0).min((a1 - a0) * r0 / 2.0);
+            let (dout, din) = (cr / r1, cr / r0);
+            let large = if (a1 - a0 - 2.0 * dout) > PI { 1 } else { 0 };
+            let d = format!("M{} Q{} {} A{r1} {r1} 0 {large} 1 {} Q{} {} L{} Q{} {} A{r0} {r0} 0 {large} 0 {} Q{} {} Z",
+                f(pt(r1 - cr, a0)), f(pt(r1, a0)), f(pt(r1, a0 + dout)), f(pt(r1, a1 - dout)), f(pt(r1, a1)), f(pt(r1 - cr, a1)),
+                f(pt(r0 + cr, a1)), f(pt(r0, a1)), f(pt(r0, a1 - din)), f(pt(r0, a0 + din)), f(pt(r0, a0)), f(pt(r0 + cr, a0)));
+            segs.push((hue.clone(), d, mid));
+        }
+        // a name for the pieces big enough to point at (six at most)
+        if c.amt / tot >= 0.04 && labels.len() < 6 {
+            let (x, y) = pt(r1 + 14.0, mid);
+            labels.push((short_cat(&c.name), hue, x, y, x >= cx));
         }
     }
+    // each pill stays inside the box, and off the ring: one that would sit on it moves up (or down) clear of it
+    for l in labels.iter_mut() {
+        let est = l.0.chars().count() as f64 * 7.4 + 24.0;
+        if l.4 { l.2 = l.2.min(w - 4.0 - est) } else { l.2 = l.2.max(4.0 + est) }
+        let (left, right) = if l.4 { (l.2, l.2 + est) } else { (l.2 - est, l.2) };
+        let dx = cx.clamp(left, right) - cx;
+        let dy = cy.clamp(l.3 - 14.0, l.3 + 14.0) - cy;
+        let clear = r1 + 6.0;
+        if (dx * dx + dy * dy).sqrt() < clear {
+            let lift = (clear * clear - dx * dx).max(0.0).sqrt() + 14.0;
+            l.3 = if l.3 < cy { cy - lift } else { cy + lift };
+        }
+    }
+    // keep the pills on each side apart (30 px), within the box
+    for right in [true, false] {
+        let mut side: Vec<usize> = (0..labels.len()).filter(|i| labels[*i].4 == right).collect();
+        side.sort_by(|a, b| labels[*a].3.partial_cmp(&labels[*b].3).unwrap());
+        let mut last = f64::NEG_INFINITY;
+        for i in side.iter() { let y = labels[*i].3.max(last + 30.0).max(16.0); labels[*i].3 = y; last = y; }
+        let mut next = f64::INFINITY;
+        for i in side.iter().rev() { let y = labels[*i].3.min(next - 30.0).min(h - 16.0); labels[*i].3 = y; next = y; }
+    }
+    rsx! {
+        div { class: "donut2",
+            svg { view_box: "0 0 {w} {h}", width: "100%", height: "100%",
+                if n == 0 { circle { cx: "{cx}", cy: "{cy}", r: "{(r0 + r1) / 2.0}", fill: "none", stroke: "var(--inset2)", stroke_width: "{r1 - r0}" } }
+                for (k, (hue, d, _)) in segs.into_iter().enumerate() {
+                    if d.is_empty() {
+                        circle { key: "{k}", class: "dseg", style: "--k:{k}", cx: "{cx}", cy: "{cy}", r: "{(r0 + r1) / 2.0}", fill: "none", stroke: "{hue}", stroke_width: "{r1 - r0}" }
+                    } else {
+                        path { key: "{k}", class: "dseg", style: "--k:{k}", d: "{d}", fill: "{hue}" }
+                    }
+                }
+            }
+            div { class: "dn2-c", span { "{label}" } b { {shown(&amt(total))} } }
+            for (k, (name, hue, x, y, right)) in labels.into_iter().enumerate() {
+                span { key: "{name}", class: if right { "dlab r" } else { "dlab l" }, style: "--hue:{hue};left:{x / w * 100.0:.2}%;top:{y / h * 100.0:.2}%;--k:{k}", "{name}" }
+            }
+        }
+    }
+}
+
+/// A category's name, short enough to float beside the ring.
+fn short_cat(c: &str) -> String {
+    match c { "Food & dining" => "Food", "Bills & subscriptions" => "Bills", "Transfers to people" => "Transfers", "Cash & transfers" => "Cash", "Moved to goals" => "Goals",
+        "Planned payment" => "Planned", "Entertainment" => "Fun", c => c }.to_string()
 }
 
 /// Six months as bars that grow in turn, with the average as a dashed line; tap a month to see it.

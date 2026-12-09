@@ -378,26 +378,33 @@ fn Ring(pct: f64, color: String) -> Element {
     }
 }
 
+/// The EMIs as a stack of full-colour rows, one colour each: what it is and where it's paid from, the monthly amount and
+/// how far along it is; the next date or "All paid" in a dark pill.
 #[component]
 fn Emis() -> Element {
     let _ = ver_quiet();
     let list = eng(|e| e.emi_model());
+    const HUES: [(&str, &str); 8] = [("#3B7BFF", "#1F4FD6"), ("#1FB5C9", "#0E7F9C"), ("#A35CF6", "#7434E0"), ("#3550D8", "#1E2E9E"), ("#E5484D", "#B91C2C"),
+        ("#2B2B30", "#0F0F11"), ("#EC4899", "#BE185D"), ("#16A34A", "#0F7A37")];
+    let n = list.len();
     rsx! {
         Panel { title: "EMIs", i: 4,
             if list.is_empty() { Note { "No EMIs. Card EMIs show up here from the bank's \"EMI 1 of 3\" alerts, and fixed payments named \"… 1 of 3\" from Salary settings." } }
-            for (i, x) in list.into_iter().enumerate() {
-                {
-                    let done = x.done >= x.tenure;
-                    rsx! {
-                        div { key: "{i}", class: "card emi",
-                            div { class: "rows plain",
-                                Row { icon: rsx! { Ic { name: if x.on == "card" { "card".to_string() } else { "bank".to_string() } } }, title: x.name.clone(),
-                                    detail: format!("{}{}", if x.on == "card" { format!("on {}", x.r#where) } else { format!("from {}", x.r#where) }, if done { " · all paid".to_string() } else { x.next.as_ref().map(|n| format!(" · next {}", time::fmt(n.d))).unwrap_or_default() }),
-                                    value: amt(x.per), sub: "a month" }
-                            }
-                            div { class: "emi-b",
-                                div { class: "bar grow", i { style: format!("width:{}%;background:{}", x.done as f64 / x.tenure.max(1) as f64 * 100.0, if done { "var(--pos)" } else { "var(--accent)" }) } }
-                                span { {format!("{} of {} paid{}", x.done, x.tenure, if done { String::new() } else { format!(" · {} left", money(x.left)) })} }
+            div { class: "bills",
+                for (i, x) in list.into_iter().enumerate() {
+                    {
+                        let done = x.done >= x.tenure;
+                        let (c0, c1) = HUES[i % HUES.len()];
+                        let pill = if done { "All paid".to_string() } else { x.next.as_ref().map(|n| format!("Next {}", time::fmt(n.d))).unwrap_or_else(|| format!("{} of {}", x.done, x.tenure)) };
+                        rsx! {
+                            div { key: "{i}", class: if i + 1 == n { "bill last" } else { "bill" }, style: "--c0:{c0};--c1:{c1};--i:{i}",
+                                span { class: "bill-ic", Icon { name: if x.on == "card" { "card".to_string() } else { "bank".to_string() }, size: 20.0, sw: 2.0 } }
+                                div { class: "bill-m",
+                                    div { class: "bill-t", "{x.name}" }
+                                    div { class: "bill-s", {format!("{} · {} of {} paid{}", if x.on == "card" { format!("on {}", x.r#where) } else { format!("from {}", x.r#where) }, x.done, x.tenure,
+                                        if done { String::new() } else { format!(" · {} left", if HIDDEN() { "••••".to_string() } else { money(x.left) }) })} }
+                                }
+                                div { class: "bill-r", b { {shown(&amt(x.per))} } span { class: "bill-p", "{pill}" } }
                             }
                         }
                     }

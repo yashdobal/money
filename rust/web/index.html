@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#F3F3F1">
+  <meta name="theme-color" content="#ECEDF0">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
@@ -14,7 +14,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/mark.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <link rel="preload" href="fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css?v=__BUILD__">
   <script>
     /* light or dark, and the colours, before anything draws: Settings → Theme (Auto follows the phone, and changes with
@@ -25,7 +25,7 @@
       var SEEDS = { indigo: ["#4B44C8", "#A9A4FF"], forest: ["#2E6B4E", "#8CCFAE"], ocean: ["#1F5F8B", "#8EC3E8"], rose: ["#A23E62", "#EDA0BC"],
         sand: ["#8A5A2B", "#E0B98C"], system: ["#5B5BD6", "#B9B8FF"] };
       var NAMES = ["--accent", "--accent2", "--accent-ink", "--accent-soft", "--ground", "--tray", "--surface", "--inset", "--inset2", "--line", "--edge", "--line2",
-        "--hl", "--hero", "--n-yours", "--n-emi", "--n-family", "--n-sip", "--n-ef", "--n-card", "--dock"];
+        "--hl", "--n-yours", "--n-emi", "--n-family", "--n-sip", "--n-ef", "--n-card", "--dock"];
       function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
       function mix(a, p, b) { var A = rgb(a), B = rgb(b); return "#" + A.map(function (v, i) { var x = Math.round(Math.max(0, Math.min(255, v * p + B[i] * (1 - p)))); return (x < 16 ? "0" : "") + x.toString(16); }).join("").toUpperCase(); }
       function get(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
@@ -41,21 +41,21 @@
         if (pal === "system") { var s = sys(); if (s) { seed = s.light; dk = s.dark; } }
         /* the page and its lines take a faint tint of the colour; widgets stay white (light) or near-black (dark) */
         if (!dark) return { "--accent": seed, "--accent2": mix(seed, 0.82, "#000000"), "--accent-ink": "#FFFFFF", "--accent-soft": mix(seed, 0.11, "#FFFFFF"),
-          "--ground": mix(seed, 0.035, "#F3F3F1"), "--inset": mix(seed, 0.045, "#F3F3F0"), "--inset2": mix(seed, 0.08, "#E7E7E3"),
-          "--line": mix(seed, 0.05, "#EDEDE9"), "--edge": mix(seed, 0.08, "#DFDFDA"), "--line2": mix(seed, 0.12, "#D3D3CD"), "--hero": mix(seed, 0.64, "#0A0A0A"),
+          "--ground": mix(seed, 0.04, "#ECEDF0"), "--inset": mix(seed, 0.045, "#F2F3F5"), "--inset2": mix(seed, 0.08, "#E4E5E9"),
+          "--line": mix(seed, 0.05, "#EEEFF2"), "--edge": mix(seed, 0.08, "#E7E8EC"), "--line2": mix(seed, 0.12, "#D3D5DA"),
           "--n-yours": seed, "--n-emi": mix(seed, 0.55, "#000000"), "--n-family": mix(seed, 0.72, "#FFFFFF"), "--n-sip": mix(seed, 0.5, "#FFFFFF"), "--n-ef": mix(seed, 0.32, "#FFFFFF"), "--n-card": mix(seed, 0.18, "#C8C8C4") };
         return { "--accent": dk, "--accent2": mix(dk, 0.8, "#FFFFFF"), "--accent-ink": "#121212", "--accent-soft": mix(dk, 0.17, "#151517"),
-          "--ground": mix(seed, 0.035, "#000000"), "--tray": mix(seed, 0.05, "#151517"), "--surface": mix(seed, 0.05, "#151517"), "--inset": mix(seed, 0.06, "#1F1F23"), "--inset2": mix(seed, 0.08, "#2A2A2F"),
-          "--line": mix(seed, 0.06, "#26262B"), "--edge": mix(seed, 0.09, "#323239"), "--line2": mix(seed, 0.11, "#3D3D44"), "--hl": mix(dk, 0.07, "#313137"), "--hero": mix(seed, 0.24, "#141416"),
+          "--ground": mix(seed, 0.035, "#0A0B0D"), "--tray": mix(seed, 0.05, "#17181B"), "--surface": mix(seed, 0.05, "#17181B"), "--inset": mix(seed, 0.06, "#222327"), "--inset2": mix(seed, 0.08, "#2D2E33"),
+          "--line": mix(seed, 0.06, "#26272B"), "--edge": mix(seed, 0.09, "#2B2C31"), "--line2": mix(seed, 0.11, "#3B3C42"), "--hl": mix(dk, 0.07, "#34353B"),
           "--n-yours": dk, "--n-emi": mix(dk, 0.92, "#FFFFFF"), "--n-family": mix(dk, 0.72, "#000000"), "--n-sip": mix(dk, 0.52, "#000000"), "--n-ef": mix(dk, 0.36, "#000000"), "--n-card": mix(dk, 0.22, "#3A3A3A"),
-          "--dock": mix(dk, 0.06, "#212126") };
+          "--dock": mix(dk, 0.06, "#17181B") };
       }
       function apply() {
         var t = get("money-rs-theme", "auto"), pal = get("money-rs-palette", "signal");
         var dark = t === "dark" || (t === "auto" && mq.matches), root = document.documentElement, tk = tokens(pal, dark);
         root.classList.toggle("dk", dark);
         NAMES.forEach(function (n) { if (tk[n]) root.style.setProperty(n, tk[n]); else root.style.removeProperty(n); });
-        var ground = tk["--ground"] || (dark ? "#000000" : "#F3F3F1");
+        var ground = tk["--ground"] || (dark ? "#0A0B0D" : "#ECEDF0");
         var m = document.querySelector("meta[name=theme-color]"); if (m) m.content = ground;
         try { var b = window.AndroidBridge; if (b && b.setBars) { b.setBars(dark); b.setBarColors(ground, ground); } } catch (e) {}
       }

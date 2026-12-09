@@ -138,11 +138,11 @@ fn HeroChart(c: Chart, start: f64) -> Element {
     rsx! {
         div { class: "hero-chart",
             svg { view_box: "0 0 {w} {h}", preserve_aspect_ratio: "none", width: "100%", height: "{h}",
-                defs { linearGradient { id: "hcFill", x1: "0", x2: "0", y1: "0", y2: "1", stop { offset: "0", stop_color: "#FFFFFF", stop_opacity: "0.28" } stop { offset: "1", stop_color: "#FFFFFF", stop_opacity: "0" } } }
+                defs { linearGradient { id: "hcFill", x1: "0", x2: "0", y1: "0", y2: "1", stop { class: "hc-grad", offset: "0", stop_opacity: "0.22" } stop { class: "hc-grad", offset: "1", stop_opacity: "0" } } }
                 path { class: "hc-area", d: "{area}", fill: "url(#hcFill)" }
-                line { x1: "0", x2: "{w}", y1: "{zero}", y2: "{zero}", stroke: "rgba(255,255,255,0.35)", stroke_width: "1", stroke_dasharray: "3 4", vector_effect: "non-scaling-stroke" }
-                for (i, px) in paydays.iter().enumerate() { line { key: "{i}", x1: "{px}", x2: "{px}", y1: "0", y2: "{h}", stroke: "rgba(255,255,255,0.12)", stroke_width: "1", vector_effect: "non-scaling-stroke" } }
-                path { class: "hc-line", d: "{d}", fill: "none", stroke: "#EDEDEB", stroke_width: "2", stroke_linejoin: "round", vector_effect: "non-scaling-stroke" }
+                line { class: "hc-zero", x1: "0", x2: "{w}", y1: "{zero}", y2: "{zero}", stroke_width: "1", stroke_dasharray: "3 4", vector_effect: "non-scaling-stroke" }
+                for (i, px) in paydays.iter().enumerate() { line { key: "{i}", class: "hc-pay", x1: "{px}", x2: "{px}", y1: "0", y2: "{h}", stroke_width: "1", vector_effect: "non-scaling-stroke" } }
+                path { class: "hc-line", d: "{d}", fill: "none", stroke_width: "2.2", stroke_linejoin: "round", vector_effect: "non-scaling-stroke" }
             }
             span { class: if short { "hc-low short" } else { "hc-low" }, style: "left:{lx / w * 100.0}%; top:calc(var(--ch, 96px) * {ly / h})" }
             div { class: "hc-axis", span { "Today" } span { {time::fmt(c.to - 86_400_000)} } }

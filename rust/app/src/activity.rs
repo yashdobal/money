@@ -1,4 +1,4 @@
-//! Activity: search, filters, every transaction, and the Add button. On a laptop: the payments as a table (payee,
+//! Activity: search, filters, and every transaction, a card for each day. On a laptop: the payments as a table (payee,
 //! category, account, amount), with what's in the list (spent, money in, the top categories) beside it.
 
 use crate::kit::*;
@@ -302,31 +302,22 @@ pub fn Activity() -> Element {
                     }
                 }
             }
-            section { class: "panel k-tray rise", style: "--i:3",
+            // each day: its date and what you spent above, then its payments together in one card
+            div { class: "rise", style: "--i:3",
                 if n == 0 {
-                    p { class: "note", style: "padding:24px 0;text-align:center", if data_in { "Nothing matches." } else { "Loading…" } }
+                    section { class: "panel k-w", p { class: "note", style: "padding:24px 0;text-align:center", if data_in { "Nothing matches." } else { "Loading…" } } }
                 } else {
-                    div { class: "rows",
-                        for (key, head, rows) in items.into_iter() {
-                            DayHead { key: "h{key}", left: head.split('\u{1}').next().unwrap_or("").to_string(), right: head.split('\u{1}').nth(1).unwrap_or("").to_string() }
-                            for x in rows.into_iter() { TxRow { key: "{x.t.id}", x } }
+                    for (key, head, rows) in items.into_iter() {
+                        div { key: "{key}", class: "daygrp",
+                            div { class: "day-h", span { {head.split('\u{1}').next().unwrap_or("").to_string()} } span { {head.split('\u{1}').nth(1).unwrap_or("").to_string()} } }
+                            div { class: "day-card", div { class: "rows", for x in rows.into_iter() { TxRow { key: "{x.t.id}", x } } } }
                         }
                     }
                 }
                 if more > 0 {
-                    button { class: "btn b-ghost big", style: "margin-top:10px", onclick: move |_| shown.set(shown() + 120), "Show {more.min(120)} more of {n}" }
+                    button { class: "btn b-ghost big", style: "margin-top:4px", onclick: move |_| shown.set(shown() + 120), "Show {more.min(120)} more of {n}" }
                 }
             }
-        }
-    }
-}
-
-/// "Add" on Activity, springing up out of the dock (outside the page, which moves).
-#[component]
-pub fn Fab() -> Element {
-    rsx! {
-        button { class: "fab", aria_label: "Add a payment", onclick: move |_| *SHEET.write() = Some("add".into()),
-            Icon { name: "plus".to_string(), size: 22.0, sw: 2.2 } span { "Add" }
         }
     }
 }

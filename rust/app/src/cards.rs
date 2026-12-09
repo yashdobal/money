@@ -1,7 +1,8 @@
-//! Cards: payments that need their card, all cards at a glance, the best card to use today,
-//! then each card: its face, the one line that matters, the billing cycle as a timeline with today on it, the limit
-//! in use, and what's been spent since the statement by category. And the card sheets: record a payment, payments,
-//! the limit, the statement total.
+//! Cards: payments that need their card, the summary (all cards at a glance and the best card to use today) folded
+//! under one line, bills to pay now and cards not used lately, then every card as a wallet. Tap a card for its sheet:
+//! the card (it turns over to show its details), what's left of the limit, the one line that matters, the billing
+//! cycle as a timeline with today on it, the limit in use, and what's been spent since the statement by category. And
+//! the card sheets: record a payment, payments, the limit, the statement total.
 
 use crate::kit::*;
 use crate::state::*;
@@ -15,14 +16,14 @@ use serde_json::Value;
 /// (Regalia Gold gold, a metal card graphite, Axis burgundy, HDFC ocean …), and if another card already has it, the
 /// next free one. A face picked in the card's profile (0–3: steel, teal, gold, rose) still wins.
 const FACES: [([&str; 3], &str); 8] = [
-    (["#2E3F70", "#1C284B", "#0E152B"], "#F2F5FC"),   // 0 sapphire
-    (["#1E5A4F", "#143C35", "#0A1F1B"], "#EEF7F4"),   // 1 emerald
-    (["#8C6B32", "#5E471F", "#2F230E"], "#FBF3E1"),   // 2 gold
-    (["#6E2438", "#4A1725", "#260B13"], "#FCEEF1"),   // 3 burgundy
-    (["#46494F", "#292B2F", "#151618"], "#F5F5F3"),   // 4 graphite
-    (["#4A3580", "#302254", "#180F2B"], "#F3EFFC"),   // 5 violet
-    (["#83421F", "#582C14", "#2C150A"], "#FCEFE7"),   // 6 copper
-    (["#1D5675", "#13394E", "#0A1D28"], "#EAF5FB"),   // 7 ocean
+    (["#2C4FB8", "#1B3378", "#0C1A45"], "#F2F5FC"),   // 0 sapphire
+    (["#1F7A62", "#125142", "#082A22"], "#EEF7F4"),   // 1 emerald
+    (["#B58B43", "#7E5F26", "#3E2D10"], "#FFF8E8"),   // 2 gold
+    (["#9A1F43", "#64122B", "#300914"], "#FCEEF1"),   // 3 burgundy
+    (["#45474D", "#25262A", "#0F1012"], "#F5F5F3"),   // 4 graphite
+    (["#5B3FB0", "#3A2775", "#1B1238"], "#F3EFFC"),   // 5 violet
+    (["#C4561E", "#8A3812", "#451A07"], "#FFF1E8"),   // 6 copper
+    (["#1E6BB0", "#134879", "#08233D"], "#EAF5FB"),   // 7 ocean
 ];
 /// The face each card account gets (see FACES).
 fn face_map(e: &Engine) -> std::collections::HashMap<String, usize> {
@@ -43,8 +44,6 @@ fn face_map(e: &Engine) -> std::collections::HashMap<String, usize> {
     }
     out
 }
-/// Which card to bring into view when Cards opens (from elsewhere).
-pub static FOCUS: GlobalSignal<Option<String>> = Signal::global(|| None);
 
 fn limit_of(e: &Engine, g: &str) -> Option<f64> { e.overrides.get(&format!("limit|{}", g)).and_then(|v| v.as_f64()) }
 /// Where a card stands: owe, overdue, the due date that matters, and the badge (words, tone).
@@ -61,14 +60,6 @@ fn standing(c: &CardState) -> Standing {
 /// Spend today and you pay it on the next statement's due date: the days in between.
 fn float_days(today: Ms, c: &CardState) -> i32 { time::days(today, c.c.next_due) }
 fn carrying(c: &CardState) -> bool { c.prev_unpaid >= 0.5 || (!c.pre_first && c.billed_left >= 0.5 && c.due_in < 0) }
-fn scroll_to(id: &str) {
-    if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id)) {
-        let o = web_sys::ScrollIntoViewOptions::new();
-        o.set_behavior(web_sys::ScrollBehavior::Smooth);
-        o.set_block(web_sys::ScrollLogicalPosition::Start);
-        el.scroll_into_view_with_scroll_into_view_options(&o);
-    }
-}
 
 #[component]
 pub fn Cards() -> Element {
@@ -77,16 +68,12 @@ pub fn Cards() -> Element {
         let now = e.now();
         (e.all_cards(), e.pay_info.unresolved.iter().filter(|t| t.ts > now - 60 * DAY).cloned().collect::<Vec<_>>(), e.today())
     });
-    use_effect(move || {
-        if let Some(k) = FOCUS() {
-            spawn(async move { gloo_timers::future::TimeoutFuture::new(450).await; scroll_to(&format!("card-{}", k)); *FOCUS.write() = None; });
-        }
-    });
     let n_un = un.len();
     let base = if n_un > 0 { 1 } else { 0 };
     let ncards = cards.len();
-    rsx! {
-        div { class: if WIDE() { "page wide-cards" } else { "page" },
+    let wide = WIDE();
+    let mut open = use_signal(|| ls_get("money-rs-cards-summary").as_deref() == Some("1"));
+    let unmatched = rsx! {
             if n_un > 0 {
                 Panel { title: if n_un == 1 { "A card payment needs its card".to_string() } else { format!("{} card payments need their card", n_un) }, i: 0,
                     Note { "These left your bank like a card bill, but no confirmation email said which card. Pick one." }
@@ -103,17 +90,101 @@ pub fn Cards() -> Element {
                     }
                 }
             }
-            // a laptop: what's to pay beside the best card for today; then each card's face beside its bill
-            if WIDE() && ncards > 1 {
-                div { class: "cols", div { class: "col c7", Summary { cards: cards.clone(), i: base } } div { class: "col c5", BestToday { cards: cards.clone(), today, i: base + 1 } } }
-            } else {
-                if ncards > 0 { Summary { cards: cards.clone(), i: base } }
-                if ncards > 1 { BestToday { cards: cards.clone(), today, i: base + 1 } }
+    };
+    if ncards == 0 {
+        return rsx! { div { class: "page", {unmatched} Panel { kind: "w", Note { "No cards yet. Add your cards under Settings → Your banks and cards." } } } };
+    }
+    // a laptop: the wallet on the left, what's to pay and the best card beside it
+    if wide {
+        return rsx! {
+            div { class: "page wide-cards",
+                {unmatched}
+                div { class: "cols",
+                    div { class: "col c5 stick", Stack { cards: cards.clone() } }
+                    div { class: "col c7", Alerts { cards: cards.clone(), today } Summary { cards: cards.clone(), i: base } if ncards > 1 { BestToday { cards: cards.clone(), today, i: base + 1 } } }
+                }
             }
+        };
+    }
+    rsx! {
+        div { class: "page",
+            {unmatched}
+            // what's to pay and the best card, folded away under one line until you want them
+            button { class: if open() { "sumrow open rise" } else { "sumrow rise" }, style: "--i:{base}", aria_expanded: "{open()}",
+                onclick: move |_| { let o = !open(); open.set(o); if o { ls_set("money-rs-cards-summary", "1") } else { ls_del("money-rs-cards-summary") } haptic("tick"); },
+                Icon { name: if open() { "eyeOff".to_string() } else { "eye".to_string() }, size: 20.0 }
+                span { class: "grow", if open() { "Hide summary" } else { "Show summary" } }
+                span { class: "sum-chev", Icon { name: "down".to_string(), size: 18.0, sw: 2.0 } }
+            }
+            if open() {
+                div { class: "sum-in", Summary { cards: cards.clone(), i: 0 } if ncards > 1 { BestToday { cards: cards.clone(), today, i: 1 } } }
+            }
+            Alerts { cards: cards.clone(), today }
+            Stack { cards: cards.clone() }
+        }
+    }
+}
+
+/// The alerts you can wave away for now: bills due within three days or late (rose), and cards you haven't used in a
+/// month (amber).
+static WAVED: GlobalSignal<Vec<&'static str>> = Signal::global(Vec::new);
+#[component]
+fn Alerts(cards: Vec<CardState>, today: Ms) -> Element {
+    let _ = VER();
+    let waved = WAVED();
+    let mut due: Vec<(String, String, String, i32)> = cards.iter().filter(|c| { let st = standing(c); st.owe && c.due_in <= 3 })
+        .map(|c| (c.key.clone(), eng(|e| e.card_short(&c.key)), match c.due_in { d if d < 0 => format!("{} late", plural(-d as i64, "day")), 0 => "due today".into(), 1 => "due tomorrow".into(), d => format!("due in {} days", d) }, c.due_in)).collect();
+    due.sort_by_key(|d| d.3);
+    let idle: Vec<(String, String, i32)> = eng(|e| {
+        let tx = e.all_tx();
+        let mut out = vec![];
+        for c in cards.iter() {
+            let last = tx.iter().filter(|x| x.card.as_deref() == Some(c.key.as_str()) && x.t.dir == "out").map(|x| x.t.ts).max();
+            if let Some(l) = last { let d = time::days(l, today); if d >= 30 { out.push((c.key.clone(), e.card_short(&c.key), d)); } }
+        }
+        out.sort_by(|a, b| b.2.cmp(&a.2));
+        out
+    });
+    rsx! {
+        if !due.is_empty() && !waved.contains(&"due") {
+            section { class: "alertbox a-alert rise", style: "--i:1",
+                div { class: "ab-h",
+                    span { class: "ab-ic", Icon { name: "alert".to_string(), size: 18.0, sw: 0.0 } }
+                    b { if due.len() == 1 { "1 bill to pay now" } else { {format!("{} bills to pay now", due.len())} } }
+                    button { class: "ab-x", aria_label: "Hide for now", onclick: move |_| WAVED.write().push("due"), Icon { name: "close".to_string(), size: 14.0, sw: 2.2 } }
+                }
+                for (k, name, when, _) in due.into_iter() {
+                    button { key: "{k}", class: "ab-row", onclick: move |_| *SHEET.write() = Some(format!("card:{}", k)), span { class: "grow", "{name}" } span { "{when}" } }
+                }
+            }
+        }
+        if !idle.is_empty() && !waved.contains(&"idle") {
+            section { class: "alertbox a-warn rise", style: "--i:2",
+                div { class: "ab-h",
+                    span { class: "ab-ic", Icon { name: "alert".to_string(), size: 18.0, sw: 0.0 } }
+                    b { if idle.len() == 1 { "1 card not used lately" } else { {format!("{} cards not used lately", idle.len())} } }
+                    button { class: "ab-x", aria_label: "Hide for now", onclick: move |_| WAVED.write().push("idle"), Icon { name: "close".to_string(), size: 14.0, sw: 2.2 } }
+                }
+                for (k, name, d) in idle.into_iter() {
+                    button { key: "{k}", class: "ab-row", onclick: move |_| *SHEET.write() = Some(format!("card:{}", k)), span { class: "grow", "{name}" } span { "{d}d ago" } }
+                }
+            }
+        }
+    }
+}
+
+/// Every card as a wallet: the cards overlap, each showing its top edge (its name and where its bill stands), the last
+/// one whole. Tap one for everything about it. They deal in from above, one after another.
+#[component]
+fn Stack(cards: Vec<CardState>) -> Element {
+    let n = cards.len();
+    rsx! {
+        div { class: "stack",
             for (i, c) in cards.into_iter().enumerate() {
-                div { key: "{c.key}", id: format!("card-{}", c.key), class: "cardblock", CardBlock { c: c.clone(), i, today } }
+                div { key: "{c.key}", class: if i + 1 == n { "slot last" } else { "slot" }, style: "--i:{i}",
+                    Face { c: c.clone(), onclick: { let k = c.key.clone(); move |_| { haptic("tap"); *SHEET.write() = Some(format!("card:{}", k)) } } }
+                }
             }
-            if ncards == 0 { Panel { kind: "w", Note { "No cards yet. Add your cards under Settings → Your banks and cards." } } }
         }
     }
 }
@@ -181,7 +252,7 @@ fn BestToday(cards: Vec<CardState>, today: Ms, i: usize) -> Element {
             if !rest.is_empty() {
                 div { class: "chips", style: "margin-top:12px",
                     for (k, label) in rest.into_iter() {
-                        Chip { key: "{k}", small: true, label, onclick: move |_| *FOCUS.write() = Some(k.clone()) }
+                        Chip { key: "{k}", small: true, label, onclick: move |_| *SHEET.write() = Some(format!("card:{}", k)) }
                     }
                 }
             }
@@ -189,30 +260,61 @@ fn BestToday(cards: Vec<CardState>, today: Ms, i: usize) -> Element {
     }
 }
 
+/// Everything about one card, in its own sheet: the card (tap it to turn it over), what's left of the limit (or what's on
+/// it), what to pay and by when on the cycle's line, what's been spent since the statement, and what you can do.
 #[component]
-fn CardBlock(c: CardState, i: usize, today: Ms) -> Element {
+pub fn CardSheet(g: String) -> Element {
     let _ = VER();
+    let (c, today, lim, name) = eng(|e| (e.all_cards().into_iter().find(|x| x.key == g), e.today(), limit_of(e, &g), e.card_short(&g)));
+    let Some(c) = c else { return rsx! { h2 { class: "sheet-t", "Card" } Note { "This card isn't in Money any more." } } };
     let st = standing(&c);
-    let lim = eng(|e| limit_of(e, &c.key));
+    let mut flipped = use_signal(|| false);
     let key = c.key.clone();
-    let (k1, k2, k3, k4) = (key.clone(), key.clone(), key.clone(), key.clone());
+    let (k1, k2, k3, k4, k5) = (key.clone(), key.clone(), key.clone(), key.clone(), key.clone());
     let note = Engine::source_note(&c);
     let edit = c.source == "alerts" || c.source == "you";
+    let used = c.billed_left.max(0.0) + c.unbilled_left.max(0.0);
     rsx! {
-        div { class: "deal", style: "--i:{i}", Face { c: c.clone(), badge: st.badge.0.clone(), btone: st.badge.1 } }
-        div { class: "panel k-w det", style: "--i:{i}",
+        h2 { class: "sheet-t", "{name}" }
+        div { class: if flipped() { "flip on" } else { "flip" },
+            div { class: "flip-in",
+                Face { c: c.clone(), onclick: move |_| { haptic("tap"); flipped.set(!flipped()) } }
+                FaceBack { c: c.clone(), lim, onclick: move |_| { haptic("tap"); flipped.set(!flipped()) } }
+            }
+        }
+        p { class: "flip-hint", if flipped() { "Tap the card to turn it back" } else { "Tap the card to see its details" } }
+        section { class: "cs-block",
+            if let Some(l) = lim {
+                div { class: "cs-l", "Remaining limit" }
+                div { class: "cs-fig-row",
+                    span { class: "cs-fig", {shown(&amt((l - used).max(0.0)))} }
+                    span { class: "pillt", "{money_core::fmt::round(used / l * 100.0) as i64}% used" }
+                }
+                div { class: "cs-bar", i { style: "width:{(used / l * 100.0).min(100.0).max(1.5)}%" } }
+                div { class: "cs-ends", span { {shown(&amt(used))} " used" } span { "of " {shown(&amt(l))} } }
+            } else {
+                div { class: "cs-l", "On the card" }
+                div { class: "cs-fig-row", span { class: "cs-fig", {shown(&amt(c.owed))} } span { class: "pillt b-{st.badge.1}", "{st.badge.0}" } }
+            }
+            div { class: "duo",
+                div { i { style: "background:var(--ink)" } span { "To pay" } b { {shown(&amt(c.billed_left.max(0.0)))} } }
+                div { i { style: "background:var(--warn)" } span { "Since the bill" } b { {shown(&amt(c.unbilled_left.max(0.0)))} } }
+            }
+        }
+        section { class: "cs-block",
             Action { c: c.clone(), today }
             Timeline { c: c.clone(), today }
             if let Some(l) = lim { LimitBar { c: c.clone(), lim: l } }
             ThisCycle { c: c.clone() }
-            div { class: "card-acts",
-                button { class: if st.owe { "btn small b-solid" } else { "btn small b-ghost" }, onclick: move |_| *SHEET.write() = Some(format!("pay:{}", k1)), "Record payment" }
-                button { class: "btn b-link", onclick: move |_| *SHEET.write() = Some(format!("payments:{}", k2)), "Payments" }
-                button { class: "btn b-link", onclick: move |_| *SHEET.write() = Some(format!("limit:{}", k3)), if lim.is_some() { "Limit" } else { "Add limit" } }
-                if edit { button { class: "btn b-link", onclick: move |_| *SHEET.write() = Some(format!("stmt:{}", k4)), if c.has_override { "Edit bill" } else { "Bill differs?" } } }
-            }
-            if !c.pre_first { p { class: "src", "Bill {note}." } }
         }
+        div { class: "cs-acts",
+            button { class: if st.owe { "btn b-solid" } else { "btn b-ghost" }, onclick: move |_| *SHEET.write() = Some(format!("pay:{}", k1)), "Record payment" }
+            button { class: "btn b-ghost", onclick: move |_| *SHEET.write() = Some(format!("payments:{}", k2)), "Payments" }
+            button { class: "btn b-ghost", onclick: move |_| *SHEET.write() = Some(format!("limit:{}", k3)), if lim.is_some() { "Edit limit" } else { "Add limit" } }
+            if edit { button { class: "btn b-ghost", onclick: move |_| *SHEET.write() = Some(format!("stmt:{}", k4)), if c.has_override { "Edit bill" } else { "Bill differs?" } } }
+            button { class: "btn b-ghost", onclick: move |_| show_activity(ActParams { card: k5.clone(), ..Default::default() }), "Transactions" }
+        }
+        if !c.pre_first { p { class: "src", "Bill {note}." } }
     }
 }
 
@@ -351,38 +453,58 @@ fn ThisCycle(c: CardState) -> Element {
     }
 }
 
-/// The card itself, 1.586:1: a graphite face with a highlight, faint stripes, a chip, the network; tap for its
-/// transactions.
-#[component]
-fn Face(c: CardState, badge: String, btone: &'static str) -> Element {
-    let _ = VER();
-    let (i, face, net, nums) = eng(|e| {
+/// The colours of a card's face.
+fn face_of(c: &CardState) -> (([&'static str; 3], &'static str), String, String) {
+    eng(|e| {
         let p = e.profile.get("groups").and_then(|g| g.get(&c.key));
         let i = e.group_order.iter().position(|k| *k == c.key).unwrap_or(0);
         let f = face_map(e).get(&c.key).copied().unwrap_or(i % 8);
         let net = p.and_then(|p| p.get("net")).map(|v| match v { Value::String(s) => s.to_uppercase(), Value::Null => String::new(), x => x.to_string() }).unwrap_or_default();
         let nums = c.members.iter().filter_map(|m| e.card_cfg.get(m).map(|x| x.last4.clone())).collect::<Vec<_>>().join(" · ");
-        (i, f, net, nums)
-    });
-    let _ = i;
-    let (g, ink) = FACES[face];
-    let paid_pct = if c.billed > 0.0 { (c.to_billed / c.billed * 100.0).min(100.0) } else { 0.0 };
-    let name = eng(|e| e.card_short(&c.key));
-    let key = c.key.clone();
-    let hidden = HIDDEN();
+        (FACES[f], net, nums)
+    })
+}
+
+/// The card itself, 1.586:1, in its bank's colour: across the top edge (all you see of it in the wallet) its name and
+/// where its bill stands; then a chip, and at the foot what's on it, its last digits and the network.
+#[component]
+fn Face(c: CardState, onclick: EventHandler<MouseEvent>) -> Element {
+    let _ = VER();
+    let ((g, ink), net, nums) = face_of(&c);
+    let st = standing(&c);
+    let name = c.cfg.short.clone();
+    let issuer = c.cfg.issuer.clone();
     rsx! {
-        button { class: "face", aria_label: "{c.cfg.short}: see its transactions", style: "--g0:{g[0]};--g1:{g[1]};--g2:{g[2]};--fink:{ink}",
-            onclick: move |_| show_activity(ActParams { card: key.clone(), ..Default::default() }),
+        button { class: "face", aria_label: "{name}", style: "--g0:{g[0]};--g1:{g[1]};--g2:{g[2]};--fink:{ink}", onclick: move |e| onclick.call(e),
             i { class: "face-sheen" }
-            div { class: "face-top", span { class: "face-name", "{name}" } span { class: "badge b-{btone}", "{badge}" } }
-            div { class: "face-mid", span { class: "chip-gold" } span { class: "face-nums", "•••• {nums}" } }
+            div { class: "face-top", span { class: "face-name", "{name}" } span { class: "fpill f-{st.badge.1}", i {} "{st.badge.0}" } }
+            div { class: "face-mid", span { class: "chip-gold" } span { class: "face-nfc", Icon { name: "nfc".to_string(), size: 22.0, sw: 1.8 } } }
             div { class: "face-bot",
-                div { class: "face-l", "On the card" }
-                div { class: "face-fig", {shown(&amt(c.owed))} }
-                div { class: "face-bar", i { style: "width:{paid_pct}%" } }
-                div { class: "face-s", if c.billed > 0.0 { if hidden { "••••" } else { {format!("{} of {} paid", amt(c.to_billed), amt(c.billed))} } } else { "nothing billed yet" } }
+                div { class: "fb-l",
+                    div { class: "face-l", if issuer.is_empty() { "On the card" } else { "{issuer} · on the card" } }
+                    div { class: "face-fig", {shown(&amt(c.owed))} }
+                }
+                div { class: "fb-r", span { class: "face-nums", "•••• {nums}" } span { class: "face-net", "{net}" } }
             }
-            span { class: "face-net", "{net}" }
+        }
+    }
+}
+
+/// The back of the card: a magnetic stripe, then its details (digits, statement and due days, the limit).
+#[component]
+fn FaceBack(c: CardState, lim: Option<f64>, onclick: EventHandler<MouseEvent>) -> Element {
+    let ((g, ink), net, nums) = face_of(&c);
+    let due_day = time::date(c.c.due);
+    rsx! {
+        button { class: "face back", aria_label: "{c.cfg.short}: turn the card back", style: "--g0:{g[0]};--g1:{g[1]};--g2:{g[2]};--fink:{ink}", onclick: move |e| onclick.call(e),
+            i { class: "stripe" }
+            div { class: "back-in",
+                div { class: "back-t", b { "{c.cfg.short}" } if !net.is_empty() { span { "{net}" } } }
+                div { class: "back-r", span { "Card number" } span { "•••• •••• •••• {nums}" } }
+                div { class: "back-r", span { "Statement" } span { "{time::ordinal(c.cfg.stmt_day)} of the month" } }
+                div { class: "back-r", span { "Bill due" } span { "{time::ordinal(due_day)}" } }
+                div { class: "back-r", span { "Credit limit" } span { if let Some(l) = lim { {shown(&amt(l))} } else { "not set" } } }
+            }
         }
     }
 }
