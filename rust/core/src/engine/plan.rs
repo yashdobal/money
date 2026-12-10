@@ -25,7 +25,11 @@ pub struct MonthPlan { pub cyc: Cyc, pub rule: bool, pub sal: Salary, pub amt: f
     pub fixed: Vec<Planned>, pub fixed_total: f64, pub cards: Vec<CardBill>, pub cards_total: f64, pub spend: f64, pub split: Option<Split>, pub edited: bool }
 #[derive(Clone, Debug, PartialEq)]
 pub struct GoalRow { pub g: Goal, pub saved: f64, pub moved_now: f64, pub need: f64, pub months_left: i32, pub done: bool, pub due: Option<Ms>, pub pct: f64,
-    pub by_rule: bool, pub emis: Vec<Planned>, pub next_emi: Option<Planned>, pub funded: f64, pub short: f64 }
+    pub by_rule: bool, pub emis: Vec<Planned>, pub next_emi: Option<Planned>, pub funded: f64, pub short: f64,
+    /// Next month's amount, catching up on its own: what's still needed ÷ the months left after this one. `next` if this
+    /// month's plan gets moved (anything not funded this month moves into it), `next_skip` if nothing more is moved this
+    /// month; both from what you've actually moved so far. None in a goal's last month, for the emergency fund and EMIs.
+    pub next: Option<f64>, pub next_skip: Option<f64> }
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetAside { pub name: String, pub kind: String, pub left: f64 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -291,7 +295,7 @@ impl Engine {
                     let mut gg = g.clone(); gg.target = target;
                     let rate = if split.ef_rule != 0.0 { split.ef_rule } else { 1.0 };
                     return GoalRow { g: gg, saved, moved_now: saved - before, need: mp.ef, months_left: (((target - saved) / rate).ceil() as i32).max(1), done: saved >= target - 0.5,
-                        due: due0, pct: if target != 0.0 { (saved / target * 100.0).min(100.0) } else { 0.0 }, by_rule: true, emis: vec![], next_emi: None, funded: 0.0, short: 0.0 };
+                        due: due0, pct: if target != 0.0 { (saved / target * 100.0).min(100.0) } else { 0.0 }, by_rule: true, emis: vec![], next_emi: None, funded: 0.0, short: 0.0, next: None, next_skip: None };
                 }
             }
             let emis = self.emis_for(g);
@@ -301,7 +305,7 @@ impl Engine {
                 let total: f64 = emis.iter().map(|p| p.amt).sum();
                 let mut gg = g.clone(); gg.target = total;
                 return GoalRow { g: gg, saved: paid, moved_now: 0.0, need: 0.0, months_left: 1, done: next.is_none(), due: parse_iso(&emis.last().unwrap().due),
-                    pct: if total != 0.0 { (paid / total * 100.0).min(100.0) } else { 0.0 }, by_rule: false, next_emi: next, emis, funded: 0.0, short: 0.0 };
+                    pct: if total != 0.0 { (paid / total * 100.0).min(100.0) } else { 0.0 }, by_rule: false, next_emi: next, emis, funded: 0.0, short: 0.0, next: None, next_skip: None };
             }
             let mine: Vec<&Contrib> = self.contribs.iter().filter(|c| c.goal == g.id).collect();
             let saved = g.start + mine.iter().map(|c| c.amt).sum::<f64>();
@@ -310,13 +314,20 @@ impl Engine {
             let done = saved >= g.target - 0.5;
             let need = if done { 0.0 } else { ((g.target - before) / months_left as f64).ceil().max(0.0) };
             GoalRow { g: g.clone(), saved, moved_now: saved - before, need, months_left, done, due: due0, pct: if g.target != 0.0 { (saved / g.target * 100.0).min(100.0) } else { 0.0 },
-                by_rule: false, emis: vec![], next_emi: None, funded: 0.0, short: 0.0 }
+                by_rule: false, emis: vec![], next_emi: None, funded: 0.0, short: 0.0, next: None, next_skip: None }
         }).collect();
         let prio = |g: &Goal| if g.prio == 0.0 { 2.0 } else { g.prio };
         rows.sort_by(|a, b| prio(&a.g).partial_cmp(&prio(&b.g)).unwrap().then(a.due.unwrap_or(0).cmp(&b.due.unwrap_or(0))));
         for p in rows.iter_mut() {
             if p.by_rule || !p.emis.is_empty() { p.funded = p.need; p.short = 0.0; continue; }
             let funded = p.need.min(avail); avail -= funded; p.funded = funded; p.short = p.need - funded;
+            if !p.done && p.months_left > 1 {
+                let after = (p.months_left - 1) as f64;
+                let left_now = (p.funded - p.moved_now).max(0.0);
+                let still = (p.g.target - p.saved).max(0.0);
+                p.next = Some(((still - left_now).max(0.0) / after).ceil());
+                p.next_skip = Some((still / after).ceil());
+            }
         }
         rows
     }

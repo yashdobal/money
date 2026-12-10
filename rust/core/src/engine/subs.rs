@@ -36,7 +36,21 @@ pub struct Sub {
     pub charges: Vec<(Ms, f64)>,
     /// Charged by an auto-debit (an e-mandate or UPI AutoPay).
     pub auto: bool,
+    /// Added by you (overrides "subsMine"); its key is "mine|<id>".
+    pub mine: bool,
 }
+
+/// How often a subscription charges, as the form offers it: (words, days).
+pub const SUB_EVERY: [(&str, i32); 5] = [("month", 30), ("28 days", 28), ("3 months", 91), ("6 months", 182), ("year", 365)];
+fn months_of(every: &str) -> Option<i32> { match every { "month" => Some(1), "3 months" => Some(3), "6 months" => Some(6), "year" => Some(12), _ => None } }
+/// A schedule's k-th charge from its first: the same day of the month (or the month's last day), or every 28 days.
+fn nth_charge(first: Ms, every: &str, period: i32, k: i32) -> Ms {
+    match months_of(every) { Some(m) => { let p = parts(first); on_day(p.y, p.m + m * k, p.d) } None => add_days(first, period * k) }
+}
+
+/// A subscription you added: its name, what it charges, how often, a day it charges and where it's paid from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MySub { pub id: String, pub name: String, pub amt: f64, pub every: String, pub first: Ms, pub on: String }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Subs {
@@ -160,7 +174,38 @@ impl Engine {
                 // "Netflix.com (USD 15.49 at Rs 86.45)" → "Netflix.com"
                 let name = Regex::new(r"\s*\([^)]*\)").unwrap().replace_all(&last.t.desc, "").trim().to_string();
                 out.push(Sub { key, name, cat: last.t.cat.clone(), amt, was, since, every, period, monthly, on, card: last.card.clone(), last: last.t.ts, next,
-                    next_in: days(today, next), charges: g.iter().rev().map(|x| (x.t.ts, x.t.amt)).collect(), auto });
+                    next_in: days(today, next), charges: g.iter().rev().map(|x| (x.t.ts, x.t.amt)).collect(), auto, mine: false });
+            }
+        }
+        // the ones you added: on their own schedule, with the charges that look like them; one found from the pattern
+        // for the same payee gives way to yours
+        let mine = self.my_subs();
+        if !mine.is_empty() {
+            let theirs: HashSet<String> = mine.iter().map(|m| sub_payee(&m.name)).filter(|k| !k.is_empty()).collect();
+            out.retain(|x| !theirs.contains(x.key.split('|').next().unwrap_or("")));
+            let rows: Vec<Row> = self.tx_for(None, false).into_iter().filter(|x| x.t.out() && x.t.ts <= self.now() && !x.is_pay && !x.own).collect();
+            for m in mine {
+                let k = sub_payee(&m.name);
+                let mut charges: Vec<(Ms, f64)> = if k.is_empty() { vec![] } else {
+                    rows.iter().filter(|x| sub_payee(&x.t.desc) == k && (x.t.amt - m.amt).abs() <= 0.25 * m.amt + 1.0).map(|x| (x.t.ts, x.t.amt)).collect()
+                };
+                charges.sort_by(|a, b| b.0.cmp(&a.0));
+                charges.dedup_by(|b, a| sod(a.0) == sod(b.0));
+                let period = SUB_EVERY.iter().find(|e| e.0 == m.every).map(|e| e.1).unwrap_or(30);
+                let every = SUB_EVERY.iter().find(|e| e.0 == m.every).map(|e| e.0).unwrap_or("month");
+                // the next charge on the schedule from today on
+                let mut kk = 0;
+                let mut next = nth_charge(m.first, every, period, 0);
+                while next < today && kk < 2000 { kk += 1; next = nth_charge(m.first, every, period, kk); }
+                let monthly = match every { "28 days" => m.amt * 365.0 / 28.0 / 12.0, "3 months" => m.amt / 3.0, "6 months" => m.amt / 6.0, "year" => m.amt / 12.0, _ => m.amt };
+                let (on, card) = match m.on.as_str() {
+                    "" | "other" => ("Other".to_string(), None),
+                    "bank" => (if self.banks.len() == 1 { self.banks[0].name.clone() } else { "Bank".into() }, None),
+                    g if self.groups.contains_key(g) => (self.card_short(g), Some(g.to_string())),
+                    o => (o.to_string(), None),
+                };
+                out.push(Sub { key: format!("mine|{}", m.id), name: m.name.clone(), cat: "Bills & subscriptions".into(), amt: m.amt, was: None, since: None, every, period, monthly,
+                    on, card, last: charges.first().map(|c| c.0).unwrap_or(0), next, next_in: days(today, next), charges, auto: false, mine: true });
             }
         }
         out.sort_by(|a, b| a.next.cmp(&b.next).then(a.name.cmp(&b.name)));
@@ -169,6 +214,37 @@ impl Engine {
         Subs { monthly, yearly: monthly * 12.0, list, hidden: hid }
     }
 
+    /// The subscriptions you added (overrides "subsMine").
+    pub fn my_subs(&self) -> Vec<MySub> {
+        self.overrides.get("subsMine").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| Some(MySub {
+            id: v.get("id")?.as_str()?.to_string(), name: v.get("name")?.as_str()?.to_string(), amt: v.get("amt")?.as_f64()?,
+            every: v.get("every").and_then(|x| x.as_str()).unwrap_or("month").to_string(),
+            first: v.get("first").and_then(|x| x.as_str()).and_then(time::parse_iso)?, on: v.get("on").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        })).collect()).unwrap_or_default()
+    }
+    /// Add a subscription by hand (id None) or change one; "" when it's saved, otherwise what to fix.
+    /// on: a card's key, "bank" or "other".
+    pub fn save_sub(&mut self, id: Option<&str>, name: &str, amt: &str, every: &str, first: &str, on: &str) -> String {
+        let name = name.trim();
+        if name.is_empty() { return "Give it a name, like Netflix.".into(); }
+        let amt = parse_float(amt);
+        if !(amt > 0.0) || amt > 1e7 { return "Enter what it charges, like 649.".into(); }
+        if !SUB_EVERY.iter().any(|e| e.0 == every) { return "Pick how often it charges.".into(); }
+        if !time::is_iso(first) { return "Pick the date it charges next.".into(); }
+        let mut list: Vec<Value> = self.overrides.get("subsMine").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let id = match id { Some(i) => i.to_string(), None => { let now = self.now(); super::act::fresh_id("s", now, &list) } };
+        let row = serde_json::json!({ "id": id, "name": name, "amt": jnum(amt), "every": every, "first": first, "on": on });
+        match list.iter().position(|x| x.get("id").and_then(|v| v.as_str()) == Some(id.as_str())) { Some(i) => list[i] = row, None => list.push(row) }
+        self.overrides.insert("subsMine".into(), Value::Array(list));
+        self.changed();
+        String::new()
+    }
+    pub fn del_sub(&mut self, id: &str) {
+        let mut list: Vec<Value> = self.overrides.get("subsMine").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        list.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(id));
+        if list.is_empty() { self.overrides.remove("subsMine"); } else { self.overrides.insert("subsMine".into(), Value::Array(list)); }
+        self.changed();
+    }
     /// Hide a subscription that isn't one, or show it again.
     pub fn hide_sub(&mut self, key: &str, hide: bool) {
         let mut keys: Vec<Value> = self.overrides.get("subsHidden").and_then(|v| v.as_array()).cloned().unwrap_or_default();

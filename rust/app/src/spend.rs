@@ -135,14 +135,41 @@ fn Donut(cats: Vec<CatTotal>, total: f64, label: String) -> Element {
     let (w, h, cx, cy, r0, r1) = (360.0_f64, 300.0_f64, 180.0_f64, 150.0_f64, 64.0_f64, 96.0_f64);
     let pt = |r: f64, a: f64| (cx + r * a.sin(), cy - r * a.cos());
     let f = |p: (f64, f64)| format!("{:.2} {:.2}", p.0, p.1);
-    let n = cats.len();
-    let tot = if total > 0.0 { total } else { cats.iter().map(|c| c.amt).sum::<f64>().max(1.0) };
+    // The ring shares out what the categories add up to. (The figure in the middle is after refunds and money paid
+    // back, so it can be less; sharing that out instead ran the ring past a full turn, and the last pieces were drawn
+    // over the first.) Six pieces at most: the smallest go together as "Other".
+    let pieces: Vec<(String, f64)> = {
+        let mut v: Vec<(String, f64)> = cats.iter().filter(|c| c.amt > 0.0).map(|c| (c.name.clone(), c.amt)).collect();
+        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        if v.len() > 6 {
+            let rest: f64 = v[5..].iter().map(|x| x.1).sum();
+            let other_in_rest = v[5..].iter().any(|x| x.0 == "Other");
+            v.truncate(5);
+            // into the "Other" category if it's among the five; otherwise a piece of its own
+            match v.iter_mut().find(|x| x.0 == "Other") { Some(o) if !other_in_rest => o.1 += rest, _ => v.push(("Other".into(), rest)) }
+            v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        v
+    };
+    let n = pieces.len();
+    let tot = pieces.iter().map(|p| p.1).sum::<f64>().max(1.0);
     let gap = if n > 1 { 5.0 / ((r0 + r1) / 2.0) } else { 0.0 };
+    // every piece wide enough to see (8 px of colour between the gaps); the bigger ones give up the room, in proportion
+    let min = if n > 1 { 8.0 / ((r0 + r1) / 2.0) + gap } else { 0.0 };
+    let mut spans: Vec<f64> = pieces.iter().map(|p| p.1 / tot * 2.0 * PI).collect();
+    for _ in 0..n {
+        let small: Vec<bool> = spans.iter().map(|s| *s < min - 1e-9).collect();
+        if !small.iter().any(|x| *x) { break; }
+        let fixed = small.iter().filter(|x| **x).count() as f64 * min;
+        let rest: f64 = pieces.iter().zip(&small).filter(|(_, s)| !**s).map(|(p, _)| p.1).sum();
+        if rest <= 0.0 { break; }
+        spans = pieces.iter().zip(&small).map(|(p, s)| if *s { min } else { p.1 / rest * (2.0 * PI - fixed) }).collect();
+    }
     let mut a = 0.0_f64;
     let mut segs: Vec<(String, String, f64)> = vec![];
     let mut labels: Vec<(String, String, f64, f64, bool)> = vec![];
-    for c in cats.iter() {
-        let span = c.amt / tot * 2.0 * PI;
+    for (c, span) in pieces.iter().zip(spans) {
+        let c = CatTotal { name: c.0.clone(), amt: c.1, pct: 0.0 };
         let (a0, a1) = (a + gap / 2.0, a + span - gap / 2.0);
         let mid = a + span / 2.0;
         a += span;

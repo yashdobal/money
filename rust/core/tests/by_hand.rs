@@ -731,3 +731,65 @@ fn points_and_miles() {
     e.set_override("pts|miles", Some(json!({"n": 5000, "at": today})));
     assert_eq!(e.wallet_model().cards[0].total, 5000.0);
 }
+
+/// Goals catch up on their own: next month's amount is what's still needed over the months left after this one, from
+/// what's actually been moved. Move this month's plan and next month stays about the same; skip it and next month asks
+/// for more; move extra and it asks for less.
+#[test]
+fn goals_catch_up_on_their_own() {
+    let mut e = make();
+    let row = |e: &Engine| e.goal_plan(&e.pay_cycle()).into_iter().find(|p| p.g.id == "g-laptop").unwrap();
+    let p = row(&e);
+    assert!(!p.done && p.months_left > 1);
+    let after = (p.months_left - 1) as f64;
+    let left = (p.funded - p.moved_now).max(0.0);
+    let still = p.g.target - p.saved;
+    assert_eq!(p.next, Some(((still - left) / after).ceil()));
+    assert_eq!(p.next_skip, Some((still / after).ceil()));
+    assert!(p.next_skip.unwrap() > p.next.unwrap(), "skipping this month makes next month bigger");
+    // move this month's plan: next month holds; nothing left to skip
+    let today = time::iso(e.today());
+    assert_eq!(e.add_contrib("g-laptop", &format!("{}", left), &today), "");
+    let q = row(&e);
+    near(q.next.unwrap(), p.next.unwrap(), 1.0, "next month as planned");
+    assert_eq!(q.next, q.next_skip);
+    // move 6,000 more than planned: next month asks for less
+    assert_eq!(e.add_contrib("g-laptop", "6000", &today), "");
+    let r = row(&e);
+    near(r.next.unwrap(), q.next.unwrap() - 6000.0 / after, 1.0, "the extra shared over the months left");
+    // the emergency fund (by your rule) and EMI goals have no catch-up amount
+    for p in e.goal_plan(&e.pay_cycle()) { if p.by_rule || !p.emis.is_empty() { assert_eq!(p.next, None, "{}", p.g.name); } }
+}
+
+/// A subscription added by hand: on its own schedule (rolled on to the next charge from today), counted in the totals,
+/// with the charges that look like it; one Money found for the same payee gives way to it; change it, remove it.
+#[test]
+fn a_subscription_added_by_hand() {
+    let mut e = make();
+    let before = e.subs_model();
+    // a yearly one Money can't find yet (one charge a year)
+    assert_eq!(e.save_sub(None, "Amazon Prime", "1499", "year", "2026-03-15", "shopper"), "");
+    let s = e.subs_model();
+    let p = s.list.iter().find(|x| x.mine).expect("listed");
+    assert_eq!((p.name.as_str(), p.every, p.on.as_str(), p.card.as_deref()), ("Amazon Prime", "year", "Lotus Shopper", Some("shopper")));
+    assert_eq!(time::iso(p.next), "2027-03-15", "rolled on to the next one from today");
+    near(s.monthly, before.monthly + 1499.0 / 12.0, 0.01, "in the totals");
+    assert!(e.unsaved);
+    // the music plan Money found, added by hand at the right price: yours replaces it, with its charges
+    assert_eq!(e.save_sub(None, "Spotify", "139", "month", "2026-12-07", "bank"), "");
+    let s = e.subs_model();
+    assert!(s.list.iter().all(|x| x.key != "spotify|month"), "the found one gives way");
+    let m = s.list.iter().find(|x| x.mine && x.name == "Spotify").unwrap();
+    assert_eq!((time::iso(m.next).as_str(), m.on.as_str(), m.charges.len()), ("2026-12-07", "Bank", 6), "its charges, ₹119 ones included (two banks: just Bank)");
+    // change it, then remove it: the found one comes back
+    let id = m.key.trim_start_matches("mine|").to_string();
+    assert_eq!(e.save_sub(Some(&id), "Spotify", "179", "month", "2026-12-07", "bank"), "");
+    assert_eq!(e.subs_model().list.iter().find(|x| x.key == m.key).unwrap().amt, 179.0);
+    e.del_sub(&id);
+    assert!(e.subs_model().list.iter().any(|x| x.key == "spotify|month"));
+    // what to fix
+    assert!(e.save_sub(None, " ", "100", "month", "2026-12-07", "bank").contains("name"));
+    assert!(e.save_sub(None, "X", "0", "month", "2026-12-07", "bank").contains("charges"));
+    assert!(e.save_sub(None, "X", "10", "fortnight", "2026-12-07", "bank").contains("how often"));
+    assert!(e.save_sub(None, "X", "10", "month", "soon", "bank").contains("date"));
+}

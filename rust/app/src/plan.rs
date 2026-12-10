@@ -304,7 +304,20 @@ fn Goals() -> Element {
                     let detail = if by_emi { if p.done { "all instalments due by now".to_string() } else { p.next_emi.as_ref().map(|n| format!("next {} on {}", money(n.amt), time::parse_iso(&n.due).map(time::fmt).unwrap_or_default())).unwrap_or_default() } }
                         else if p.by_rule { format!("{}% of each salary, until full", round(ef * 100.0) as i64) }
                         else { format!("by {}{}", p.due.map(time::fmt_y).unwrap_or_default(), if p.done { String::new() } else { format!(" · {} left", plural(p.months_left as i64, "month")) }) };
-                    let line = if by_emi { String::new() } else if p.done { "Reached.".into() } else { format!("This month {} planned, {} moved{}", money(p.funded), money(p.moved_now), if p.short >= 1.0 { format!(" · {} short", money(p.short)) } else { String::new() }) };
+                    let m = |x: f64| if hidden { "₹••••".to_string() } else { money(x) };
+                    let line = if by_emi { String::new() } else if p.done { "Reached.".into() } else { format!("This month {} planned, {} moved{}", m(p.funded), m(p.moved_now), if p.short >= 1.0 { format!(" · {} short", m(p.short)) } else { String::new() }) };
+                    // next month's amount catches up on its own: from what's actually been moved, over the months left
+                    let next = match (p.next, p.next_skip) {
+                        (Some(n), Some(skip)) => {
+                            let left = (p.funded - p.moved_now).max(0.0);
+                            let extra = p.moved_now - p.funded;
+                            Some(if left >= 1.0 { format!("Next month {}, or {} if this month's {} isn't moved.", m(n), m(skip), m(left)) }
+                                else if extra >= 1.0 { format!("Next month {}: less, since you moved {} more than planned.", m(n), m(extra)) }
+                                else if p.short >= 1.0 { format!("Next month {}, with this month's {} short shared over the months left.", m(n), m(p.short)) }
+                                else { format!("Next month {}.", m(n)) })
+                        }
+                        _ => None,
+                    };
                     let mut recent: Vec<_> = contribs.iter().filter(|c| c.goal == g.id).cloned().collect();
                     recent.sort_by(|a, b| b.date.cmp(&a.date)); recent.truncate(3);
                     let prio = ["", "high", "medium", "low"].get(if g.prio == 0.0 { 2 } else { g.prio as usize }).copied().unwrap_or("");
@@ -321,6 +334,7 @@ fn Goals() -> Element {
                                 div { class: "r-right", div { class: "r-val", {shown(&amt(p.saved))} } div { class: "r-sub", {format!("of {}", if hidden { "••••".to_string() } else { amt(g.target) })} } }
                             }
                             if !line.is_empty() { p { class: if p.short >= 1.0 { "goal-l t-warn" } else { "goal-l" }, "{line}" } }
+                            if let Some(n) = next { p { class: "goal-l goal-next", "{n}" } }
                             div { class: "goal-b",
                                 if !p.done && !by_emi { button { class: "btn small b-ghost", onclick: move |_| *SHEET.write() = Some(format!("move:{}", gid)), "Move money" } }
                                 button { class: if armed { "btn small b-ghost danger" } else { "btn small b-ghost" }, onclick: move |_| {

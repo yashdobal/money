@@ -289,6 +289,57 @@ await ok("Plan: subscriptions found from the pattern; one taken off the list and
   await healthy(phone, "subscriptions");
 });
 
+await ok("Plan: add a subscription yourself, change it, remove it", async () => {
+  await tab(phone, "Plan"); await phone.waitForTimeout(500);
+  const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Subscriptions$/ }) });
+  await box.locator(".addrow", { hasText: "Add a subscription" }).click(); await sheet(phone).waitFor(); await phone.waitForTimeout(300);
+  await sheet(phone).locator(".actions .btn", { hasText: "Add subscription" }).click(); await phone.waitForTimeout(200);
+  assert.match(await sheet(phone).innerText(), /Give it a name/, "what to fix");
+  await sheet(phone).locator("input").nth(0).fill("Amazon Prime");
+  await sheet(phone).locator("input").nth(1).fill("1499");
+  await sheet(phone).locator(".chip", { hasText: /^Every year$/ }).click();
+  await sheet(phone).locator('input[type="date"]').fill("2027-03-15");
+  await sheet(phone).locator(".chip", { hasText: "Lotus Shopper" }).click();
+  await shot(phone, "phone-light-add-subscription");
+  await sheet(phone).locator(".actions .btn", { hasText: "Add subscription" }).click(); await phone.waitForTimeout(500);
+  assert.strictEqual(await sheet(phone).count(), 0, "the sheet closes");
+  assert.match(await phone.locator(".toast").first().textContent(), /Subscription added/);
+  const row = box.locator(".row", { hasText: "Amazon Prime" });
+  assert.match(await row.innerText(), /Every year · Lotus Shopper · added by you[\s\S]*1,499[\s\S]*15 Mar/);
+  await row.click(); await sheet(phone).waitFor(); await phone.waitForTimeout(300);
+  await sheet(phone).locator(".btn", { hasText: /^Edit$/ }).click(); await phone.waitForTimeout(300);
+  await sheet(phone).locator("input").nth(1).fill("1799");
+  await sheet(phone).locator(".actions .btn", { hasText: /^Save$/ }).click(); await phone.waitForTimeout(500);
+  assert.match(await row.innerText(), /1,799/, "the new price");
+  await row.click(); await sheet(phone).waitFor(); await phone.waitForTimeout(300);
+  await sheet(phone).locator(".btn", { hasText: /^Remove$/ }).click(); await phone.waitForTimeout(500);
+  assert.strictEqual(await row.count(), 0, "removed");
+  await healthy(phone, "add a subscription");
+});
+
+await ok("Plan: a goal says what next month asks for, catching up on its own", async () => {
+  await tab(phone, "Plan"); await phone.waitForTimeout(500);
+  const goal = phone.locator(".card", { hasText: "Laptop" });
+  await goal.scrollIntoViewIfNeeded();
+  assert.match(await goal.locator(".goal-next").innerText(), /^Next month ₹[\d,]+, or ₹[\d,]+ if this month's ₹[\d,]+ isn't moved\.$/);
+  await shot(phone, "phone-light-plan-goals");
+  await healthy(phone, "goals next month");
+});
+
+await ok("Spending: the ring's pieces fit in one turn, six at most", async () => {
+  await tab(phone, "Spending"); await phone.waitForTimeout(600);
+  for (const m of ["Dec", "Nov", "Oct"]) {
+    await phone.locator(".chip, button", { hasText: new RegExp("^" + m + "$") }).first().click(); await phone.waitForTimeout(500);
+    const n = await phone.locator(".donut2 .dseg").count();
+    assert.ok(n >= 1 && n <= 6, `${m}: ${n} pieces`);
+    // each piece starts where the one before ended (clockwise from the top), and the last ends before the top again
+    const ends = await phone.locator(".donut2 .dseg").evaluateAll((ps) => ps.map((p) => { const t = p.getTotalLength(); const a = p.getPointAtLength(0), b = p.getPointAtLength(t * 0.5); return [a.x, a.y, b.x, b.y]; }));
+    const ang = ends.map(([x, y]) => (Math.atan2(x - 180, -(y - 150)) + 2 * Math.PI) % (2 * Math.PI));
+    for (let i = 1; i < ang.length; i++) assert.ok(ang[i] > ang[i - 1], `${m}: piece ${i} doesn't fold back over the ones before`);
+  }
+  await healthy(phone, "donut");
+});
+
 await ok("Rewards: points and miles, with a balance typed in", async () => {
   await tab(phone, "Rewards"); await phone.waitForTimeout(500);
   const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Points and miles$/ }) });

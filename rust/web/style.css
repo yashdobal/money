@@ -675,6 +675,7 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .goal-n .one { font-weight: 540; font-size: 14.5px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .goal-l { margin: 6px 0 0 66px; font-size: 13.5px; line-height: 19px; color: var(--ink2); }
 .goal-l.t-warn { color: var(--warn); }
+.goal-l.goal-next { margin-top: 2px; color: var(--ink3); }
 .goal-b { display: flex; gap: 8px; margin: 10px 0 0 66px; }
 .goal-r { margin: 6px 0 0 66px; }
 .ring { position: relative; flex: none; width: 52px; height: 52px; display: grid; place-items: center; }

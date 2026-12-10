@@ -59,7 +59,7 @@ pub fn parse_int(s: &str) -> Option<i64> {
 /// A number as JSON writes it: 1500, not 1500.0.
 /// A new item's id: the letter and the moment it was made ("m1796…"); never one already in the list (the demo's clock
 /// stands still, so two added in a row there would otherwise share one, and a list can't show two with the same id).
-fn fresh_id(prefix: &str, now: i64, list: &[Value]) -> String {
+pub(super) fn fresh_id(prefix: &str, now: i64, list: &[Value]) -> String {
     let taken = |id: &str| list.iter().any(|x| x.get("id").and_then(|v| v.as_str()) == Some(id));
     let mut id = format!("{}{}", prefix, now);
     let mut k = 2;
