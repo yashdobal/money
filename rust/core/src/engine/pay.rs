@@ -24,6 +24,9 @@ pub struct Row {
     pub is_pay: bool, pub pay_card: Option<String>, pub pay_confirmed: bool, pub pay_saved: f64, pub pay_other: Option<String>,
     pub paid_back: bool, pub noted: bool, pub for_other: bool, pub own: bool, pub planned: Option<String>, pub ruled: bool,
     pub note: Option<String>, pub refunded: Option<String>, pub reversed: bool, pub man: bool, pub card: Option<String>,
+    /// Added by hand for an earlier day: t.ts is that day at noon, and there's no time of day to show.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub untimed: bool,
 }
 impl Row {
     pub fn of(t: &Tx) -> Row { Row { t: t.clone(), ..Default::default() } }

@@ -40,9 +40,10 @@ impl Engine {
         let bank = self.bank_by_key(&m.acct);
         let account = match (&card, bank) { (Some(c), _) => self.groups[c].short.clone(), _ if m.acct == "cash" => "Cash".into(), (_, Some(b)) => b.full.clone(), _ => "Added by you".into() };
         let dir = if m.dir == "in" { "in" } else { "out" };
-        let mut x = Row::of(&Tx { id: m.id.clone(), account, kind: if card.is_some() { "card".into() } else { "bank".into() }, ts: m.ts.unwrap_or(0), day: m.d, ym: m.ym.clone(),
+        // its day, at noon when you didn't add it today (no time of day was given)
+        let mut x = Row::of(&Tx { id: m.id.clone(), account, kind: if card.is_some() { "card".into() } else { "bank".into() }, ts: self.manual_when(m), day: m.d, ym: m.ym.clone(),
             amt: m.amt, dir: dir.into(), desc: m.t.clone(), cat: m.c.clone(), counted: m.dir != "in", raw: String::new(), refund_of: None, sms: false });
-        x.man = true; x.card = card;
+        x.man = true; x.card = card; x.untimed = m.ts.is_none();
         let n = self.note_of(&m.id);
         if dir == "in" {
             if let Some(c) = n.and_then(|n| n.category.clone()) { x.t.cat = c; x.noted = true; }
@@ -87,7 +88,7 @@ impl Engine {
             let t = &x.t;
             let note = x.note.clone().unwrap_or_default();
             let note = if !note.is_empty() { note } else if x.reversed { "reversed".into() } else if let Some(r) = &x.refunded { format!("refunded {}", r) } else if x.for_other { "spent for someone else".into() } else { String::new() };
-            rows.push(vec![format!("{}-{:02}", t.ym, t.day), Self::clock_of(t.ts), t.account.clone(), t.desc.clone(), t.cat.clone(),
+            rows.push(vec![format!("{}-{:02}", t.ym, t.day), if x.untimed { String::new() } else { Self::clock_of(t.ts) }, t.account.clone(), t.desc.clone(), t.cat.clone(),
                 format!("{}{:.2}", if t.dir == "in" { "" } else { "-" }, t.amt), if t.dir == "in" { "in".into() } else { "out".into() }, if t.counted { "yes".into() } else { "no".into() }, note]);
         }
         rows.iter().map(|r| r.iter().map(|v| q(v)).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("\r\n")

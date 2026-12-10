@@ -142,8 +142,10 @@ fn Alerts(cards: Vec<CardState>, today: Ms) -> Element {
         let tx = e.all_tx();
         let mut out = vec![];
         for c in cards.iter() {
-            let last = tx.iter().filter(|x| x.card.as_deref() == Some(c.key.as_str()) && x.t.dir == "out").map(|x| x.t.ts).max();
-            if let Some(l) = last { let d = time::days(l, today); if d >= 30 { out.push((c.key.clone(), e.card_short(&c.key), d)); } }
+            // a new card still waiting for its first bill isn't "not used lately"
+            if c.pre_first { continue; }
+            let last = tx.iter().filter(|x| x.card.as_deref() == Some(c.key.as_str()) && x.t.dir == "out" && x.t.ts > 0).map(|x| x.t.ts).max();
+            if let Some(l) = last { let d = time::days(l, today); if (30..3660).contains(&d) { out.push((c.key.clone(), e.card_short(&c.key), d)); } }
         }
         out.sort_by(|a, b| b.2.cmp(&a.2));
         out
@@ -157,7 +159,11 @@ fn Alerts(cards: Vec<CardState>, today: Ms) -> Element {
                     button { class: "ab-x", aria_label: "Hide for now", onclick: move |_| WAVED.write().push("due"), Icon { name: "close".to_string(), size: 14.0, sw: 2.2 } }
                 }
                 for (k, name, when, _) in due.into_iter() {
-                    button { key: "{k}", class: "ab-row", onclick: move |_| *SHEET.write() = Some(format!("card:{}", k)), span { class: "grow", "{name}" } span { "{when}" } }
+                    div { key: "{k}", class: "ab-row",
+                        button { class: "grow ab-open", onclick: { let k = k.clone(); move |_| *SHEET.write() = Some(format!("card:{}", k)) }, span { "{name}" } span { class: "ab-when", "{when}" } }
+                        // paid from somewhere Money doesn't read, or by the main cardholder: say so here
+                        button { class: "ab-paid", onclick: move |_| *SHEET.write() = Some(format!("pay:{}", k)), "Paid already?" }
+                    }
                 }
             }
         }
@@ -302,6 +308,15 @@ pub fn CardSheet(g: String) -> Element {
             div { class: "duo",
                 div { i { style: "background:var(--ink)" } span { "To pay" } b { {shown(&amt(c.billed_left.max(0.0)))} } }
                 div { i { style: "background:var(--warn)" } span { "Since the bill" } b { {shown(&amt(c.unbilled_left.max(0.0)))} } }
+            }
+        }
+        if st.overdue {
+            section { class: "alertbox a-alert",
+                p { class: "ab-note", "Money hasn't seen a payment for this bill. It only sees payments you make from your own accounts or through CRED, so one made by the main cardholder or from the bank's own app can't show up here." }
+                div { class: "chips",
+                    Chip { small: true, label: "Record the payment", onclick: { let k = key.clone(); move |_| *SHEET.write() = Some(format!("pay:{}", k)) } }
+                    if edit { Chip { small: true, label: "The real bill is different", onclick: { let k = key.clone(); move |_| *SHEET.write() = Some(format!("stmt:{}", k)) } } }
+                }
             }
         }
         section { class: "cs-block",

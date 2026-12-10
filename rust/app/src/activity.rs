@@ -84,7 +84,7 @@ pub fn TxRow(x: Tx) -> Element {
     let uncounted = !(x.t.counted || inn);
     rsx! {
         Row { icon: rsx! { CatIc { cat } }, title, detail: bits.join(" · "), value: amt_s(x.t.amt, if inn { "in" } else { "out" }), tone: if inn { "pos".to_string() } else { String::new() },
-            sub: Engine::clock_of(x.t.ts), uncounted, onclick: move |_| *SHEET.write() = Some(format!("{}:{}", if x.t.sms { "sms" } else { "tx" }, id)) }
+            sub: if x.untimed { String::new() } else { Engine::clock_of(x.t.ts) }, uncounted, onclick: move |_| *SHEET.write() = Some(format!("{}:{}", if x.t.sms { "sms" } else { "tx" }, id)) }
     }
 }
 
@@ -96,7 +96,7 @@ fn TxLine(x: Tx, on: bool) -> Element {
     let (title, extra) = nice(&x.t.desc);
     let (acct, (paid, mut bits)) = eng(|e| (acct_short(e, &x), flags(e, &x, extra)));
     if let Some(p) = paid { bits.insert(0, p); }
-    let clock = Engine::clock_of(x.t.ts);
+    let clock = if x.untimed { String::new() } else { Engine::clock_of(x.t.ts) };
     if !clock.is_empty() { bits.insert(0, clock); }
     let inn = x.t.dir == "in";
     let cat = if inn && x.t.cat == "Money in" { "Money in".to_string() } else { x.t.cat.clone() };

@@ -619,3 +619,23 @@ fn a_card_added_by_hand() {
     let f = time::parse_iso(e.groups["late-day"].first_stmt.as_deref().unwrap()).unwrap();
     assert!(f > today);
 }
+
+/// A payment added by hand for an earlier day is on that day (at noon, with no time of day to show), not at 1970;
+/// one added for today keeps the moment it was added.
+#[test]
+fn a_payment_added_for_an_earlier_day_is_on_that_day() {
+    let mut e = make();
+    let today = e.today();
+    let card = e.group_order[0].clone();
+    let three_ago = time::iso(today - 3 * time::DAY);
+    assert_eq!(e.add_manual("Joining fee", "3540", "Bills & subscriptions", &three_ago, &card, "out"), "");
+    assert_eq!(e.add_manual("Chai", "20", "Food & dining", &time::iso(today), "", "out"), "");
+    let rows = e.all_tx();
+    let fee = rows.iter().find(|x| x.t.desc == "Joining fee").unwrap();
+    assert_eq!(time::iso(fee.t.ts), three_ago, "on the day it was added for");
+    assert_eq!(time::parts(fee.t.ts).h, 12, "at noon");
+    assert!(fee.untimed, "no time of day to show");
+    assert_eq!(fee.card.as_deref(), Some(card.as_str()));
+    let chai = rows.iter().find(|x| x.t.desc == "Chai").unwrap();
+    assert!(!chai.untimed && chai.t.ts >= today, "today's keeps its moment");
+}

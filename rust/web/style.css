@@ -484,9 +484,12 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .ab-h b { flex: 1; font-weight: 680; font-size: 15.5px; }
 .ab-ic { display: grid; color: var(--abc); }
 .ab-x { width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; color: var(--ink2); background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.ab-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 0; font-size: 15px; color: var(--ink2); }
-.ab-row span:last-child { color: var(--ink3); font-size: 14px; }
-.ab-row:active { opacity: 0.7; }
+.ab-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 0; font-size: 15px; color: var(--ink2); }
+.ab-open { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; text-align: left; }
+.ab-open:active, .ab-paid:active { opacity: 0.7; }
+.ab-when { color: var(--ink3); font-size: 14px; white-space: nowrap; }
+.ab-paid { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); font-weight: 600; font-size: 13px; }
+.ab-note { margin: 0 0 10px; font-size: 14px; line-height: 20px; color: var(--ink2); }
 .act-h { font-weight: 600; font-size: 18px; line-height: 25px; }
 .act-l { font-weight: 540; font-size: 14px; line-height: 20px; margin-top: 2px; }
 .act-n { margin: 6px 0 0; font-size: 13.5px; line-height: 19px; color: var(--ink2); }

@@ -250,6 +250,23 @@ await ok("Cards: add a card by hand; it joins the wallet with its limit", async 
   await healthy(phone, "add a card");
 });
 
+await ok("Cards: an overdue bill says why, and \"Paid already?\" clears it", async () => {
+  await tab(phone, "Cards"); await phone.waitForTimeout(500);
+  const box = phone.locator(".alertbox.a-alert");
+  assert.match(await box.innerText(), /bill to pay now[\s\S]*late/);
+  assert.doesNotMatch(await phone.locator(".page").first().innerText(), /\d{4,}d ago/, "no card 'not used' for thousands of days");
+  await box.locator(".ab-open").first().click(); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  assert.match(await sheet(phone).innerText(), /hasn't seen a payment for this bill/, "the card says why it's overdue");
+  await closeSheet(phone);
+  await box.locator(".ab-paid").first().click(); await sheet(phone).waitFor();
+  assert.match(await sheet(phone).innerText(), /Record a payment/);
+  assert.ok(Number((await sheet(phone).locator("input").first().inputValue())) > 0, "the bill's amount is filled in");
+  await sheet(phone).locator(".actions .btn").click(); await phone.waitForTimeout(600);
+  assert.match(await phone.locator(".toast").first().textContent(), /paid in full/);
+  assert.strictEqual(await phone.locator(".alertbox.a-alert").count(), 0, "nothing left to pay now");
+  await healthy(phone, "paid already");
+});
+
 await ok("Rewards: a search answers", async () => {
   await tab(phone, "Rewards"); await phone.waitForTimeout(500);
   const box = phone.locator(".page input").first();
