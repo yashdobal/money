@@ -53,11 +53,11 @@ jobs:
           else
             echo "::warning::No signing key, so this test build uses a throwaway key and won't install over the real app"
           fi
-      - name: Build the APKs (Money, and Money with bank SMS reading)
+      - name: Build the APK
         run: |
           mkdir -p logs
           set -o pipefail
-          gradle -p android assembleRelease assembleReleaseSms --stacktrace 2>&1 | tee logs/apk-build.log || {
+          gradle -p android assembleRelease --stacktrace 2>&1 | tee logs/apk-build.log || {
             grep -E "^e: " logs/apk-build.log | head -15 | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error::$(grep -A12 'What went wrong' logs/apk-build.log | head -14 | tr '\n' ' ' | cut -c1-1500)"
             exit 1; }
@@ -80,13 +80,8 @@ jobs:
           echo "assetlinks.json has: $WANT"
           if [ -n "${MONEY_KEYSTORE:-}" ] && [ "$GOT" != "$WANT" ]; then echo "::error::The APK's certificate doesn't match assetlinks.json, so sign-in links wouldn't open the app"; exit 1; fi
           cp "$APK" "money-${{ env.BUILD }}.apk"
-          # the SMS one: the same app and key, and the only one that asks for SMS
-          SMS=android/app/build/outputs/apk/releaseSms/app-releaseSms.apk
-          "$BT/aapt2" dump badging "$SMS" | grep -E "^package|uses-permission" | tee badging-sms.txt
-          grep -q "name='com.yashdobal.money'" badging-sms.txt && grep -q "READ_SMS" badging-sms.txt || { echo "::error::The SMS APK isn't Money with SMS"; exit 1; }
-          ! "$BT/aapt2" dump badging "$APK" | grep -q "READ_SMS" || { echo "::error::The plain APK asks for SMS"; exit 1; }
-          "$BT/apksigner" verify --print-certs "$SMS" | grep -m1 "certificate SHA-256 digest" | sed 's/.*: //' | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//' | grep -qx "$GOT" || { echo "::error::The SMS APK has another key"; exit 1; }
-          cp "$SMS" "money-${{ env.BUILD }}-sms.apk"
+          # the SMS-reading build isn't made any more; the plain APK must not ask for SMS
+          ! "$BT/aapt2" dump badging "$APK" | grep -q "READ_SMS" || { echo "::error::The APK asks for SMS"; exit 1; }
       - name: Put the APK, pictures and logs on the ci-artifacts branch (GitHub's artifact storage isn't reachable for review)
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -104,11 +99,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release create "app-${{ env.BUILD }}" "money-${{ env.BUILD }}.apk" "money-${{ env.BUILD }}-sms.apk" \
+          gh release create "app-${{ env.BUILD }}" "money-${{ env.BUILD }}.apk" \
             --title "Money app · build ${{ env.BUILD }}" \
-            --notes "On your phone: download money-${{ env.BUILD }}.apk below and open it. Android asks once to allow installs from your browser or Files app. It installs over the previous version and keeps your sign-in.
-
-          money-${{ env.BUILD }}-sms.apk is the same app that can also read your bank SMS (Settings → Alerts → Read bank SMS). Install one or the other; each installs over the other. In India, Google Play Protect may refuse to install an app that reads SMS when it comes from a browser: then use money-${{ env.BUILD }}.apk."
+            --notes "On your phone: download money-${{ env.BUILD }}.apk below and open it. Android asks once to allow installs from your browser or Files app. It installs over the previous version and keeps your sign-in."
 
   # The phone emulator, on request only (Actions → Android app → Run workflow): GitHub's 2-processor machines for
   # private repositories take longer than 30 minutes to boot it, so it doesn't run on every push.
