@@ -11,6 +11,7 @@ mod trips;
 mod rewards;
 mod models;
 mod spend;
+mod subs;
 
 pub use cards::*;
 pub use models::*;
@@ -19,6 +20,7 @@ pub use plan::*;
 pub use trips::*;
 pub use rewards::*;
 pub use spend::*;
+pub use subs::*;
 
 use crate::shape::{Data, Event, Note, Tx};
 pub use act::{jnum, parse_float, parse_int, Edit, Write};

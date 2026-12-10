@@ -58,11 +58,11 @@ pub fn Rewards() -> Element {
     // counts on the right
     if WIDE() {
         return rsx! { div { class: "page wide-rew", div { class: "cols",
-            div { class: "col c6", ThisMonth { m: m.clone() } Missed { m: m.clone() } Goals { m: m.clone() } }
+            div { class: "col c6", ThisMonth { m: m.clone() } Wallet {} Missed { m: m.clone() } Goals { m: m.clone() } }
             div { class: "col c6", SearchBox {} NextCard { m: m.clone() } Prefs { m } }
         } } };
     }
-    rsx! { div { class: "page", ThisMonth { m: m.clone() } SearchBox {} Missed { m: m.clone() } NextCard { m: m.clone() } Goals { m: m.clone() } Prefs { m } } }
+    rsx! { div { class: "page", ThisMonth { m: m.clone() } Wallet {} SearchBox {} Missed { m: m.clone() } NextCard { m: m.clone() } Goals { m: m.clone() } Prefs { m } } }
 }
 
 /* ---------------- the search ---------------- */
@@ -387,6 +387,101 @@ pub fn RewCardSheet(g: String) -> Element {
             }
         } else { Note { "No spending on this card yet this month." } }
         for (i, t) in notes.iter().enumerate() { Note { key: "{i}", "{t}" } }
+    }
+}
+
+/* ---------------- points and miles ---------------- */
+fn partner_long(p: &str) -> &str { match p { "ai" => "Air India Maharaja Club", "kf" => "Singapore Airlines KrisFlyer", "accor" => "Accor Live Limitless", p => p } }
+/// "2 Travel Credits make 1 Accor point", "1:1".
+fn ratio_text(unit: &str, r: f64, p: &str) -> String {
+    if r == 1.0 { "1:1".into() } else { format!("{} {} make 1 {} point", locale_in(r), unit, partner_name(p)) }
+}
+/// Each card's points or miles: about how many you have, what they're worth, and where they move to.
+#[component]
+fn Wallet() -> Element {
+    let _ = ver_quiet();
+    let w = eng(|e| e.wallet_model());
+    if w.cards.is_empty() && w.cashback.is_empty() { return rsx! {} }
+    rsx! {
+        Panel { title: "Points and miles", i: 1,
+            if !w.cards.is_empty() {
+                div { class: "subs-sum",
+                    div { class: "ss-m", b { {rs(w.worth)} } span { "worth in all" } }
+                }
+                div { class: "rows",
+                    for c in w.cards.iter().cloned() {
+                        { let g = c.g.clone();
+                          let detail = match c.set { Some((_, at)) => format!("{} · balance from {}", c.unit, time::fmt(at)),
+                              None => match c.from { Some(f) => format!("{} since {} · add your balance", c.unit, time::fmt(f)), None => format!("{} · add your balance", c.unit) } };
+                          rsx! {
+                            Row { key: "{c.g}", icon: rsx! { Ic { name: "spark", tone: "info" } }, title: c.short.clone(), detail,
+                                value: pts_of(c.total), sub: worth_sub(c.card, &c.worth), chevron: true,
+                                onclick: move |_| *SHEET.write() = Some(format!("pts:{}", g)) }
+                        } }
+                    }
+                }
+            }
+            if !w.cashback.is_empty() {
+                Note { {format!("Cashback pays out on its own: {} this year on {}.", rs(w.cash_total), w.cashback.iter().map(|c| c.0.clone()).collect::<Vec<_>>().join(" and "))} }
+            }
+        }
+    }
+}
+
+/// One card's points: the balance (type in what the bank's app shows), what they're worth, where they move and how far.
+#[component]
+pub fn PtsSheet(g: String) -> Element {
+    let _ = VER();
+    let (c, today, values) = eng(|e| {
+        let c = e.wallet_model().cards.into_iter().find(|x| x.g == g);
+        let v: Vec<f64> = c.as_ref().map(|c| c.to.iter().map(|t| e.rew_partner_value(&t.0)).collect()).unwrap_or_default();
+        (c, e.today(), v)
+    });
+    let Some(c) = c else { return rsx! { h2 { class: "sheet-t", "Points" } Note { "The app doesn't have this card's rules yet." } } };
+    let mut v = use_signal(|| String::new());
+    let k = format!("pts|{}", g);
+    let k2 = k.clone();
+    let unit = c.unit.clone();
+    let has = c.set.is_some();
+    rsx! {
+        h2 { class: "sheet-t", "{c.short}" }
+        section { class: "cs-block",
+            div { class: "cs-l", "{cap(&unit)}" }
+            div { class: "cs-fig-row",
+                span { class: "cs-fig", {pts_of(c.total)} }
+                span { class: "pillt", {worth_sub(c.card, &c.worth)} }
+            }
+            p { class: "sub-change",
+                match c.set {
+                    Some((n, at)) => format!("{} in the bank's app on {}, and about {} earned since.", pts_of(n), time::fmt(at), pts_of(c.since)),
+                    None => format!("Earned on the {} the app has seen{}. What you had before isn't in here: type in the balance from the bank's app.",
+                        plural(c.n as i64, "charge"), c.from.map(|f| format!(" since {}", time::fmt(f))).unwrap_or_default()),
+                }
+            }
+        }
+        Field { label: if has { format!("New balance from the bank's app ({})", unit) } else { format!("Balance in the bank's app ({})", unit) }, value: v(), numeric: true, oninput: move |t| v.set(t) }
+        div { class: "actions",
+            if has { button { class: "btn b-ghost big", onclick: move |_| { act(|e| e.set_override(&k2, None)); toast("Balance removed", ""); }, "Remove" } }
+            button { class: "btn b-solid big", onclick: move |_| {
+                let n = money_core::engine::parse_float(&v());
+                if !(n >= 0.0) || n > 1e9 { return toast("Enter the balance as a number, like 12500.", "alert"); }
+                act(|e| e.set_override(&k, Some(serde_json::json!({ "n": round(n), "at": time::iso(today) })))); v.set(String::new()); toast("Balance saved", "");
+            }, "Save balance" }
+        }
+        if !c.to.is_empty() {
+            SubHead { text: "Where they move" }
+            div { class: "rows plain",
+                for (i, (p, r, got)) in c.to.iter().cloned().enumerate() {
+                    Row { key: "{p}", title: partner_long(&p).to_string(), detail: ratio_text(&unit, r, &p), value: pts_of(got), sub: rs(c.total / r * values.get(i).copied().unwrap_or(0.0)) }
+                }
+                if let Some(cash) = c.card.cash.as_ref() {
+                    Row { title: "As cash".to_string(), detail: cap(&cash.how), value: rs(c.worth.cash) }
+                }
+            }
+        }
+        if c.add_on { Note { "Yours is an add-on card: the points land with the main cardholder, so read the balance in their app." } }
+        if let Some(m) = c.expire { Note { tone: "warn", {format!("{} expire {} months after they're earned, so move or use the oldest first.", cap(&unit), m as i64)} } }
+        Note { "Earned since is worked out from the card's published rules and the charges the app has seen. Banks add points when the statement is made, so their app can be a little behind." }
     }
 }
 

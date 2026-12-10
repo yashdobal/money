@@ -1,7 +1,7 @@
 /**
  * notify — runs every hour (pg_cron → pg_net) and sends the phone alerts that are due. Each alert goes out once.
  *
- *   bill due in 3 days · tomorrow · today · overdue   (skipped once payments cover the bill)
+ *   bill due in 5 days · tomorrow · today · overdue (the day after, and a week after), from the app's own bills
  *   a fixed payment due tomorrow, from your plan
  *   salary landed
  *   collector quiet for 3+ hours
@@ -19,7 +19,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { sendOnce, sendToAll } from "../_shared/push.ts";
 import { istHour, planAlerts } from "../_shared/alerts.ts";
-import { readRows, runEngine } from "../_shared/engine.ts";
+import { readRows, runEngine, type Bill } from "../_shared/engine.ts";
 import { appActive } from "../_shared/devices.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -92,7 +92,12 @@ Deno.serve(async (req) => {
     }
     if (body.testPush) return reply(200, await sendToAll(db, OWNER, { title: "Test from Money", body: "If you can read this, alerts work.", tag: "test" }));
     if (body.dryRun && body.summary) return reply(200, { dryRun: true, summary: await summary(true) });
-    const { due, why } = await planAlerts(db, OWNER, NOW());
+    // the app's own bills, for the reminders (if the engine fails, the statement emails are used instead)
+    let bills: Bill[] | undefined;
+    const pre: string[] = [];
+    try { bills = runEngine(await readRows(db, OWNER), NOW()).bills(); } catch (e) { pre.push("engine failed, bills from statements: " + (e instanceof Error ? e.message : e)); }
+    const { due, why } = await planAlerts(db, OWNER, NOW(), bills);
+    why.unshift(...pre);
     const s = await summary().catch((e) => { why.push("summary failed: " + (e instanceof Error ? e.message : e)); return null; });
     if (s) due.push(s);
     if (body.dryRun) return reply(200, { dryRun: true, due, why });

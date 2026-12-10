@@ -639,3 +639,95 @@ fn a_payment_added_for_an_earlier_day_is_on_that_day() {
     let chai = rows.iter().find(|x| x.t.desc == "Chai").unwrap();
     assert!(!chai.untimed && chai.t.ts >= today, "today's keeps its moment");
 }
+
+/// The bills the phone reminders come from are the ones Cards shows: every card with something left on its bill, its
+/// due date, and whether no statement email came (the bill worked out from spend alerts, which used to get no reminder).
+#[test]
+fn the_bills_for_reminders_are_the_cards_bills() {
+    let mut e = make();
+    let bills = e.bills_model();
+    let list = bills.as_array().unwrap();
+    let cards = e.all_cards();
+    for c in cards.iter().filter(|c| !c.pre_first && c.billed_left >= 100.0) {
+        let b = list.iter().find(|b| b["card"] == c.key.as_str()).unwrap_or_else(|| panic!("{} has a bill", c.key));
+        near(b["left"].as_f64().unwrap(), c.billed_left, 1.0, "left");
+        assert_eq!(b["estimated"], c.source == "alerts", "{}", c.key);
+        let due = time::parse_iso(b["due"].as_str().unwrap()).unwrap();
+        assert_eq!(time::days(e.today(), due), c.due_in, "{}: due in the days Cards shows", c.key);
+    }
+    assert_eq!(list.len(), cards.iter().filter(|c| !c.pre_first && c.billed_left >= 100.0).count(), "nothing else");
+    assert!(!list.is_empty(), "the demo has bills to pay");
+    // paying the bill in full takes it off
+    let k = list[0]["card"].as_str().unwrap().to_string();
+    let left = list[0]["left"].as_f64().unwrap();
+    let paid = e.bills_model().as_array().unwrap().len();
+    let today = time::iso(e.today());
+    assert_eq!(e.add_payment(&k, &today, &format!("{}", left)), "");
+    e.resolve_payments();
+    let after = e.bills_model();
+    assert!(after.as_array().unwrap().iter().all(|b| b["card"] != k.as_str()), "paid: no reminder");
+    assert_eq!(after.as_array().unwrap().len(), paid - 1);
+}
+
+/// Subscriptions, from the pattern alone: the demo's music plan (monthly, by UPI, ₹119 then ₹139), its prepaid phone plan
+/// (every 28 days) and the dollar streaming charge (monthly on a card, the rupee amount moving with the rate). Food
+/// orders, groceries and cabs that come often aren't subscriptions; nor is a single auto-debit, nor the EMIs.
+#[test]
+fn subscriptions_from_the_pattern() {
+    let mut e = make();
+    let s = e.subs_model();
+    let keys: Vec<&str> = s.list.iter().map(|x| x.key.as_str()).collect();
+    assert_eq!(keys, ["netflix|month", "spotify|month", "jio prepaid|28 days"], "soonest first");
+    let tv = &s.list[0];
+    assert_eq!((tv.name.as_str(), tv.amt, tv.on.as_str(), tv.card.as_deref()), ("Netflix.com", 1339.0, "Lotus Orbit", Some("orbit")));
+    assert_eq!(time::iso(tv.next), "2026-12-04"); assert_eq!(tv.next_in, 0);
+    assert_eq!(tv.charges.len(), 4); assert_eq!(tv.was, None, "the rupee amount drifting with the dollar is not a new price");
+    let music = &s.list[1];
+    assert_eq!((music.amt, music.was, music.every, music.on.as_str(), music.card.clone()), (139.0, Some(119.0), "month", "Kestrel", None));
+    assert_eq!(time::iso(music.next), "2026-12-07");
+    assert_eq!(music.since.map(time::iso).as_deref(), Some("2026-10-07"), "₹139 since October");
+    let phone = &s.list[2];
+    assert_eq!((phone.every, phone.period, time::iso(phone.next)), ("28 days", 28, "2026-12-23".to_string()));
+    near(phone.monthly, 349.0 * 365.0 / 28.0 / 12.0, 0.01, "a 28-day plan a month");
+    near(s.monthly, 1339.0 + 139.0 + 349.0 * 365.0 / 28.0 / 12.0, 0.01, "a month");
+    near(s.yearly, s.monthly * 12.0, 0.01, "a year");
+    // not one: hide it, and it moves to the hidden list (saved to the account)
+    e.hide_sub("spotify|month", true);
+    let s2 = e.subs_model();
+    assert_eq!(s2.list.len(), 2); assert_eq!(s2.hidden.len(), 1);
+    near(s2.monthly, s.monthly - 139.0, 0.01, "out of the total");
+    assert!(e.unsaved);
+    e.hide_sub("spotify|month", false);
+    assert_eq!(e.subs_model().list.len(), 3);
+    assert!(e.overrides.get("subsHidden").is_none(), "nothing left to keep");
+    // one that stopped (nothing for well over a month) drops off
+    e.clock = Some(time::parse_iso("2027-01-20").unwrap());
+    assert!(e.subs_model().list.iter().all(|x| x.key != "netflix|month"), "Netflix stopped in November");
+}
+/// Points and miles: the demo's Harbour Miles add-on earns Travel Credits (no rulebook balance: since its first charge,
+/// fuel earning nothing), worth the most moved to Accor at 2:1; a balance typed in counts from the end of its day; the
+/// Lotus Shopper card pays cashback on its own, so it's cashback this year, not a balance.
+#[test]
+fn points_and_miles() {
+    let mut e = make();
+    let w = e.wallet_model();
+    assert_eq!(w.cards.len(), 1, "Lotus Orbit isn't in the rulebook; Lotus Shopper pays cashback");
+    let c = &w.cards[0];
+    assert_eq!((c.g.as_str(), c.unit.as_str(), c.add_on, c.expire), ("miles", "Travel Credits", true, Some(24.0)));
+    assert_eq!((c.set, c.n, c.from.map(time::iso).as_deref()), (None, 2, Some("2026-11-14")));
+    near(c.total, 3420.0 / 200.0, 0.001, "₹3,420 at 1 per ₹200; fuel earns nothing");
+    assert_eq!(c.to.iter().map(|t| (t.0.as_str(), t.1)).collect::<Vec<_>>(), [("ai", 1.0), ("accor", 2.0)], "Air India 1:1, Accor 2:1, no KrisFlyer");
+    assert_eq!(c.to[1].2, (c.total / 2.0).floor());
+    assert_eq!(c.worth, e.rew_worth(c.card, c.total));
+    near(w.worth, c.worth.best, 0.001, "worth in all");
+    assert_eq!(w.cashback.len(), 1); assert!(w.cash_total > 0.0);
+    // the balance read in the bank's app on 20 Nov: what came after that day adds to it
+    e.set_override("pts|miles", Some(json!({"n": 5000, "at": "2026-11-20"})));
+    let c = e.wallet_model().cards.remove(0);
+    assert_eq!((c.n, c.from), (1, None));
+    near(c.total, 5000.0 + 17.1, 0.001, "5,000 and the 29 Nov charge");
+    // typed in today: nothing since
+    let today = time::iso(e.today());
+    e.set_override("pts|miles", Some(json!({"n": 5000, "at": today})));
+    assert_eq!(e.wallet_model().cards[0].total, 5000.0);
+}

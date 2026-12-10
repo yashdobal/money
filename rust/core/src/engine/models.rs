@@ -670,6 +670,19 @@ impl Engine {
 
 /* ---------------- for the server and the phone's widget ---------------- */
 impl Engine {
+    /// The bills to pay, as Cards shows them: each card with something left on its bill, when that's due, and whether
+    /// the bill came from a statement or was worked out from the spend alerts (no statement email came). The server's
+    /// reminders are built from this, so a bill the app knows about gets reminded even when no statement email arrived.
+    pub fn bills_model(&mut self) -> Value {
+        self.resolve_payments();
+        let out: Vec<Value> = self.all_cards().into_iter().filter(|c| !c.pre_first && c.billed_left >= 100.0).map(|c| {
+            let due = if c.prev_unpaid >= 0.5 { c.c.prev_due } else { c.c.due };
+            json!({ "card": c.key, "name": c.cfg.short, "due": iso(due), "left": round(c.billed_left), "billed": round(c.billed + c.prev_unpaid),
+                "estimated": c.source == "alerts" })
+        }).collect();
+        Value::Array(out)
+    }
+
     /// What the phone's home-screen widget shows (engine.js widgetModel): the daily figure, what's left this month, the
     /// next payment, the balance curve until the salary after next, spent today and the next few dated things. Whole
     /// rupees; days count from today. The app sends it whenever data loads; the server sends the same every hour.

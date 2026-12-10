@@ -4,7 +4,7 @@
 //! run(rows, now) takes the rows as the server reads them —
 //!   {tx, emails, pays, goals, contribs, rules, settings, lastSync, editRows: {rules, notes} | null}
 //! (the same selects as the app's rust/app/src/api.rs) — and the moment to work out (ms since 1970), and gives
-//!   {widget: <the home-screen widget's numbers>, digest: {date, title, body}}.
+//!   {widget: <the home-screen widget's numbers>, digest: {date, title, body}, bills: [{card, name, due, left, billed, estimated}]}.
 use money_core::{shape, Engine};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -30,7 +30,7 @@ pub fn compute(v: &Value, now: i64) -> Value {
     let mut e = Engine::new();
     e.clock = Some(now);
     e.ingest(&shape::shape_data(&rows));
-    json!({ "widget": e.widget_model(), "digest": e.digest_model() })
+    json!({ "widget": e.widget_model(), "digest": e.digest_model(), "bills": e.bills_model() })
 }
 
 #[cfg(test)]
@@ -51,6 +51,7 @@ mod tests {
         assert_eq!(out["digest"], e.digest_model());
         assert_eq!(out["widget"]["daily"], e.widget_model()["daily"]);
         assert_eq!(out["widget"]["state"], "ok");
+        assert_eq!(out["bills"], e.bills_model(), "the bills the reminders come from are the app's");
         let bad: Value = serde_json::from_str(&run("not json", 0.0)).unwrap();
         assert!(bad["error"].is_string());
     }

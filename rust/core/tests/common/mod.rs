@@ -21,7 +21,7 @@ pub fn diff(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
         _ => { if a != b { out.push(format!("{}: recorded {} now {}", path, short(a), short(b))); } }
     }
 }
-pub fn short(v: &Value) -> String { let s = v.to_string(); if s.len() > 300 { format!("{}…", &s[..300]) } else { s } }
+pub fn short(v: &Value) -> String { let s = v.to_string(); if s.chars().count() > 300 { format!("{}…", s.chars().take(300).collect::<String>()) } else { s } }
 
 /// The reference answers (tests/golden/NAME.json.gz): recorded from the original JavaScript engine before it was
 /// retired, on the demo data. A change that means to alter a figure rewrites them on purpose:

@@ -2,7 +2,10 @@
  * The alerts that are due right now, worked out from the database. Used by notify (web push, every hour) and by
  * device (the Android app asks every hour). Each alert has a key, so it goes out once per device.
  *
- *   bill due in 3 days · tomorrow · today · overdue   (skipped once payments cover the bill)
+ *   bill due in 5 days · tomorrow · today · overdue (the day after, and a week after)
+ *     from the app's own bills (the engine's, passed in): a bill worked out from the spend alerts is reminded too, not
+ *     only one a statement email gave; recording a payment ("Paid already?") stops them
+ *     (without the engine's bills, from the latest statement emails: due in 3 days · tomorrow · today · overdue)
  *   a fixed payment due tomorrow (an EMI paid from your own money, say), from your plan
  *   salary landed
  *   collector quiet for 3+ hours
@@ -11,6 +14,7 @@
  */
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import type { Note } from "./push.ts";
+import type { Bill } from "./engine.ts";
 
 export type Plan = { key: string; note: Note };
 
@@ -24,7 +28,7 @@ const nice = (iso: string) => { const [, m, d] = iso.split("-"); return `${+d} $
 export const istHour = (ms: number) => new Date(ms + IST_MS).getUTCHours();
 export const istToday = (ms: number) => new Date(ms + IST_MS).toISOString().slice(0, 10);
 
-export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: number): Promise<{ due: Plan[]; why: string[] }> {
+export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: number, bills?: Bill[]): Promise<{ due: Plan[]; why: string[] }> {
   const due: Plan[] = [], why: string[] = [];
   const hour = istHour(nowMs), today = istToday(nowMs);
   if (hour < 8 || hour >= 22) return { due, why: [`quiet hours (${hour}:00 IST)`] };
@@ -48,8 +52,12 @@ export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: numbe
   const shortName = (n: string) => String(n || "").replace(/\s+add-on|\s*·\d{4}/g, "").trim();
   const groupName = new Map((groups ?? []).map((g) => [g.id, shortName(g.name)]));
 
+  // ---- bills, as the app works them out (each card's bill with something left on it)
+  if (hour >= 9 && bills) {
+    for (const b of billReminders(bills, today)) (b.note ? due.push(b as Plan) : why.push(b.why!));
+  }
   // ---- bills: the latest statement per card, unless payments since the statement cover it
-  if (hour >= 9) {
+  else if (hour >= 9) {
     const latest = new Map<string, { id: string; card_group_id: string; statement_date: string; due_date: string; billed: number; billed_override: number | null }>();
     for (const s of stmts ?? []) {
       const cur = latest.get(s.card_group_id);
@@ -122,4 +130,26 @@ export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: numbe
   } else why.push(`collector synced ${Math.round(quietH * 60)} min ago`);
 
   return { due, why };
+}
+
+/** Which bill reminders are due today: 5 days before, the day before, on the day, the day after (overdue) and a week
+ *  after if it's still not paid. Each key names the card and the due date, so each goes out once. */
+export function billReminders(bills: Bill[], today: string): { key: string; note?: Note; why?: string }[] {
+  const out: { key: string; note?: Note; why?: string }[] = [];
+  const shortName = (n: string) => String(n || "").replace(/\s+add-on|\s*·\d{4}/g, "").trim();
+  for (const b of bills) {
+    const name = shortName(b.name) || "Card", left = rs(Math.round(b.left * 100));
+    const n = daysBetween(today, b.due), id = `${b.card}|${b.due}`, tag = `bill-${id}`;
+    const of = b.billed > b.left + 1 ? ` (of ${rs(Math.round(b.billed * 100))})` : "";
+    const est = b.estimated ? " Worked out from your spends: no statement email came." : "";
+    const body = `${left} left to pay${of}, due ${nice(b.due)}.${est}`;
+    const over = `${left} was due ${nice(b.due)}. Pay it today to avoid more late fees, or if it's paid already, record it in Money (Cards → the card → Paid already?).`;
+    if (n === 5) out.push({ key: `bill-5|${id}`, note: { title: `${name} bill due in 5 days`, body, url: "/#/cards", tag } });
+    else if (n === 1) out.push({ key: `bill-1|${id}`, note: { title: `${name} bill due tomorrow`, body, url: "/#/cards", tag } });
+    else if (n === 0) out.push({ key: `bill-0|${id}`, note: { title: `${name} bill due today`, body, url: "/#/cards", tag } });
+    else if (n === -1 || n === -2) out.push({ key: `bill-over|${id}`, note: { title: `${name} bill is overdue`, body: over, url: "/#/cards", tag } });
+    else if (n <= -7 && n >= -9) out.push({ key: `bill-over7|${id}`, note: { title: `${name} bill is still unpaid`, body: over, url: "/#/cards", tag } });
+    else out.push({ key: id, why: `${name}: ${left} due in ${n} days` });
+  }
+  return out;
 }

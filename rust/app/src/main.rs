@@ -15,6 +15,7 @@ mod shell;
 mod sms;
 mod spend;
 mod state;
+mod subs;
 mod today;
 mod trips;
 mod txsheets;

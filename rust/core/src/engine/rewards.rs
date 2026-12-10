@@ -540,3 +540,85 @@ impl Engine {
         self.derive_lists(); self.resolve_payments(); self.unsaved = true;
     }
 }
+
+/* ---------------- points and miles ---------------- */
+/// A card's points or miles: the balance you read in the bank's app (overrides "pts|<group>": {n, at}), what Money worked
+/// out you've earned since (the rules in force on each charge's day), what that's worth, and where it moves to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PtsCard {
+    pub g: String, pub short: String, pub card: &'static RewCard,
+    /// What the card's points are called ("EDGE Miles", "Travel Credits", "reward points", "NeuCoins").
+    pub unit: String,
+    pub add_on: bool,
+    /// The balance you typed and the day you typed it.
+    pub set: Option<(f64, Ms)>,
+    /// Earned since then; with no balance typed, since the first charge Money has on this card (from).
+    pub since: f64, pub from: Option<Ms>, pub n: usize,
+    /// The balance now, as far as Money can tell (set + since, or since).
+    pub total: f64,
+    pub worth: Worth,
+    /// Where they move: (partner, card points for one partner point, the partner points the total makes).
+    pub to: Vec<(String, f64, f64)>,
+    /// Months they last, where the rulebook says.
+    pub expire: Option<f64>,
+}
+/// Every card that earns points or miles, and cashback cards' cashback this year (paid out on its own, so no balance).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wallet { pub cards: Vec<PtsCard>, pub worth: f64, pub cashback: Vec<(String, f64)>, pub cash_total: f64 }
+
+impl Engine {
+    /// Points `card` (group g) earned on charges after `after` (to now), with each period's caps counted from the
+    /// period's start; and how many charges, and the first one's moment.
+    pub fn rew_earned(&self, g: &str, card: &RewCard, after: Ms) -> (f64, usize, Option<Ms>) {
+        let now = self.now();
+        let p = parts(after.max(0));
+        let begin = local(p.y, p.m - p.m % 3, 1).min(after);   // the quarter's start, so a cap already part-used counts
+        let mut list: Vec<Row> = self.tx_for(None, false).into_iter().filter(|x| x.t.dir == "out" && x.card.as_deref() == Some(g) && x.t.amt > 0.0 && x.refunded.is_none()
+            && !REW_SKIP.contains(&x.t.cat.as_str()) && (x.t.counted || x.for_other) && x.t.ts >= begin && x.t.ts <= now).collect();
+        list.sort_by_key(|x| x.t.ts);
+        let mut used: HashMap<String, f64> = HashMap::new();
+        let (mut pts, mut n, mut first) = (0.0, 0, None);
+        for x in &list {
+            let c = rulebook_at(x.t.ts).rew_card(&card.id).unwrap_or(card);
+            let sp = Self::rew_tx_spend(x);
+            let w = self.rew_tx_earn(c, &sp, &used, x.t.ts);
+            if let Some(w) = &w { rew_use(&mut used, w, x.t.ts); }
+            if x.t.ts > after {
+                pts += w.as_ref().map(|w| w.pts).unwrap_or(0.0); n += 1;
+                if first.is_none() { first = Some(x.t.ts); }
+            }
+        }
+        (pts, n, first)
+    }
+    pub fn wallet_model(&self) -> Wallet {
+        let rb = rulebook_at(self.now());
+        let year = local(parts(self.now()).y, 0, 1);
+        let mut w = Wallet::default();
+        for h in self.rew_held() {
+            let Some(card) = h.card else { continue };
+            if card.unit == "cashback" {
+                let (got, _, _) = self.rew_earned(&h.g, card, year - 1);
+                w.cash_total += got; w.cashback.push((h.short.clone(), got));
+                continue;
+            }
+            let set = self.overrides.get(&format!("pts|{}", h.g)).and_then(|v| {
+                let n = v.get("n").and_then(|x| x.as_f64()).filter(|n| n.is_finite() && *n >= 0.0)?;
+                let at = v.get("at").and_then(|x| x.as_str()).and_then(time::parse_iso)?;
+                Some((n, at))
+            });
+            // the balance you typed is as of the end of that day
+            let after = set.map(|(_, at)| time::add_days(at, 1) - 1).unwrap_or(i64::MIN / 4);
+            let (since, n, first) = self.rew_earned(&h.g, card, after);
+            let total = set.map(|s| s.0).unwrap_or(0.0) + since;
+            let tc = card.trip.as_deref().and_then(|t| rb.trip_card(t));
+            let unit = tc.map(|t| t.pts.clone()).filter(|u| !u.is_empty()).unwrap_or_else(|| card.unit.clone());
+            let mut to: Vec<(String, f64, f64)> = card.to.as_ref().map(|m| m.iter().filter_map(|(p, r)| r.as_f64().filter(|r| *r > 0.0).map(|r| (p.clone(), r, (total / r).floor()))).collect()).unwrap_or_default();
+            to.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+            let worth = self.rew_worth(card, total);
+            w.worth += worth.best;
+            w.cards.push(PtsCard { g: h.g, short: h.short, card, unit, add_on: h.add_on, set, since, from: if set.is_none() { first } else { None }, n, total, worth, to,
+                expire: tc.and_then(|t| t.expire).filter(|e| *e > 0.0) });
+        }
+        w
+    }
+}

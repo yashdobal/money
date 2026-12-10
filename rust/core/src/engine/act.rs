@@ -83,7 +83,7 @@ impl Engine {
         self.payments = self.saved.payments.iter().map(|p| Payment { id: sv(&p["id"]), card: st(p.get("card")), date: st(p.get("date")), amt: num(p.get("amt")).unwrap_or(0.0) }).collect();
     }
     /// After a change: the figures again, and the settings to save.
-    fn changed(&mut self) { self.derive_lists(); self.resolve_payments(); self.unsaved = true; }
+    pub(super) fn changed(&mut self) { self.derive_lists(); self.resolve_payments(); self.unsaved = true; }
     fn today_iso(&self) -> String { iso(self.today()) }
 
     /// What pushSettings sends (the app function's "save"): your settings and every list, as saved.

@@ -121,6 +121,14 @@ for d, amt, desc in [("2026-11-14", 8650, "Bharat Petroleum Corporation Ltd High
 # which the app drops as a copy
 t("2026-11-20", "o2222", 1142.24, "VOICEBOX.IO", "Bills & subscriptions", hh=12, mm=0, ref="demo-mandate-alert")
 t("2026-11-20", "o2222", 1142.24, "VOICEBOX.IO (auto-debit)", "Bills & subscriptions", hh=6, mm=55, ref="demo-mandate-copy")
+# ---------- subscriptions (Plan → Subscriptions finds them from the pattern) ----------
+# music by UPI, ₹119 a month, then ₹139 from October; a prepaid phone plan every 28 days; streaming in dollars
+for i, d in enumerate(["2026-06-07", "2026-07-07", "2026-08-07", "2026-09-07", "2026-10-07", "2026-11-07", "2026-12-07"]):
+    t(d, "bank", 119 if i < 4 else 139, "Spotify India", "Bills & subscriptions", hh=6, mm=10, ref="demo-sub-music-%d" % i)
+for i, d in enumerate(["2026-06-10", "2026-07-08", "2026-08-05", "2026-09-02", "2026-09-30", "2026-10-28", "2026-11-25"]):
+    t(d, "bank", 349, "Jio Prepaid Recharge", "Bills & subscriptions", hh=20, mm=15, ref="demo-sub-phone-%d" % i)
+for i, (d, amt) in enumerate([("2026-08-04", 1318.40), ("2026-09-04", 1324.60), ("2026-10-04", 1331.10)]):
+    t(d, "o2222", amt, "Netflix.com (USD 15.49 at Rs %.2f)" % (amt / 15.49), "Bills & subscriptions", hh=3, mm=12, ref="demo-sub-tv-%d" % i)
 
 state = {
     "version": 3, "savedAt": "2026-12-01T09:00:00.000Z",

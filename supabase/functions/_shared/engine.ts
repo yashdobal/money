@@ -42,6 +42,8 @@ export async function readRows(db: SupabaseClient, owner: string) {
 
 export type Widget = Record<string, unknown> & { v: number; at: number; state: string };
 export type Digest = { date: string; title: string; body: string };
+/** A bill as Cards shows it: the card's key and name, the due date, what's left on it and the bill (rupees). */
+export type Bill = { card: string; name: string; due: string; left: number; billed: number; estimated: boolean };
 
 let ready = false;
 function start() {
@@ -55,7 +57,7 @@ function start() {
 /** Runs the engine on the rows (as of now, or another moment for a dry run). */
 export function runEngine(rows: Awaited<ReturnType<typeof readRows>>, nowMs?: number) {
   start();
-  let out: { widget: Widget; digest: Digest; error?: string };
+  let out: { widget: Widget; digest: Digest; bills?: Bill[]; error?: string };
   try {
     out = JSON.parse(run(JSON.stringify(rows), nowMs ?? Date.now()));
   } catch (e) {
@@ -63,5 +65,5 @@ export function runEngine(rows: Awaited<ReturnType<typeof readRows>>, nowMs?: nu
     throw new Error("engine: " + ((e as Error)?.message ?? e));
   }
   if (out.error) throw new Error("engine: " + out.error);
-  return { widget: (): Widget => out.widget, digest: (): Digest => out.digest };
+  return { widget: (): Widget => out.widget, digest: (): Digest => out.digest, bills: (): Bill[] => out.bills ?? [] };
 }

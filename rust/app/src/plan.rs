@@ -1,5 +1,5 @@
 //! Plan: the salary planner (split each salary with sliders), where it goes, the
-//! calendar, goals and EMIs; and the sheets for salary settings, fixed payments, goals and moving money to one.
+//! calendar, goals, EMIs and subscriptions (subs.rs); and the sheets for salary settings, fixed payments, goals and moving money to one.
 
 use crate::kit::*;
 use crate::state::*;
@@ -13,9 +13,9 @@ use serde_json::Value;
 pub fn Plan() -> Element {
     // a laptop: the planner (and the EMIs under it) beside where the salary goes, the calendar and the goals
     if WIDE() {
-        return rsx! { div { class: "page wide-plan", div { class: "cols", div { class: "col c5", Planner {} Emis {} } div { class: "col c7", Flow {} Calendar {} Goals {} } } } };
+        return rsx! { div { class: "page wide-plan", div { class: "cols", div { class: "col c5", Planner {} Emis {} crate::subs::Subscriptions {} } div { class: "col c7", Flow {} Calendar {} Goals {} } } } };
     }
-    rsx! { div { class: "page", Planner {} Flow {} Calendar {} Goals {} Emis {} } }
+    rsx! { div { class: "page", Planner {} Flow {} Calendar {} Goals {} Emis {} crate::subs::Subscriptions {} } }
 }
 
 fn pct_of(v: f64, a: f64) -> String { if a > 0.0 { format!("{}%", round(v / a * 100.0) as i64) } else { String::new() } }

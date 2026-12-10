@@ -40,14 +40,16 @@ Deno.serve(async (req) => {
     await touchDevice(db, OWNER, dev.id);
 
     const now = Date.now();
-    const [rows, plan, sent] = await Promise.all([
+    const [rows, sent] = await Promise.all([
       readRows(db, OWNER),
-      body.want === "widget" ? null : planAlerts(db, OWNER, now),
       body.want === "widget" ? null : db.from("notifications_log").select("key,title,body,sent_at").eq("user_id", OWNER)
         .gte("sent_at", new Date(now - 26 * 3600000).toISOString()).order("sent_at", { ascending: true }),
     ]);
-    const widget = runEngine(rows, now).widget();
+    const eng = runEngine(rows, now);
+    const widget = eng.widget();
     if (body.want === "widget") return reply(200, { at: now, widget });
+    // the bill reminders come from the app's own bills (so ones worked out from spend alerts count too)
+    const plan = await planAlerts(db, OWNER, now, eng.bills());
 
     const alerts = new Map<string, Alert>();
     for (const r of sent?.data ?? []) {

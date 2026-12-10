@@ -267,6 +267,46 @@ await ok("Cards: an overdue bill says why, and \"Paid already?\" clears it", asy
   await healthy(phone, "paid already");
 });
 
+await ok("Plan: subscriptions found from the pattern; one taken off the list and put back", async () => {
+  await tab(phone, "Plan"); await phone.waitForTimeout(500);
+  const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Subscriptions$/ }) });
+  await box.scrollIntoViewIfNeeded();
+  const rows = box.locator(".subs-sum + .rows .row");
+  assert.strictEqual(await rows.count(), 3, "music, phone plan, streaming");
+  const t = await box.innerText();
+  assert.match(t, /Netflix\.com[\s\S]*Every month · Lotus Orbit[\s\S]*Late · 4 Dec/, "the December charge hasn't come");
+  assert.match(t, /Jio Prepaid Recharge[\s\S]*Every 28 days/);
+  assert.match(t, /a month[\s\S]*a year/);
+  await shot(phone, "phone-light-plan-subscriptions");
+  await rows.filter({ hasText: "Spotify" }).click(); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  assert.match(await sheet(phone).innerText(), /Went up from ₹119 on 7 Oct[\s\S]*Charges \(7\)/, "the price change and every charge");
+  await sheet(phone).locator(".btn", { hasText: "Take off the list" }).click(); await phone.waitForTimeout(500);
+  assert.strictEqual(await sheet(phone).count(), 0, "the sheet closes");
+  assert.strictEqual(await rows.count(), 2, "one fewer");
+  await box.locator(".subs-more").click(); await phone.waitForTimeout(300);
+  await box.locator(".row", { hasText: "Put back" }).click(); await phone.waitForTimeout(500);
+  assert.strictEqual(await rows.count(), 3, "back on the list");
+  await healthy(phone, "subscriptions");
+});
+
+await ok("Rewards: points and miles, with a balance typed in", async () => {
+  await tab(phone, "Rewards"); await phone.waitForTimeout(500);
+  const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Points and miles$/ }) });
+  assert.match(await box.innerText(), /Harbour Miles[\s\S]*Travel Credits since 14 Nov[\s\S]*as Accor points/);
+  await box.locator(".row").first().click(); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  const t = await sheet(phone).innerText();
+  assert.match(t, /Where they move[\s\S]*Air India Maharaja Club[\s\S]*1:1[\s\S]*Accor Live Limitless[\s\S]*2 Travel Credits make 1 Accor point/);
+  assert.match(t, /expire 24 months/); assert.match(t, /add-on card/);
+  await sheet(phone).locator("input").first().fill("12500");
+  await sheet(phone).locator(".actions .btn", { hasText: "Save balance" }).click(); await phone.waitForTimeout(500);
+  assert.match(await phone.locator(".toast").first().textContent(), /Balance saved/);
+  assert.match(await sheet(phone).locator(".cs-fig").innerText(), /^12,500$/, "typed in today: nothing since");
+  await shot(phone, "phone-light-points-sheet");
+  await closeSheet(phone);
+  assert.match(await box.innerText(), /balance from 8 Dec[\s\S]*12,500/);
+  await healthy(phone, "points");
+});
+
 await ok("Rewards: a search answers", async () => {
   await tab(phone, "Rewards"); await phone.waitForTimeout(500);
   const box = phone.locator(".page input").first();

@@ -35,3 +35,23 @@ Deno.test("bad rows are an error, not a crash", () => {
   // a string isn't the rows object: the engine reads it as no data at all and still answers
   if (msg && !msg.startsWith("engine:")) throw new Error(msg);
 });
+
+Deno.test("bill reminders come from the app's bills, estimated ones included, until paid", async () => {
+  const { billReminders } = await import("../../supabase/functions/_shared/alerts.ts");
+  const f = JSON.parse(new TextDecoder().decode(await read("tools/demo/demo-fixture.json")));
+  const rows = { tx: f.transactions, emails: f.card_emails, pays: f.card_payments, goals: f.goals, contribs: f.goal_contributions,
+    rules: f.rules, settings: f.settings, lastSync: null, editRows: { rules: f.payee_rules ?? [], notes: f.txn_notes ?? [] } };
+  const bills = runEngine(rows as never, Date.parse("2026-12-04T04:00:00Z")).bills();
+  if (!bills.length) throw new Error("the demo has bills to pay");
+  const b = bills[0], at = (n: number) => new Date(Date.parse(b.due) - n * 86400000).toISOString().slice(0, 10);
+  const keys = (day: string) => billReminders([b], day).filter((x) => x.note).map((x) => x.key.split("|")[0]);
+  const want: [number, string[]][] = [[6, []], [5, ["bill-5"]], [3, []], [1, ["bill-1"]], [0, ["bill-0"]], [-1, ["bill-over"]], [-2, ["bill-over"]],
+    [-4, []], [-7, ["bill-over7"]], [-9, ["bill-over7"]], [-12, []]];
+  for (const [n, k] of want) if (keys(at(n)).join() !== k.join()) throw new Error(`${n} days before: ${keys(at(n))} ≠ ${k}`);
+  // an estimated bill says so; a part-paid bill says what's left of what
+  const est = billReminders([{ ...b, estimated: true, left: 3267, billed: 5000 }], at(1))[0].note!;
+  if (!/no statement email/.test(est.body) || !/₹3,267 left to pay \(of ₹5,000\)/.test(est.body)) throw new Error(est.body);
+  // each card and due date has its own key, so a reminder goes out once
+  const k1 = billReminders([b], at(1))[0].key, k2 = billReminders([{ ...b, due: at(-30) }], at(-29))[0].key;
+  if (k1 === k2) throw new Error("the next month's bill needs its own key");
+});

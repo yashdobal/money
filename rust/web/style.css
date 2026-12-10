@@ -705,6 +705,18 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .bill-r b { font-weight: 720; font-size: 16px; letter-spacing: -0.2px; }
 .bill-p { height: 22px; padding: 0 9px; border-radius: 11px; display: inline-flex; align-items: center; background: rgba(0,0,0,0.38); font-weight: 620; font-size: 12px; white-space: nowrap; }
 .screen.seen .bill { animation: none; }
+/* Subscriptions: what they come to a month and a year, then one row each with a letter in its own colour */
+.panel-count { font-size: 13px; color: var(--ink3); font-weight: 520; }
+.subs-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0 10px; }
+.subs-sum b { font-weight: 760; letter-spacing: -0.8px; }
+.subs-sum span { margin-left: 6px; font-size: 13.5px; color: var(--ink2); }
+.ss-m b { font-size: 28px; line-height: 34px; }
+.ss-y b { font-size: 16px; letter-spacing: -0.3px; color: var(--ink2); }
+.sub-ic { font-weight: 760; font-size: 17px; letter-spacing: -0.3px; }
+.sub-ic.big { font-size: 21px; }
+.subs-more { display: block; margin: 10px auto 0; height: 34px; padding: 0 14px; border-radius: 17px; background: var(--inset); color: var(--ink2); font-weight: 600; font-size: 13.5px; }
+.sub-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.sub-change { margin: 8px 0 0; font-size: 14px; color: var(--ink2); }
 .row2 { display: flex; gap: 12px; }
 .row2 > * { flex: 1; min-width: 0; }
 .f-label.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
