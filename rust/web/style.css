@@ -334,6 +334,14 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .fld.big input { flex: 0 1 auto; width: 6ch; field-sizing: content; min-width: 1.2ch; max-width: 100%; font-weight: 720; font-size: 44px; text-align: center; letter-spacing: -1.6px; }
 .f-pre { color: var(--ink3); margin-right: 4px; }
 .fld.big .f-pre { font-weight: 720; font-size: 44px; }
+/* Edit card: a line under a field; the next bill as typed; the card numbers as removable chips */
+.f-hint { margin: 6px 2px 0; font-size: 13px; line-height: 18px; color: var(--ink3); }
+.f-hint.ec-preview { color: var(--accent); font-weight: 600; }
+.ec-nums { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ec-num { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 6px 0 14px; border-radius: 18px; background: var(--inset); font-weight: 600; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.ec-num:not(:has(.ec-x)) { padding-right: 14px; }
+.ec-x { width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; color: var(--ink2); }
+.ec-x:hover { background: var(--edge); }
 .f-err { display: block; margin-top: 6px; font-size: 13px; color: var(--alert); }
 .actions { display: flex; gap: 10px; margin-top: 22px; }
 .actions > * { flex: 1; }

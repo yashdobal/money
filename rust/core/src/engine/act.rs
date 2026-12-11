@@ -279,6 +279,80 @@ impl Engine {
         self.changed();
     }
 
+    /// A card as the edit form shows it: its settings now.
+    pub fn card_edit_of(&self, g: &str) -> Option<CardEdit> {
+        let grp = self.groups.get(g)?;
+        let p = self.profile.get("groups").and_then(|x| x.get(g));
+        let s = |k: &str| p.and_then(|x| x.get(k)).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let mut numbers: Vec<String> = self.card_order.iter().filter_map(|a| self.card_cfg.get(a)).filter(|c| c.group == g).map(|c| c.last4.clone()).collect();
+        numbers.dedup();
+        Some(CardEdit { name: grp.short.clone(), issuer: grp.issuer.clone(), stmt_day: grp.stmt_day, due_after: grp.due_after, net: s("net"), catalog: grp.catalog.clone(),
+            limit: self.overrides.get(&format!("limit|{}", g)).and_then(|v| v.as_f64()), first_stmt: grp.first_stmt.clone().unwrap_or_default(),
+            closed: grp.closed.clone().unwrap_or_default(), numbers })
+    }
+
+    /// Change a card: its name, bank, bill day, days to pay, network, which card it is, limit, first bill, whether it's
+    /// closed, and the card numbers on the account (a Visa and RuPay pair, an add-on). "" when it's saved, otherwise what
+    /// to fix. Payments move to it (or off it) by their last 4 digits.
+    pub fn edit_card(&mut self, g: &str, c: &CardEdit) -> String {
+        if !self.groups.contains_key(g) { return "That card isn't in Money any more.".into(); }
+        let name = c.name.trim();
+        if name.is_empty() { return "Give the card a name.".into(); }
+        if !(1..=31).contains(&c.stmt_day) { return "The bill day is a day of the month, 1 to 31.".into(); }
+        if !(5..=35).contains(&c.due_after) { return "The bill is usually due 15 to 25 days after the statement.".into(); }
+        if let Some(l) = c.limit { if !(l >= 1000.0) { return "Enter the limit in rupees (at least ₹1,000), or leave it empty.".into(); } }
+        if !c.first_stmt.is_empty() && !time::is_iso(&c.first_stmt) { return "Pick the date of the first bill, or leave it empty.".into(); }
+        if !c.closed.is_empty() && !time::is_iso(&c.closed) { return "Pick the day the card was closed.".into(); }
+        let mut nums: Vec<String> = vec![];
+        for n in &c.numbers {
+            let n = n.trim();
+            if n.is_empty() { continue; }
+            if n.len() != 4 || !n.chars().all(|x| x.is_ascii_digit()) { return format!("\"{}\" isn't 4 digits.", n); }
+            if let Some(o) = self.group_of_last4.get(n).filter(|o| o.as_str() != g) { return format!("The card ending {} is on {} already.", n, self.card_short(o)); }
+            if !nums.iter().any(|x| x == n) { nums.push(n.to_string()); }
+        }
+        if nums.is_empty() { return "Keep at least one card number (its last 4 digits).".into(); }
+        let mut p = self.profile.as_object().cloned().unwrap_or_default();
+        let mut groups = p.get("groups").and_then(|g| g.as_object()).cloned().unwrap_or_default();
+        let mut cards = p.get("cards").and_then(|c| c.as_object()).cloned().unwrap_or_default();
+        let mut grp = groups.get(g).and_then(|x| x.as_object()).cloned().unwrap_or_default();
+        let mut put = |k: &str, v: Option<Value>| { match v { Some(v) => { grp.insert(k.into(), v); } None => { grp.remove(k); } } };
+        put("short", Some(Value::from(name)));
+        put("issuer", Some(c.issuer.trim()).filter(|x| !x.is_empty()).map(Value::from));
+        put("stmtDay", Some(Value::from(c.stmt_day)));
+        put("dueAfter", Some(Value::from(c.due_after)));
+        put("net", Some(c.net.trim().to_lowercase()).filter(|x| !x.is_empty()).map(Value::from));
+        put("catalog", Some(c.catalog.trim()).filter(|x| !x.is_empty()).map(Value::from));
+        put("firstStmt", Some(c.first_stmt.as_str()).filter(|x| !x.is_empty()).map(Value::from));
+        put("closed", Some(c.closed.as_str()).filter(|x| !x.is_empty()).map(Value::from));
+        groups.insert(g.to_string(), Value::Object(grp));
+        // the card numbers: off the ones no longer listed, on the new ones
+        // a card's last 4: its own field, or the end of its name ("… XX1234")
+        let l4 = |k: &str, v: &Value| -> String { v.get("last4").and_then(|x| x.as_str()).filter(|x| !x.is_empty()).map(String::from)
+            .unwrap_or_else(|| k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()) };
+        cards.retain(|k, v| v.get("group").and_then(|x| x.as_str()) != Some(g) || nums.contains(&l4(k, v)));
+        let have: Vec<String> = cards.iter().filter(|(_, v)| v.get("group").and_then(|x| x.as_str()) == Some(g)).map(|(k, v)| l4(k, v)).collect();
+        let label = if c.issuer.trim().is_empty() { "Credit Card".to_string() } else { format!("{} Credit Card", c.issuer.trim()) };
+        for n in nums.iter().filter(|n| !have.contains(n)) {
+            let mut key = format!("{} XX{}", label, n);
+            let mut k = 2;
+            while cards.contains_key(&key) { key = format!("{} XX{} ({})", label, n, k); k += 1; }
+            let mut m = Map::new();
+            m.insert("group".into(), Value::from(g));
+            m.insert("last4".into(), Value::from(n.as_str()));
+            cards.insert(key, Value::Object(m));
+        }
+        p.insert("groups".into(), Value::Object(groups));
+        p.insert("cards".into(), Value::Object(cards));
+        self.apply_profile(&Value::Object(p));
+        match c.limit { Some(l) => { self.overrides.insert(format!("limit|{}", g), jnum(l)); } None => { self.overrides.remove(&format!("limit|{}", g)); } }
+        let all: Vec<Tx> = self.raw.iter().chain(self.scheduled.iter()).cloned().collect();
+        self.raw = self.take_tx(all);
+        self.use_tx(true);
+        self.changed();
+        String::new()
+    }
+
     /// One new card added to your banks and cards (the rest stay as they are): its name, bank, last 4 digits, network,
     /// statement day and how many days later the bill is due, which card it is in the rules book (for its rewards),
     /// whether it's new (no bill yet: its first statement is the next statement day) and its limit. Payments already

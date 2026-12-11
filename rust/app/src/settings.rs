@@ -239,7 +239,7 @@ pub fn SetupSheet(#[props(default)] arg: String) -> Element {
     let mut err = use_signal(String::new);
     let incoming = if !arg.is_empty() { decode_setup(&arg) } else { decode_setup(&text()) };
     let mine = eng(|e| e.profile.clone());
-    let list_of = |p: &Value| -> Element {
+    let list_of = |p: &Value, edit: bool| -> Element {
         let banks: Vec<Value> = p.get("banks").and_then(|b| b.as_array()).cloned().unwrap_or_default();
         let groups: Vec<(String, Value)> = p.get("groups").and_then(|g| g.as_object()).map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
         let s = |v: Option<&Value>| v.and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -247,7 +247,8 @@ pub fn SetupSheet(#[props(default)] arg: String) -> Element {
             div { class: "rows plain",
                 for b in banks.iter() { Row { key: "b{s(b.get(\"key\"))}", icon: rsx! { Ic { name: "bank" } }, title: { let f = s(b.get("full")); if f.is_empty() { s(b.get("name")) } else { f } }, detail: "bank account" } }
                 for (k, g) in groups.iter() {
-                    Row { key: "g{k}", icon: rsx! { Ic { name: "card" } },
+                    Row { key: "g{k}", icon: rsx! { Ic { name: "card" } }, chevron: edit,
+                        onclick: { let k = k.clone(); move |_| if edit { *SHEET.write() = Some(format!("editcard:{}", k)) } },
                         title: regex::Regex::new(r"\s*·\d{4}").unwrap().replace_all(&{ let x = s(g.get("short")); if x.is_empty() { k.clone() } else { x } }, "").to_string(),
                         detail: format!("{}bill on the {}, due {} days later", { let c = s(g.get("closed")); if c.is_empty() { String::new() } else { format!("closed {} · ", c) } },
                             time::ordinal(g.get("stmtDay").and_then(|x| x.as_f64()).unwrap_or(1.0) as i32), g.get("dueAfter").and_then(|x| x.as_f64()).filter(|x| *x != 0.0).unwrap_or(20.0) as i32) }
@@ -263,7 +264,7 @@ pub fn SetupSheet(#[props(default)] arg: String) -> Element {
         return rsx! {
             h2 { class: "sheet-t", "Your banks and cards" }
             Note { {format!("This sets your banks and cards{}. It's saved to your account, so your other devices get it too.", if plan { ", and fills in the salary figures you haven't set yet" } else { "" })} }
-            {list_of(&p)}
+            {list_of(&p, false)}
             if p.get("family").and_then(|f| f.as_str()).map(|f| !f.is_empty()).unwrap_or(false) { div { class: "rows plain", Row { title: "Family share", detail: format!("goes to {}", p["family"].as_str().unwrap_or("")) } } }
             div { class: "actions", button { class: "btn b-solid big", onclick: move |_| {
                 let m = act(|e| e.import_setup(&x2));
@@ -276,7 +277,7 @@ pub fn SetupSheet(#[props(default)] arg: String) -> Element {
     let has = mine.get("groups").and_then(|g| g.as_object()).map(|o| !o.is_empty()).unwrap_or(false) || mine.get("banks").and_then(|b| b.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
     rsx! {
         h2 { class: "sheet-t", "Your banks and cards" }
-        if has { {list_of(&mine)} } else { Note { "None yet. Add a card below, or bring in a setup: paste one, or open the setup link you were sent." } }
+        if has { {list_of(&mine, true)} } else { Note { "None yet. Add a card below, or bring in a setup: paste one, or open the setup link you were sent." } }
         button { class: "addrow", onclick: move |_| *SHEET.write() = Some("addcard".into()), Icon { name: "plus".to_string(), size: 18.0, sw: 2.2 } span { "Add a card" } }
         SubHead { text: "Bring in a setup" }
         Field { label: "Paste the setup text", value: text(), multiline: true, placeholder: "{{\"profile\": …}}", oninput: move |t| { text.set(t); err.set(String::new()); } }

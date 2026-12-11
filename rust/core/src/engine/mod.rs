@@ -38,6 +38,10 @@ pub fn not_spending(c: &str) -> bool {
 }
 pub const IN_PICK: [(&str, &str); 5] = [("Salary", "Salary"), ("Money in", "From someone"), ("Paid back", "Paid back"), ("Refunds", "Refund"), ("Other income", "Other")];
 
+/// A card account's settings, as the edit form has them (see `Engine::edit_card`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CardEdit { pub name: String, pub issuer: String, pub stmt_day: i32, pub due_after: i32, pub net: String, pub catalog: String,
+    pub limit: Option<f64>, pub first_stmt: String, pub closed: String, pub numbers: Vec<String> }
 /// A billing account: cards that share one limit and one statement.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Group { pub short: String, pub sub: String, pub issuer: String, pub stmt_day: i32, pub due_after: i32, pub first_stmt: Option<String>, pub closed: Option<String>, pub catalog: String }

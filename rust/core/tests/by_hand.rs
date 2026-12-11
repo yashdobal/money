@@ -793,3 +793,52 @@ fn a_subscription_added_by_hand() {
     assert!(e.save_sub(None, "X", "10", "fortnight", "2026-12-07", "bank").contains("how often"));
     assert!(e.save_sub(None, "X", "10", "month", "soon", "bank").contains("date"));
 }
+
+/// Editing a card: the bill day and days to pay move its bill and due date; the name, bank, network and which card it
+/// is change; the limit is set or cleared; a card number added brings its payments with it, one taken off lets them go;
+/// a closed card says so. Nothing else on the account changes.
+#[test]
+fn a_card_edited() {
+    let mut e = make();
+    let before = e.card_edit_of("shopper").unwrap();
+    assert_eq!((before.stmt_day, before.due_after, before.numbers.clone(), before.limit), (15, 18, vec!["3333".to_string()], None));
+    let other = e.card_edit_of("orbit").unwrap();
+    assert_eq!(other.numbers, ["1111", "2222"], "a Visa and RuPay pair");
+    // the bill on the 20th, due 20 days later
+    let mut c = before.clone();
+    c.stmt_day = 20; c.due_after = 20; c.name = "Lotus Shopper".into(); c.limit = Some(150000.0);
+    assert_eq!(e.edit_card("shopper", &c), "");
+    let st = e.all_cards().into_iter().find(|x| x.key == "shopper").unwrap();
+    assert_eq!(time::iso(st.c.stmt), "2026-11-20"); assert_eq!(time::iso(st.c.due), "2026-12-10");
+    assert_eq!(e.card_short("shopper"), "Lotus Shopper");
+    assert_eq!(e.overrides.get("limit|shopper").and_then(|v| v.as_f64()), Some(150000.0));
+    assert!(e.unsaved);
+    let orbit_after = e.card_edit_of("orbit").unwrap();
+    assert_eq!(orbit_after, other, "the other cards stay as they were");
+    // a card number moves over: the 2222 payments come with it; taking it off sends them back to nowhere
+    let n2222 = e.tx.iter().filter(|t| t.account.ends_with("2222")).count();
+    assert!(n2222 > 0);
+    let mut c2 = e.card_edit_of("shopper").unwrap();
+    c2.numbers.push("2222".into());
+    assert!(e.edit_card("shopper", &c2).contains("Lotus Orbit"), "it's on another card");
+    c2.numbers = vec!["3333".into(), "5555".into()];
+    assert_eq!(e.edit_card("shopper", &c2), "");
+    assert_eq!(e.card_edit_of("shopper").unwrap().numbers, ["3333", "5555"]);
+    c2.numbers = vec!["5555".into()];
+    assert_eq!(e.edit_card("shopper", &c2), "");
+    assert!(e.tx_for(None, false).iter().filter(|x| x.t.account.contains("3333")).all(|x| x.card.as_deref() != Some("shopper")), "3333's payments leave it");
+    c2.numbers = vec!["3333".into()];
+    assert_eq!(e.edit_card("shopper", &c2), "");
+    // no limit: cleared; closed: says so
+    let mut c3 = e.card_edit_of("shopper").unwrap();
+    c3.limit = None; c3.closed = "2026-12-05".into();
+    assert_eq!(e.edit_card("shopper", &c3), "");
+    assert!(e.overrides.get("limit|shopper").is_none());
+    assert_eq!(e.groups["shopper"].closed.as_deref(), Some("2026-12-05"));
+    // what to fix
+    let mut bad = e.card_edit_of("shopper").unwrap();
+    bad.stmt_day = 0; assert!(e.edit_card("shopper", &bad).contains("1 to 31"));
+    bad.stmt_day = 15; bad.due_after = 60; assert!(e.edit_card("shopper", &bad).contains("due"));
+    bad.due_after = 18; bad.numbers = vec![]; assert!(e.edit_card("shopper", &bad).contains("at least one"));
+    bad.numbers = vec!["12a4".into()]; assert!(e.edit_card("shopper", &bad).contains("4 digits"));
+}

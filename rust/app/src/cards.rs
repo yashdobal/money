@@ -331,6 +331,7 @@ pub fn CardSheet(g: String) -> Element {
             button { class: "btn b-ghost", onclick: move |_| *SHEET.write() = Some(format!("limit:{}", k3)), if lim.is_some() { "Edit limit" } else { "Add limit" } }
             if edit { button { class: "btn b-ghost", onclick: move |_| *SHEET.write() = Some(format!("stmt:{}", k4)), if c.has_override { "Edit bill" } else { "Bill differs?" } } }
             button { class: "btn b-ghost", onclick: move |_| show_activity(ActParams { card: k5.clone(), ..Default::default() }), "Transactions" }
+            button { class: "btn b-ghost", onclick: { let k = c.key.clone(); move |_| *SHEET.write() = Some(format!("editcard:{}", k)) }, "Edit card" }
         }
         if !c.pre_first { p { class: "src", "Bill {note}." } }
     }
@@ -604,6 +605,105 @@ pub fn AddCardSheet() -> Element {
         SwRow { title: "It's a new card", detail: "no bill yet: the first one comes on the next statement day", on: is_new(), onchange: move |v: bool| is_new.set(v) }
         if !err().is_empty() { Note { tone: "alert", "{err}" } }
         div { class: "actions", button { class: "btn b-solid big", onclick: save, "Add card" } }
+    }
+}
+
+/// The next bill and its due date for a bill day and days to pay, from today: (bill, due).
+fn next_bill(today: i64, stmt_day: i32, due_after: i32) -> (i64, i64) {
+    let t = time::parts(today);
+    let at = |y: i32, m: i32| { let last = time::parts(time::local(y, m + 1, 1) - time::DAY).d; time::local(y, m, stmt_day.min(last)) };
+    let this = at(t.y, t.m);
+    let bill = if this >= time::sod(today) { this } else if t.m == 11 { at(t.y + 1, 0) } else { at(t.y, t.m + 1) };
+    (bill, time::add_days(bill, due_after))
+}
+
+/// Change a card: its name, bank, which card it is, the bill day and days to pay, the limit, the network, the card
+/// numbers on the account, the first bill (a new card), and whether it's closed.
+#[component]
+pub fn EditCardSheet(g: String) -> Element {
+    let (c0, today) = eng(|e| (e.card_edit_of(&g), e.today()));
+    let Some(c0) = c0 else { return rsx! { h2 { class: "sheet-t", "Edit card" } Note { "This card isn't in Money any more." } } };
+    let c = c0.clone();
+    let mut name = use_signal(|| c.name.clone());
+    let mut issuer = use_signal(|| c.issuer.clone());
+    let mut catalog = use_signal(|| c.catalog.clone());
+    let mut stmt = use_signal(|| c.stmt_day.to_string());
+    let mut due = use_signal(|| c.due_after.to_string());
+    let mut lim = use_signal(|| c.limit.map(|l| format!("{}", l)).unwrap_or_default());
+    let mut net = use_signal(|| c.net.clone());
+    let mut nums = use_signal(|| c.numbers.clone());
+    let mut more = use_signal(String::new);
+    let mut first = use_signal(|| c.first_stmt.clone());
+    // a new card's first bill follows the bill day, until you pick its date yourself
+    let mut first_auto = use_signal(|| !c.first_stmt.is_empty() && c.first_stmt == time::iso(next_bill(today, c.stmt_day, c.due_after).0));
+    let mut closed = use_signal(|| c.closed.clone());
+    let mut err = use_signal(String::new);
+    let had_first = !c0.first_stmt.is_empty();
+    let prefix = BANKS.iter().find(|b| issuer().trim().to_lowercase().starts_with(&b.0.to_lowercase()) && !b.1.is_empty()).map(|b| b.1).unwrap_or("");
+    let known = known_cards(prefix);
+    let mut opts: Vec<Opt> = known.iter().map(|(id, n)| opt(id, n)).collect();
+    if !opts.is_empty() || !catalog().is_empty() { opts.push(opt("", "Not listed")); }
+    if !catalog().is_empty() && !known.iter().any(|k| k.0 == catalog()) { opts.insert(0, opt(&catalog(), &catalog())); }
+    let mut nets: Vec<Opt> = ["Visa", "Mastercard", "RuPay", "Amex", "Diners"].iter().map(|n| opt(&n.to_lowercase(), n)).collect();
+    if !net().is_empty() && !nets.iter().any(|o| o.v == net().to_lowercase()) { nets.push(opt(&net(), &net())); }
+    // the next bill, as typed
+    let sd: i32 = stmt().trim().parse().unwrap_or(0);
+    let da: i32 = due().trim().parse().unwrap_or(0);
+    let preview = if (1..=31).contains(&sd) && (5..=35).contains(&da) { let (b, d) = next_bill(today, sd, da); format!("Next bill on {}, due {}.", time::fmt(b), time::fmt(d)) } else { String::new() };
+    let gg = g.clone();
+    let save = move |_| {
+        let l = lim().trim().to_string();
+        let mut list = nums();
+        let m = more().trim().to_string();
+        if !m.is_empty() { list.push(m); }
+        let ed = money_core::engine::CardEdit { name: name(), issuer: issuer(), stmt_day: stmt().trim().parse().unwrap_or(0), due_after: due().trim().parse().unwrap_or(0), net: net(),
+            catalog: catalog(), limit: if l.is_empty() { None } else { Some(money_core::engine::parse_float(&l)) }, first_stmt: first(), closed: closed(), numbers: list };
+        let r = act(|e| e.edit_card(&gg, &ed));
+        if !r.is_empty() { err.set(r); return; }
+        close();
+        toast(format!("{} saved", ed.name.trim()), "");
+    };
+    rsx! {
+        h2 { class: "sheet-t", "Edit card" }
+        Field { label: "Name in Money", value: name(), oninput: move |t| { name.set(t); err.set(String::new()); } }
+        Field { label: "Bank", value: issuer(), oninput: move |t| { issuer.set(t); err.set(String::new()); } }
+        if opts.len() > 1 {
+            div { class: "f-label", style: "margin-top:14px", "Which card is it?" }
+            Chips { small: true, value: catalog(), options: opts, onchange: move |v: String| catalog.set(v) }
+            p { class: "f-hint", "Rewards and points follow this card's rules." }
+        }
+        div { class: "row2",
+            Field { label: "Bill day", value: stmt(), numeric: true, placeholder: "1 to 31", oninput: move |t: String| {
+                stmt.set(t.chars().filter(|c| c.is_ascii_digit()).take(2).collect()); err.set(String::new());
+                let d: i32 = stmt().parse().unwrap_or(0);
+                if first_auto() && (1..=31).contains(&d) { first.set(time::iso(next_bill(today, d, 20).0)); }
+            } }
+            Field { label: "Due, days after the bill", value: due(), numeric: true, oninput: move |t: String| { due.set(t.chars().filter(|c| c.is_ascii_digit()).take(2).collect()); err.set(String::new()); } }
+        }
+        if !preview.is_empty() { p { class: "f-hint ec-preview", "{preview}" } }
+        Field { label: "Credit limit (₹)", value: lim(), numeric: true, placeholder: "not set", oninput: move |t| { lim.set(t); err.set(String::new()); } }
+        div { class: "f-label", style: "margin-top:14px", "Network" }
+        Chips { small: true, value: net().to_lowercase(), options: nets, onchange: move |v: String| net.set(v) }
+        div { class: "f-label", style: "margin-top:14px", "Card numbers on this account" }
+        div { class: "ec-nums",
+            for n in nums().into_iter() {
+                div { key: "{n}", class: "ec-num",
+                    span { "•••• {n}" }
+                    if nums().len() > 1 {
+                        button { class: "ec-x", "aria-label": "Take off {n}", onclick: { let n = n.clone(); move |_| { nums.write().retain(|x| *x != n); err.set(String::new()); } }, Icon { name: "x".to_string(), size: 14.0, sw: 2.4 } }
+                    }
+                }
+            }
+        }
+        Field { label: "Add another card number (last 4 digits)", value: more(), numeric: true, placeholder: "an add-on, or the RuPay twin", oninput: move |t: String| { more.set(t.chars().filter(|c| c.is_ascii_digit()).take(4).collect()); err.set(String::new()); } }
+        if had_first {
+            Field { label: "First bill", kind: "date", value: first(), oninput: move |t| { first.set(t); first_auto.set(false); err.set(String::new()); } }
+            p { class: "f-hint", "Until then it's a new card with no bill. Clear it once the first bill is out." }
+        }
+        SwRow { title: "Closed", detail: if closed().is_empty() { "turn on if you've closed this card".to_string() } else { format!("closed on {}", time::fmt(time::parse_iso(&closed()).unwrap_or(today))) },
+            on: !closed().is_empty(), onchange: move |v: bool| closed.set(if v { time::iso(today) } else { String::new() }) }
+        if !err().is_empty() { Note { tone: "alert", "{err}" } }
+        div { class: "actions", button { class: "btn b-solid big", onclick: save, "Save" } }
     }
 }
 

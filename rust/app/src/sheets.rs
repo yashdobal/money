@@ -40,6 +40,7 @@ pub fn SheetBody(name: String) -> Element {
         "about-float" => rsx! { h2 { class: "sheet-t", "Best card to use today" } Note { "Spend on a card today and it lands on that card's next statement, so you pay it on that statement's due date. The card whose statement closed most recently gives the longest wait, all of it interest-free as long as every bill is paid in full by its due date. Cards with an unpaid bill past its due date are left out: new spending on them is charged interest until that bill is cleared. Under RBI rules you can ask your bank to move a card's billing cycle (at least once), for example so every bill falls due just after payday." } },
         "addsub" => rsx! { crate::subs::AddSubSheet { arg: String::new() } },
         n if n.starts_with("addsub:") => rsx! { crate::subs::AddSubSheet { key: "{n}", arg: n[7..].to_string() } },
+        n if n.starts_with("editcard:") => rsx! { crate::cards::EditCardSheet { key: "{n}", g: n[9..].to_string() } },
         n if n.starts_with("sub:") => rsx! { crate::subs::SubSheet { key: "{n}", k: n[4..].to_string() } },
         n if n.starts_with("tx:") => rsx! { crate::txsheets::TxSheet { key: "{n}", id: n[3..].to_string() } },
         "net" => rsx! { NetSheet {} },

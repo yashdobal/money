@@ -250,6 +250,42 @@ await ok("Cards: add a card by hand; it joins the wallet with its limit", async 
   await healthy(phone, "add a card");
 });
 
+await ok("Cards: edit a card — bill day, days to pay, limit, another card number", async () => {
+  await tab(phone, "Cards"); await phone.waitForTimeout(500);
+  await phone.locator(".stack .face", { hasText: "Axis Horizon" }).first().click({ position: { x: 60, y: 20 } }); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  await sheet(phone).locator(".cs-acts .btn", { hasText: "Edit card" }).click(); await phone.waitForTimeout(400);
+  assert.match(await sheet(phone).locator("h2").innerText(), /Edit card/);
+  const field = (label) => sheet(phone).locator("label.fwrap", { hasText: label }).locator("input");
+  assert.strictEqual(await field("Bill day").inputValue(), "15");
+  assert.match(await sheet(phone).locator(".ec-preview").innerText(), /Next bill on 15 Dec, due 4 Jan/);
+  await field("Bill day").fill("20"); await field("Due, days after").fill("20"); await phone.waitForTimeout(200);
+  assert.match(await sheet(phone).locator(".ec-preview").innerText(), /Next bill on 20 Dec, due 9 Jan/, "the preview follows what's typed");
+  assert.strictEqual(await field("Credit limit").inputValue(), "131000");
+  await field("Credit limit").fill("150000");
+  assert.strictEqual(await field("First bill").inputValue(), "2026-12-20", "a new card's first bill follows the bill day");
+  await field("Add another card number").fill("1111");
+  await sheet(phone).locator(".actions .btn", { hasText: "Save" }).click(); await phone.waitForTimeout(300);
+  assert.match(await sheet(phone).innerText(), /ending 1111 is on Lotus Orbit/, "a number on another card is refused");
+  await field("Add another card number").fill("5555");
+  await shot(phone, "phone-light-edit-card");
+  await sheet(phone).locator(".actions .btn", { hasText: "Save" }).click(); await phone.waitForTimeout(600);
+  assert.strictEqual(await sheet(phone).count(), 0, "the sheet closes");
+  assert.match(await phone.locator(".toast").first().textContent(), /saved/);
+  await phone.locator(".stack .face", { hasText: "Axis Horizon" }).first().click({ position: { x: 60, y: 20 } }); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  const t = await sheet(phone).innerText();
+  assert.match(t, /5555/, "the new number is on the card"); assert.match(t, /1,50,000/, "the new limit");
+  await closeSheet(phone);
+  // the same form from Settings → Your banks and cards
+  await tab(phone, "Settings"); await phone.waitForTimeout(400);
+  await phone.locator(".set-row", { hasText: "Your banks and cards" }).first().click(); await sheet(phone).waitFor(); await phone.waitForTimeout(300);
+  assert.match(await sheet(phone).innerText(), /Lotus Shopper[\s\S]*bill on the 20th, due 20 days later/);
+  await sheet(phone).locator(".row", { hasText: "Axis Horizon" }).click(); await phone.waitForTimeout(400);
+  assert.strictEqual(await field("Bill day").inputValue(), "20");
+  assert.strictEqual(await sheet(phone).locator(".ec-num").count(), 2, "9876 and 5555");
+  await closeSheet(phone);
+  await healthy(phone, "edit a card");
+});
+
 await ok("Cards: an overdue bill says why, and \"Paid already?\" clears it", async () => {
   await tab(phone, "Cards"); await phone.waitForTimeout(500);
   const box = phone.locator(".alertbox.a-alert");
