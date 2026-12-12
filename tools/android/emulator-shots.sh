@@ -22,6 +22,11 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb install -r -g "$RELEASE_APK" || exit 1
 adb logcat -c
 
+# the native screens, opened as the launcher does (a cold start of HomeActivity): Today on the demo data
+adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-native-today 10
+adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
+if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "::error::FAIL the native screen crashed: $(adb logcat -d | grep -A14 'FATAL EXCEPTION' | head -16 | tr '\n' ' ' | cut -c1-1200)"; fail=1; fi
+
 # light
 open "https://yash-money.pages.dev/#/today";  shot phone-light-today 12
 open "https://yash-money.pages.dev/#/cards";  shot phone-light-cards 3
@@ -49,7 +54,7 @@ sleep 4
 # the fingerprint lock: give the phone a PIN, start cold, cancel the prompt → the lock screen with its Unlock button
 adb shell locksettings set-pin 1111
 adb shell am force-stop $PKG
-adb shell "am start -W -n $PKG/.MainActivity" >/dev/null; shot phone-lock-prompt 4
+adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-lock-prompt 4
 adb shell input keyevent KEYCODE_BACK;        shot phone-lock-screen 2
 adb shell locksettings clear --old 1111
 

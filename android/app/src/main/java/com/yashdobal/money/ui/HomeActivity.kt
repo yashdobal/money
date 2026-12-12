@@ -55,6 +55,7 @@ class HomeActivity : FragmentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (!backInApp()) moveTaskToBack(true) }
         })
+        com.yashdobal.money.Crash.showIfAny(this)
         setContent {
             MoneyTheme {
                 App(model, lockUi.shown, lockUi.message, lockUi.onUnlock, this)

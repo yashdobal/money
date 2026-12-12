@@ -110,6 +110,7 @@ class MainActivity : AppCompatActivity() {
         fitInsets(overlay)
         server = AssetServer(applicationContext)          // the app-wide service-worker client keeps it: no screen inside
         setUpWebView()
+        Crash.showIfAny(this)
 
         // a cold start locks; so does coming back after Android closed the app in the background, or a dark-mode
         // switch while it was locked

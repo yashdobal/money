@@ -41,8 +41,6 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     var problem by mutableStateOf<String?>(null); private set
     private var loadedAt = 0L
 
-    init { start() }
-
     private fun start() = viewModelScope.launch {
         if (Store.isDemo) {
             work { Engine.loadDemo(Store.demo(c), Store.DEMO_AT) }
@@ -152,6 +150,9 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
         catch (e: Exception) { signInError = e.message }
         finally { busy = false }
     }
+
+    // last: Kotlin sets up properties in order, and start() uses the sign-in ones above
+    init { start() }
 
     private suspend fun signedOut(why: String?) {
         withContext(Dispatchers.IO) { Account.signedOut(c); Store.forget(c) }

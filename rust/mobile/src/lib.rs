@@ -31,11 +31,17 @@ pub fn rows_of(v: &Value) -> shape::Rows {
 }
 
 fn start(rows: &shape::Rows, now: i64) -> Value {
-    let mut e = Engine::new();
-    e.clock = if now > 0 { Some(now) } else { None };
-    e.ingest(&shape::shape_data(rows));
-    *ENGINE.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-    json!({ "ok": true })
+    // a bug while reading the rows must not close the app: it comes back as an error
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut e = Engine::new();
+        e.clock = if now > 0 { Some(now) } else { None };
+        e.ingest(&shape::shape_data(rows));
+        e
+    }));
+    match built {
+        Ok(e) => { *ENGINE.lock().unwrap_or_else(|p| p.into_inner()) = Some(e); json!({ "ok": true }) }
+        Err(_) => json!({ "error": "your rows couldn't be read" }),
+    }
 }
 
 pub fn load_rows(rows: &str, now: i64) -> String {
