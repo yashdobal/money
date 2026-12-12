@@ -15,9 +15,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.yashdobal.money.core.Engine
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.yashdobal.money.ui.AddSheet
+import com.yashdobal.money.ui.CardForm
+import com.yashdobal.money.ui.CardSheet
+import com.yashdobal.money.ui.CardsScreen
+import com.yashdobal.money.ui.parseCards
 import com.yashdobal.money.ui.MoneyModel
 import com.yashdobal.money.ui.SpendScreen
 import com.yashdobal.money.ui.parseAddForm
@@ -169,5 +174,83 @@ class NativeScreensTest {
         assertTrue(r.getJSONObject("save").getJSONObject("settings").getJSONArray("manual").length() > 0)
         assertEquals(before + 250, parseSpend(Engine.get("spend")).total, 0.5)
         assertTrue(Engine.change("add", JSONObject().put("dir", "out").put("amount", "")).optString("field") == "amount")
+    }
+
+    private fun cards(dark: Boolean, name: String) {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val cv = parseCards(Engine.get("cards"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = dark) {
+                Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) { CardsScreen(cv, open = {}, addCard = {}) { _, _ -> } }
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_500)
+        shot(name)
+    }
+
+    @Test fun engineGivesCardsOnTheDemo() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val cv = parseCards(Engine.get("cards"))
+        assertTrue(cv.cards.size >= 3)
+        cv.cards.forEach { f ->
+            val one = Engine.get("card", JSONObject().put("key", f.key))
+            assertEquals(4, one.getJSONObject("timeline").getJSONArray("marks").length())
+        }
+    }
+
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    @Test fun cardsLight() = cards(false, "native-cards")
+
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    @Test fun cardsDark() = cards(true, "native-cards-dark")
+
+    private fun cardSheet(key: String, name: String, dark: Boolean = false, flip: Boolean = false) {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val d = Engine.get("card", JSONObject().put("key", key))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = dark) {
+                Box(Modifier.fillMaxSize().background(P.sheet).padding(top = 24.dp)) { CardSheet(d, open = {}) {} }
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_000)
+        if (flip) { rule.onNodeWithContentDescription("on the card", substring = true).performClick(); rule.mainClock.advanceTimeBy(1_500) }
+        shot(name)
+    }
+
+    /** The overdue Harbour Miles card: the red line, the late-fee note, the timeline. */
+    @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
+    @Test fun cardOverdue() = cardSheet("miles", "native-card-miles")
+
+    @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
+    @Test fun cardDark() = cardSheet("orbit", "native-card-orbit-dark", dark = true)
+
+    @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
+    @Test fun cardBack() = cardSheet("shopper", "native-card-back", flip = true)
+
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun recordPayment() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val d = Engine.get("cardForms", JSONObject().put("key", "miles"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent { MoneyTheme(dark = false) { Box(Modifier.fillMaxSize().background(P.sheet).padding(top = 24.dp)) { CardForm("pay", "miles", d) { _, _, _ -> } } } }
+        rule.mainClock.advanceTimeBy(1_000)
+        shot("native-card-pay")
+    }
+
+    /** Recording the overdue bill's payment through the engine clears it. */
+    @Test fun payingABill() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val d = Engine.get("cardForms", JSONObject().put("key", "miles"))
+        assertTrue(Engine.get("card", JSONObject().put("key", "miles")).optBoolean("overdue"))
+        val r = Engine.change("pay", JSONObject().put("card", "miles").put("amount", d.getJSONObject("pay").getString("amount")).put("date", d.getString("today")))
+        assertTrue(r.optString("toast"), r.optString("toast").contains("paid in full"))
+        assertTrue(!Engine.get("card", JSONObject().put("key", "miles")).optBoolean("overdue"))
     }
 }

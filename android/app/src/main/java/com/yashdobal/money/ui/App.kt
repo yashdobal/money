@@ -57,7 +57,7 @@ enum class Place(val label: String, val icon: String, val route: String, val nat
     Today("Today", "today", "today", true),
     Spend("Spending", "spend", "spend", true),
     Add("Add", "plus", "today?sheet=add", true),
-    Cards("Cards", "cards", "cards", false),
+    Cards("Cards", "cards", "cards", true),
     Plan("Plan", "plan", "plan", false),
     Activity("Activity", "activity", "activity", false),
     Rewards("Rewards", "rewards", "rewards", false),
@@ -81,6 +81,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
             to == "sheet:add" -> sheet = "add"
             head == "sheet" -> host.openWeb("today?sheet=" + to.substringAfter(':'))
             head == "today" || to.isEmpty() -> place = Place.Today
+            head == "cards" && to.contains(':') -> { place = Place.Cards; sheet = "card:" + to.substringAfter(':') }
             else -> {
                 val pl = Place.entries.firstOrNull { it.route == head }
                 when {
@@ -137,6 +138,11 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                     if (sp != null) SpendScreen(sp, { ym -> m.pickMonth(ym) }) { id -> host.openWeb("today?sheet=tx:$id") }
                                     else Problem(m.problem ?: "Loading your figures…")
                                 }
+                                Place.Cards -> {
+                                    val cv = m.cards
+                                    if (cv != null) CardsScreen(cv, open = { sheet = it }, addCard = { host.openWeb("cards?sheet=addcard") }) { n, a -> m.change(n, a) }
+                                    else Problem(m.problem ?: "Loading your figures…")
+                                }
                                 else -> Problem("${pl.label} opens as a page.")
                             }
                         }
@@ -157,6 +163,19 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                         LaunchedEffect(Unit) { form = m.addForm() }
                         form?.let { f -> AddSheet(f) { a, done -> m.add(a) { r -> if (r.error == null) sheet = null; done(r) } } }
                             ?: Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp) }
+                    }
+                    else -> if (sheet!!.contains(':')) {
+                        val kind = sheet!!.substringBefore(':'); val key = sheet!!.substringAfter(':')
+                        // the card's sheets read their figures again after each change (m.version)
+                        var d by remember(sheet) { mutableStateOf<org.json.JSONObject?>(null) }
+                        LaunchedEffect(sheet, m.version) { d = m.sheet(when (kind) { "card" -> "card"; "payments" -> "payments"; else -> "cardForms" }, key) }
+                        val dd = d
+                        when {
+                            dd == null -> Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp) }
+                            kind == "card" -> CardSheet(dd, open = { sheet = it }) { r -> sheet = null; host.openWeb(r) }
+                            kind == "payments" -> PaymentsSheet(dd) { n, a -> m.change(n, a) }
+                            kind in listOf("pay", "limit", "stmt") -> CardForm(kind, key, dd) { n, a, done -> m.change(n, a) { r -> if (r.error == null) sheet = "card:$key"; done(r) } }
+                        }
                     }
                 }
             }

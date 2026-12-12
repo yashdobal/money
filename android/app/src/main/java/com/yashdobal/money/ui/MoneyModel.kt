@@ -41,6 +41,9 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     var problem by mutableStateOf<String?>(null); private set
     /** Spending, for the month picked ("" = the latest). */
     var spend by mutableStateOf<Spend?>(null); private set
+    var cards by mutableStateOf<CardsView?>(null); private set
+    /** Goes up each time the figures are worked out again, so open sheets read theirs again. */
+    var version by mutableStateOf(0); private set
     private var spendYm = ""
     /** A short note at the bottom ("Added ₹250"), with its tone; it goes by itself. */
     var toast by mutableStateOf<Pair<String, String>?>(null); private set
@@ -70,12 +73,20 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     /** Works out the screens from what the engine holds (on a background thread), then shows them. */
     private suspend fun screens() {
-        val (t, sp) = withContext(Dispatchers.Default) {
-            parseToday(Engine.get("today")) to runCatching { parseSpend(Engine.get("spend", JSONObject().put("ym", spendYm))) }.getOrNull()
+        val (t, sp, cd) = withContext(Dispatchers.Default) {
+            Triple(parseToday(Engine.get("today")),
+                runCatching { parseSpend(Engine.get("spend", JSONObject().put("ym", spendYm))) }.getOrNull(),
+                runCatching { parseCards(Engine.get("cards")) }.getOrNull())
         }
         today = t
         spend = sp
+        cards = cd
+        version++
     }
+
+    /** A sheet's figures from the engine ("card", "payments", "cardForms" with {key}); null if it can't be worked out. */
+    suspend fun sheet(name: String, key: String): JSONObject? =
+        runCatching { withContext(Dispatchers.Default) { Engine.get(name, JSONObject().put("key", key)) } }.getOrNull()
 
     /** Spending for another month. */
     fun pickMonth(ym: String) = viewModelScope.launch {
@@ -96,9 +107,12 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
      * Adds a payment (the engine's "add"): the screens show it at once, then it's saved to your account in the
      * background. `done` gets the engine's answer: an error for the sheet to show, or none (the sheet closes).
      */
-    fun add(a: JSONObject, done: (AddResult) -> Unit) = viewModelScope.launch {
-        val r = runCatching { withContext(Dispatchers.Default) { Engine.change("add", a) } }
-            .getOrElse { done(AddResult(it.message ?: "That couldn't be added", "")); return@launch }
+    fun add(a: JSONObject, done: (AddResult) -> Unit) = change("add", a, done)
+
+    /** Any change through the engine ("add", "pay", "limit", "assign", …): shown at once, then saved to your account. */
+    fun change(name: String, a: JSONObject, done: (AddResult) -> Unit = {}) = viewModelScope.launch {
+        val r = runCatching { withContext(Dispatchers.Default) { Engine.change(name, a) } }
+            .getOrElse { done(AddResult(it.message ?: "That couldn't be done", "")); return@launch }
         if (r.has("error")) { done(AddResult(r.optString("error"), r.optString("field"))); return@launch }
         done(AddResult(null, ""))
         screens()
@@ -252,6 +266,6 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun signedOut(why: String?) {
         withContext(Dispatchers.IO) { Account.signedOut(c); Store.forget(c) }
-        today = null; spend = null; phase = Phase.SignedOut; signInError = why; feed = ""
+        today = null; spend = null; cards = null; phase = Phase.SignedOut; signInError = why; feed = ""
     }
 }

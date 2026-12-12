@@ -102,7 +102,6 @@ fun AddSheet(f: AddForm, save: (JSONObject, (AddResult) -> Unit) -> Unit) {
     var kind by rememberSaveable { mutableStateOf(if (isCard(second)) "Card payment" else "Salary") }
     var whenPick by rememberSaveable { mutableStateOf("today") }
     var date by rememberSaveable { mutableStateOf(f.yesterday) }
-    var picking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf(AddResult(null, "")) }
 
@@ -172,8 +171,8 @@ fun AddSheet(f: AddForm, save: (JSONObject, (AddResult) -> Unit) -> Unit) {
         }
 
         Label("When", top = S.xl)
-        Chips(listOf(Opt("today", "Today"), Opt("yest", "Yesterday"), Opt("pick", if (whenPick == "pick") nice(date) else "Pick a date")), whenPick) {
-            if (it == "pick") picking = true else whenPick = it
+        DayChips(f.today, f.yesterday, when (whenPick) { "today" -> f.today; "yest" -> f.yesterday; else -> date }) { d ->
+            whenPick = when (d) { f.today -> "today"; f.yesterday -> "yest"; else -> "pick" }; date = d
         }
         if (err.error != null && err.field.isEmpty()) FieldError(err.error ?: "")
 
@@ -181,37 +180,25 @@ fun AddSheet(f: AddForm, save: (JSONObject, (AddResult) -> Unit) -> Unit) {
         Primary(if (bill) "Record payment" else if (inn) "Add money in" else "Add payment", busy) { submit() }
     }
 
-    if (picking) {
-        val todayUtc = utc(f.today)
-        val state = rememberDatePickerState(initialSelectedDateMillis = utc(date), selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtc
-            override fun isSelectableYear(year: Int) = year <= LocalDate.parse(f.today).year
-        })
-        DatePickerDialog(onDismissRequest = { picking = false },
-            confirmButton = { TextButton({ state.selectedDateMillis?.let { date = iso(it); whenPick = "pick" }; picking = false }) { Text("Use this day", style = Type.bodyStrong, color = p.accent) } },
-            dismissButton = { TextButton({ picking = false }) { Text("Cancel", style = Type.bodyStrong, color = p.ink2) } }) {
-            DatePicker(state, showModeToggle = false)
-        }
-    }
 }
 
-private fun utc(iso: String): Long = runCatching { LocalDate.parse(iso).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrDefault(System.currentTimeMillis())
-private fun iso(utcMs: Long): String = Instant.ofEpochMilli(utcMs).atZone(ZoneOffset.UTC).toLocalDate().toString()
-private fun nice(iso: String): String = runCatching { LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) }.getOrDefault(iso)
+internal fun utc(iso: String): Long = runCatching { LocalDate.parse(iso).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrDefault(System.currentTimeMillis())
+internal fun iso(utcMs: Long): String = Instant.ofEpochMilli(utcMs).atZone(ZoneOffset.UTC).toLocalDate().toString()
+internal fun niceDay(iso: String): String = runCatching { LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) }.getOrDefault(iso)
 
 @Composable
-private fun Label(text: String, top: androidx.compose.ui.unit.Dp = 0.dp) {
+internal fun Label(text: String, top: androidx.compose.ui.unit.Dp = 0.dp) {
     Text(text, style = Type.eyebrow, color = P.ink3, modifier = Modifier.padding(top = top, bottom = S.s, start = 2.dp))
 }
 
 @Composable
-private fun FieldError(text: String) {
+internal fun FieldError(text: String) {
     Text(text, style = Type.small, color = P.alert, modifier = Modifier.padding(top = S.xs, start = 2.dp))
 }
 
 /** The amount, big: a small ₹ and the figure in the serif. Opens with the number keys up. */
 @Composable
-private fun AmountField(value: String, bad: Boolean, onChange: (String) -> Unit) {
+internal fun AmountField(value: String, bad: Boolean, onChange: (String) -> Unit) {
     val p = P
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -231,7 +218,7 @@ private fun AmountField(value: String, bad: Boolean, onChange: (String) -> Unit)
 }
 
 @Composable
-private fun TextLine(value: String, hint: String, bad: Boolean, onChange: (String) -> Unit) {
+internal fun TextLine(value: String, hint: String, bad: Boolean, onChange: (String) -> Unit) {
     val p = P
     val shape = RoundedCornerShape(14.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(p.sheet).border(1.dp, if (bad) p.alert else p.line2, shape).padding(horizontal = S.l, vertical = 14.dp)) {
@@ -241,3 +228,31 @@ private fun TextLine(value: String, hint: String, bad: Boolean, onChange: (Strin
             modifier = Modifier.fillMaxWidth())
     }
 }
+
+/** Today, Yesterday or a day from the calendar (none after today). `day` is yyyy-mm-dd. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DayChips(today: String, yesterday: String, day: String, onDay: (String) -> Unit) {
+    val p = P
+    var picking by remember { mutableStateOf(false) }
+    val other = day != today && day != yesterday
+    Chips(listOf(Opt("today", "Today"), Opt("yest", "Yesterday"), Opt("pick", if (other) niceDay(day) else "Pick a date")),
+        when (day) { today -> "today"; yesterday -> "yest"; else -> "pick" }) {
+        when (it) { "today" -> onDay(today); "yest" -> onDay(yesterday); else -> picking = true }
+    }
+    if (picking) {
+        val todayUtc = utc(today)
+        val state = rememberDatePickerState(initialSelectedDateMillis = utc(if (other) day else yesterday), selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtc
+            override fun isSelectableYear(year: Int) = year <= LocalDate.parse(today).year
+        })
+        DatePickerDialog(onDismissRequest = { picking = false },
+            confirmButton = { TextButton({ state.selectedDateMillis?.let { onDay(iso(it)) }; picking = false }) { Text("Use this day", style = Type.bodyStrong, color = p.accent) } },
+            dismissButton = { TextButton({ picking = false }) { Text("Cancel", style = Type.bodyStrong, color = p.ink2) } }) {
+            DatePicker(state, showModeToggle = false)
+        }
+    }
+}
+
+/** The day before a yyyy-mm-dd day. */
+fun dayBefore(iso: String): String = runCatching { LocalDate.parse(iso).minusDays(1).toString() }.getOrDefault(iso)

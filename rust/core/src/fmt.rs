@@ -123,3 +123,11 @@ pub fn ym_short(ym: &str) -> String {
     const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     M[ym.get(5..7).and_then(|m| m.parse::<usize>().ok()).unwrap_or(1).clamp(1, 12) - 1].to_string()
 }
+/// An exact amount, paise and all when there are any: "₹1,234.50", "₹980". sign "out" puts a − in front, "in" a +.
+pub fn exact_s(n: f64, sign: &str) -> String {
+    let v = n.abs();
+    let c = (v * 100.0).round() as u64;
+    let body = if c % 100 != 0 { format!("₹{}.{:02}", group_in(c / 100), c % 100) } else { format!("₹{}", group_in(round(v) as u64)) };
+    let s = match sign { "out" if v >= 0.5 => "−", "in" if v >= 0.5 => "+", _ => "" };
+    format!("{}{}", s, body)
+}

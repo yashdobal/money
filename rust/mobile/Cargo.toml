@@ -11,6 +11,7 @@ name = "money"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
 money-core = { path = "../core" }
 serde_json = { version = "1", features = ["preserve_order"] }
 jni = { version = "0.21", default-features = false }

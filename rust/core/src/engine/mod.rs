@@ -12,6 +12,7 @@ mod rewards;
 mod models;
 mod spend;
 mod subs;
+pub mod wallet;
 
 pub use cards::*;
 pub use models::*;

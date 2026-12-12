@@ -407,13 +407,7 @@ pub fn ToastHost() -> Element {
     }
 }
 /// An amount to the paisa when it has paise ("₹2,148.00" stays "₹2,148"), with a sign like amt_s.
-pub fn exact_s(n: f64, sign: &str) -> String {
-    let v = n.abs();
-    let c = (v * 100.0).round() as u64;
-    let body = if c % 100 != 0 { format!("₹{}.{:02}", group_in(c / 100), c % 100) } else { rup(v) };
-    let s = match sign { "out" if v >= 0.5 => "−", "in" if v >= 0.5 => "+", _ => "" };
-    format!("{}{}", s, body)
-}
+pub use money_core::fmt::exact_s;
 /// "₹980", "₹12.5k", "₹1.25L" for small labels.
 pub use money_core::fmt::compact;
 /// "Nov" for "2026-11".

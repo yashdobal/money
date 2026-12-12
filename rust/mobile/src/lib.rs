@@ -8,7 +8,7 @@
 //!   loadFixture(json, now)   the made-up demo (tools/demo/demo-fixture.json), for the demo build and tests
 //!   screen(name, args)       a screen's JSON (see views.rs); errors come back as {error}
 //!   act(name, args)          a change ("add": add a payment; "saved": the save went through, args {version};
-//!                            "pending": nothing, only what's still to save). Back:
+//!                            "pending": nothing, only what's still to save; the card actions in cards.rs act()). Back:
 //!                            {toast} or {error, field}, plus what the app sends to your account —
 //!                            save: {settings, baseVersion} | null (POST the app function, action "save") and
 //!                            writes: [{method, path, body, prefer}] (Supabase REST, for notes and payee rules)
@@ -17,6 +17,7 @@ use std::sync::Mutex;
 use money_core::{shape, Engine};
 use serde_json::{json, Value};
 
+pub mod cards;
 pub mod views;
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
@@ -102,7 +103,7 @@ fn act_on(e: &mut Engine, name: &str, args: &Value) -> Value {
         }
         // nothing changes: what's still to save comes back
         "pending" => json!({ "ok": true }),
-        _ => json!({ "error": format!("no action called {}", name), "field": "" }),
+        _ => cards::act(e, name, args).unwrap_or_else(|| json!({ "error": format!("no action called {}", name), "field": "" })),
     };
     let writes: Vec<Value> = std::mem::take(&mut e.outbox).iter().map(write_call).collect();
     out["writes"] = Value::Array(writes);
@@ -250,6 +251,46 @@ mod tests {
         assert_eq!(r["toast"], "Added ₹500 in", "{}", r);
         assert!(r["save"]["settings"]["manual"].as_array().unwrap().iter().any(|m| m["t"] == "Paid back"));
         assert_eq!(r["save"]["baseVersion"], 42);
+    }
+
+    /// Cards on the demo: every card has a face and a sheet, the overdue Harbour Miles bill shows, and recording its
+    /// payment clears it.
+    #[test]
+    fn cards_on_the_demo() {
+        let _t = turn();
+        load_fixture(&fixture(), AT);
+        let c = get("cards", json!({}));
+        assert!(c.get("error").is_none(), "{}", c);
+        let faces = c["cards"].as_array().unwrap();
+        assert!(faces.len() >= 3);
+        for f in faces {
+            assert_eq!(f["colors"].as_array().unwrap().len(), 3);
+            let k = f["key"].as_str().unwrap();
+            for name in ["card", "payments", "cardForms"] {
+                let one = get(name, json!({ "key": k }));
+                assert!(one.get("error").is_none(), "{} {}: {}", name, k, one);
+            }
+        }
+        assert!(c["due"].as_array().unwrap().iter().any(|d| d["key"] == "miles"), "{}", c["due"]);
+        let m = get("card", json!({ "key": "miles" }));
+        assert_eq!(m["overdue"], true);
+        assert_eq!(m["action"]["headTone"], "alert");
+        assert_eq!(m["timeline"]["marks"].as_array().unwrap().len(), 4);
+        let forms = get("cardForms", json!({ "key": "miles" }));
+        let r = doit("pay", json!({ "card": "miles", "amount": forms["pay"]["amount"], "date": forms["today"] }));
+        assert!(r["toast"].as_str().unwrap().contains("paid in full"), "{}", r);
+        assert!(!r["save"].is_null());
+        assert_eq!(get("card", json!({ "key": "miles" }))["overdue"], false);
+        // a limit, and then how much of it is in use
+        let r = doit("limit", json!({ "card": "miles", "amount": "200000" }));
+        assert_eq!(r["toast"], "Limit saved");
+        assert!(get("card", json!({ "key": "miles" }))["limitBar"]["title"].as_str().unwrap().starts_with("Using "));
+        assert_eq!(doit("limit", json!({ "card": "miles", "amount": "12" }))["field"], "amount");
+        // the app's demo moment (Store.DEMO_AT, 8 Dec): the Harbour Miles bill is still overdue there
+        load_fixture(&fixture(), 1796704200000);
+        assert_eq!(get("card", json!({ "key": "miles" }))["overdue"], true);
+        println!("{}", serde_json::to_string_pretty(&get("cards", json!({}))).unwrap());
+        println!("{}", serde_json::to_string_pretty(&get("card", json!({ "key": "orbit" }))).unwrap());
     }
 
     #[test]

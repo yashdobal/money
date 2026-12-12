@@ -33,6 +33,8 @@ adb shell input tap $(( W * 3 / 10 )) $BAR_Y;   shot phone-native-spend 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-spend-more 2
 adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-add 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-cards 3
+adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "::error::FAIL the native screen crashed: $(adb logcat -d | grep -A14 'FATAL EXCEPTION' | head -16 | tr '\n' ' ' | cut -c1-1200)"; fail=1; fi
 
 # light

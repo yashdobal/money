@@ -211,11 +211,17 @@ pub fn add(e: &mut Engine, a: &Value) -> Value {
     json!({ "toast": if inn { format!("Added {} in", rup(v)) } else { format!("Added {}", rup(v)) } })
 }
 
+fn key(args: &Value) -> String { args.get("key").and_then(|v| v.as_str()).unwrap_or("").to_string() }
+
 pub fn screen(e: &mut Engine, name: &str, args: &Value) -> Value {
     match name {
         "today" => today(e),
         "spend" => spend(e, args.get("ym").and_then(|v| v.as_str()).unwrap_or("")),
         "addForm" => add_form(e),
+        "cards" => crate::cards::cards(e),
+        "card" => crate::cards::card(e, &key(args)),
+        "payments" => crate::cards::payments(e, &key(args)),
+        "cardForms" => crate::cards::card_forms(e, &key(args)),
         "widget" => e.widget_model(),
         "digest" => e.digest_model(),
         _ => json!({ "error": format!("no screen called {}", name) }),
