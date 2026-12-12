@@ -1,0 +1,73 @@
+> Task :app:buildEngine UP-TO-DATE
+
+> Task :app:buildHostEngine
+[1m[92m   Compiling[0m money-core v0.1.0 (/home/runner/work/money/money/rust/core)
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+  [1m[94m--> [0mcore/src/engine/models.rs:77:13
+   [1m[94m|[0m
+[1m[94m77[0m [1m[94m|[0m         let mut add = |ev: &mut Vec<Ev>, d: Ms, amt: f64, kind: &str, what: String, f: &dyn Fn(&mut Ev)| {
+   [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^[0m
+   [1m[94m|[0m             [1m[94m|[0m
+   [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: function `sum` is never used[0m
+   [1m[94m--> [0mcore/src/engine/mod.rs:357:15
+    [1m[94m|[0m
+[1m[94m357[0m [1m[94m|[0m pub(crate) fn sum<T>(list: &[T], f: impl Fn(&T) -> f64) -> f64 { list.iter().map(f).sum() }
+    [1m[94m|[0m               [1m[33m^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `money-core` (lib) generated 2 warnings (run `cargo fix --lib -p money-core` to apply 1 suggestion)
+[1m[92m   Compiling[0m money-mobile v0.1.0 (/home/runner/work/money/money/rust/mobile)
+[1m[92m    Finished[0m `mobile` profile [optimized] target(s) in 36.44s
+
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:buildWeb UP-TO-DATE
+> Task :app:syncWeb UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:mergeDebugResources
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:93:16 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:94:16 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:97:20 'var isStatusBarContrastEnforced: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/ui/HomeActivity.kt:88:9 'fun overridePendingTransition(p0: Int, p1: Int): Unit' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:testDebugUnitTest
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_7-1797086513020.json
+
+BUILD SUCCESSFUL in 1m 33s
+32 actionable tasks: 29 executed, 3 up-to-date
