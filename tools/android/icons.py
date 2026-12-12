@@ -33,7 +33,8 @@ def to_path(tag, a):
     return None, False
 
 icons = {}
-for name, body in re.findall(r"^\s*([a-z_]+):\s*'(.*)',?\s*$", src, re.M):
+for q, bare, body in re.findall(r"^\s*(?:\"([^\"]+)\"|([A-Za-z_]\w*)):\s*'(.*)',?\s*$", src, re.M):
+    name = q or bare
     parts = []
     for tag, rest in re.findall(r"<(path|circle|rect|line|polyline|polygon)\b([^>]*)/?>", body):
         d, filled = to_path(tag, attrs(rest))

@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,8 +55,8 @@ import com.yashdobal.money.R
 /** A place in the app: native screens are drawn here; the rest open as the web pages until they're rebuilt. */
 enum class Place(val label: String, val icon: String, val route: String, val native: Boolean) {
     Today("Today", "today", "today", true),
-    Spend("Spending", "spend", "spend", false),
-    Add("Add", "plus", "today?sheet=add", false),
+    Spend("Spending", "spend", "spend", true),
+    Add("Add", "plus", "today?sheet=add", true),
     Cards("Cards", "cards", "cards", false),
     Plan("Plan", "plan", "plan", false),
     Activity("Activity", "activity", "activity", false),
@@ -74,6 +78,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
     fun go(to: String) {
         val head = to.substringBefore(':')
         when {
+            to == "sheet:add" -> sheet = "add"
             head == "sheet" -> host.openWeb("today?sheet=" + to.substringAfter(':'))
             head == "today" || to.isEmpty() -> place = Place.Today
             else -> {
@@ -91,7 +96,12 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
         val r = host.pending ?: return@LaunchedEffect
         if (m.phase != Phase.Ready) return@LaunchedEffect
         host.pending = null
-        if (r != "today") { if (r.startsWith("today?")) host.openWeb(r) else go(r.substringBefore('?')) }
+        when {
+            r == "today" -> {}
+            r == "today?sheet=add" -> sheet = "add"
+            r.startsWith("today?") -> host.openWeb(r)
+            else -> go(r.substringBefore('?'))
+        }
     }
     SideEffect {
         host.backInApp = {
@@ -119,22 +129,49 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                     if (t != null) TodayScreen(t, ::go) { sheet = "explain" }
                                     else Problem(m.problem ?: "Loading your figures…")
                                 }
+                                Place.Spend -> {
+                                    val sp = m.spend
+                                    if (sp != null) SpendScreen(sp, { ym -> m.pickMonth(ym) }) { id -> host.openWeb("today?sheet=tx:$id") }
+                                    else Problem(m.problem ?: "Loading your figures…")
+                                }
                                 else -> Problem("${pl.label} opens as a page.")
                             }
                         }
                     }
                 }
-                BottomBar(place) { pl -> if (pl.native) place = pl else host.openWeb(pl.route) }
+                BottomBar(place) { pl -> if (pl == Place.Add) sheet = "add" else if (pl.native) place = pl else host.openWeb(pl.route) }
             }
         }
 
         if (sheet != null) {
-            ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = sheet == "more"),
+            ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = sheet != "explain"),
                 containerColor = p.sheet, scrimColor = p.ink.copy(alpha = 0.32f)) {
                 when (sheet) {
                     "more" -> MoreSheet { pl -> sheet = null; go(pl.route) }
                     "explain" -> m.today?.let { ExplainSheet(it.hero) }
+                    "add" -> {
+                        var form by remember { mutableStateOf<AddForm?>(null) }
+                        LaunchedEffect(Unit) { form = m.addForm() }
+                        form?.let { f -> AddSheet(f) { a, done -> m.add(a) { r -> if (r.error == null) sheet = null; done(r) } } }
+                            ?: Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp) }
+                    }
                 }
+            }
+        }
+
+        // a short note after a change ("Added ₹250"), above the bottom bar
+        val note = m.toast
+        AnimatedVisibility(note != null, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 84.dp, start = S.page, end = S.page),
+            enter = slideInVertically(Springs.move()) { it } + fadeIn(), exit = slideOutVertically(Springs.move()) { it } + fadeOut()) {
+            var last by remember { mutableStateOf(note ?: ("" to "")) }
+            if (note != null) last = note
+            Row(Modifier.clip(RoundedCornerShape(50)).background(p.ink).padding(horizontal = S.l, vertical = S.m), verticalAlignment = Alignment.CenterVertically) {
+                // the note is ink on the page, so its icon takes the other theme's colours to stand out
+                val o = if (p.dark) Light else Dark
+                val (icon, tint) = when (last.second) { "alert" -> "alert" to o.alert; "warn" -> "info" to o.warn; else -> "tick" to o.accent }
+                Icon(icon, size = 18.dp, color = tint)
+                Spacer(Modifier.width(S.s))
+                Text(last.first, style = Type.small.copy(fontWeight = Type.bodyStrong.fontWeight), color = p.page)
             }
         }
 

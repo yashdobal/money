@@ -39,7 +39,16 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     var feed by mutableStateOf(""); private set
     var feedTone by mutableStateOf(""); private set
     var problem by mutableStateOf<String?>(null); private set
+    /** Spending, for the month picked ("" = the latest). */
+    var spend by mutableStateOf<Spend?>(null); private set
+    private var spendYm = ""
+    /** A short note at the bottom ("Added ₹250"), with its tone; it goes by itself. */
+    var toast by mutableStateOf<Pair<String, String>?>(null); private set
+    private var toastSeq = 0
     private var loadedAt = 0L
+    /** A change made here that your account doesn't have yet (you were offline): sent before anything is reloaded. */
+    private var unsent = false
+    private var loading = false
 
     private fun start() = viewModelScope.launch {
         if (Store.isDemo) {
@@ -61,15 +70,99 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     /** Works out the screens from what the engine holds (on a background thread), then shows them. */
     private suspend fun screens() {
-        val t = withContext(Dispatchers.Default) { parseToday(Engine.get("today")) }
+        val (t, sp) = withContext(Dispatchers.Default) {
+            parseToday(Engine.get("today")) to runCatching { parseSpend(Engine.get("spend", JSONObject().put("ym", spendYm))) }.getOrNull()
+        }
         today = t
+        spend = sp
+    }
+
+    /** Spending for another month. */
+    fun pickMonth(ym: String) = viewModelScope.launch {
+        spendYm = ym
+        runCatching { withContext(Dispatchers.Default) { parseSpend(Engine.get("spend", JSONObject().put("ym", ym))) } }.onSuccess { spend = it }
+    }
+
+    /** The add sheet's choices. */
+    suspend fun addForm(): AddForm? = runCatching { withContext(Dispatchers.Default) { parseAddForm(Engine.get("addForm")) } }.getOrNull()
+
+    fun say(text: String, tone: String = "") {
+        val n = ++toastSeq
+        toast = text to tone
+        viewModelScope.launch { kotlinx.coroutines.delay(2800); if (toastSeq == n) toast = null }
+    }
+
+    /**
+     * Adds a payment (the engine's "add"): the screens show it at once, then it's saved to your account in the
+     * background. `done` gets the engine's answer: an error for the sheet to show, or none (the sheet closes).
+     */
+    fun add(a: JSONObject, done: (AddResult) -> Unit) = viewModelScope.launch {
+        val r = runCatching { withContext(Dispatchers.Default) { Engine.change("add", a) } }
+            .getOrElse { done(AddResult(it.message ?: "That couldn't be added", "")); return@launch }
+        if (r.has("error")) { done(AddResult(r.optString("error"), r.optString("field"))); return@launch }
+        done(AddResult(null, ""))
+        screens()
+        withContext(Dispatchers.Default) { pushWidget() }
+        say(r.optString("toast"))
+        send(r)
+    }
+
+    /** Sends a change to your account: the notes and payee rules it wrote, then your saved settings. */
+    private suspend fun send(r: JSONObject, reload: Boolean = true) {
+        if (Store.isDemo) { Engine.change("saved"); say("The demo doesn't save changes"); return }
+        try {
+            val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: run { signedOut("Your sign-in ran out. Sign in again with a code."); return }
+            withContext(Dispatchers.IO) {
+                val w = r.optJSONArray("writes") ?: org.json.JSONArray()
+                for (i in 0 until w.length()) {
+                    val x = w.getJSONObject(i)
+                    val body = x.optString("body").ifEmpty { null }
+                    val prefer = x.optString("prefer")
+                    val res = Supabase.call(x.getString("method"), x.getString("path"), body, token = s.accessToken,
+                        headers = if (prefer.isNotEmpty()) mapOf("prefer" to prefer) else emptyMap())
+                    if (!res.ok) throw Exception(res.error())
+                }
+            }
+            val save = r.optJSONObject("save") ?: run { unsent = false; return }
+            val res = withContext(Dispatchers.IO) {
+                Supabase.call("POST", "/functions/v1/app", JSONObject().put("action", "save").put("settings", save.get("settings"))
+                    .put("baseVersion", save.get("baseVersion")).toString(), token = s.accessToken)
+            }
+            when {
+                res.ok -> {
+                    val v = res.obj().optLong("version", save.optLong("baseVersion"))
+                    withContext(Dispatchers.Default) { Engine.change("saved", JSONObject().put("version", v)) }
+                    unsent = false
+                    // keep the copy on the phone in step, so the app opens with this change next time
+                    if (reload) refresh(quiet = true)
+                }
+                res.status == 409 -> {
+                    unsent = false
+                    say("Changed on another device, so this shows the latest.", "warn")
+                    refresh(quiet = true)
+                }
+                else -> { say("Couldn't save that: ${res.error()}", "alert") }
+            }
+        } catch (e: Offline) {
+            unsent = true
+            say("You're offline, so that isn't saved yet. It's sent when you're back online.", "warn")
+        } catch (e: Exception) {
+            say("Couldn't save that: ${e.message}", "alert")
+        }
     }
 
     /** The latest from your account. */
-    fun refresh() = viewModelScope.launch {
-        if (Store.isDemo || refreshing) return@launch
-        refreshing = true
+    fun refresh(quiet: Boolean = false) = viewModelScope.launch {
+        if (Store.isDemo || loading) return@launch
+        loading = true
         try {
+            // a change still to send goes first: reloading would lose it
+            if (unsent) {
+                val pending = runCatching { withContext(Dispatchers.Default) { Engine.change("pending") } }.getOrNull()
+                if (pending != null) send(pending, reload = false)
+                if (unsent) { feed = "Offline · a change isn't saved yet"; feedTone = "warn"; return@launch }
+            }
+            refreshing = !quiet
             val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: run { signedOut(null); return@launch }
             val rows = withContext(Dispatchers.IO) { Store.load(c, s) }
             work { Engine.load(rows) }
@@ -88,15 +181,18 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             feed = "Couldn't work out the figures"; feedTone = "alert"
             if (today == null) { problem = e.message ?: "Something went wrong"; phase = Phase.Ready }
-        } finally { refreshing = false }
+        } finally { refreshing = false; loading = false }
     }
 
-    /** Back in the app: a new day means new figures; after a while, the latest from your account. */
-    fun resumed() {
+    /**
+     * Back in the app: a new day means new figures; after a while, the latest from your account. Back from a web page
+     * (`changed`: it may have changed something), the latest at once.
+     */
+    fun resumed(changed: Boolean = false) {
         if (phase != Phase.Ready) return
         feedNow()
         if (Store.isDemo) return
-        if (System.currentTimeMillis() - loadedAt > 5 * 60_000) refresh()
+        if (changed || unsent || System.currentTimeMillis() - loadedAt > 5 * 60_000) refresh(quiet = changed)
         else viewModelScope.launch { runCatching { screens() } }
     }
 
@@ -156,6 +252,6 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun signedOut(why: String?) {
         withContext(Dispatchers.IO) { Account.signedOut(c); Store.forget(c) }
-        today = null; phase = Phase.SignedOut; signInError = why; feed = ""
+        today = null; spend = null; phase = Phase.SignedOut; signInError = why; feed = ""
     }
 }

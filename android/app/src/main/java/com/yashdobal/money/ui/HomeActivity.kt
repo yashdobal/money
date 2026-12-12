@@ -80,6 +80,7 @@ class HomeActivity : FragmentActivity() {
 
     /** One of the web pages ("cards", "today?sheet=add", …), over this screen. */
     fun openWeb(route: String) {
+        wentToWeb = true
         LockGate.handOff()
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Site.at("#/$route")), this, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_INSIDE, true)
@@ -88,7 +89,9 @@ class HomeActivity : FragmentActivity() {
     }
 
     override fun onStart() { super.onStart(); lock.onStart() }
-    override fun onResume() { super.onResume(); lock.onResume(); model.resumed() }
+    /** Back from a web page, which may have changed something: the latest from your account. */
+    private var wentToWeb = false
+    override fun onResume() { super.onResume(); lock.onResume(); model.resumed(changed = wentToWeb); wentToWeb = false }
     override fun onStop() { super.onStop(); lock.onStop(isChangingConfigurations) }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putBoolean("locked", lock.locked) }
 

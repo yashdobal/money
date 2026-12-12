@@ -21,6 +21,7 @@ object Engine {
     @JvmStatic private external fun loadRows(rows: String, now: Long): String
     @JvmStatic private external fun loadFixture(fixture: String, now: Long): String
     @JvmStatic private external fun screen(name: String, args: String): String
+    @JvmStatic private external fun act(name: String, args: String): String
 
     private fun checked(s: String): JSONObject {
         val o = JSONObject(s)
@@ -35,6 +36,12 @@ object Engine {
     @Synchronized fun loadDemo(fixture: String, now: Long) { need(); checked(loadFixture(fixture, now)) }
     /** A screen's JSON: "today", "widget", … */
     @Synchronized fun get(name: String, args: JSONObject = JSONObject()): JSONObject { need(); return checked(screen(name, args.toString())) }
+    /**
+     * A change: "add" (a payment), "saved" ({version}: the save went through), "pending" (what's still to save).
+     * Comes back as {toast} or {error, field}, with save: {settings, baseVersion} | null and writes: [{method, path,
+     * body, prefer}] for the app to send to your account. An {error} here is for you to read, so it isn't thrown.
+     */
+    @Synchronized fun change(name: String, args: JSONObject = JSONObject()): JSONObject { need(); return JSONObject(act(name, args.toString())) }
 }
 
 class EngineError(msg: String) : Exception(msg)

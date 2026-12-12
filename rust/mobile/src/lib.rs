@@ -7,6 +7,11 @@
 //!                            (the same selects as rust/app/src/api.rs); now in ms since 1970, 0 for the phone's clock
 //!   loadFixture(json, now)   the made-up demo (tools/demo/demo-fixture.json), for the demo build and tests
 //!   screen(name, args)       a screen's JSON (see views.rs); errors come back as {error}
+//!   act(name, args)          a change ("add": add a payment; "saved": the save went through, args {version};
+//!                            "pending": nothing, only what's still to save). Back:
+//!                            {toast} or {error, field}, plus what the app sends to your account —
+//!                            save: {settings, baseVersion} | null (POST the app function, action "save") and
+//!                            writes: [{method, path, body, prefer}] (Supabase REST, for notes and payee rules)
 use std::sync::Mutex;
 
 use money_core::{shape, Engine};
@@ -69,6 +74,53 @@ pub fn screen(name: &str, args: &str) -> String {
     }
 }
 
+/// A note or payee rule to write, as the REST call that writes it (the website's rust/app/src/api.rs write()).
+fn write_call(w: &money_core::engine::Write) -> Value {
+    use money_core::engine::Write::*;
+    let merge = "resolution=merge-duplicates,return=minimal";
+    match w {
+        Rule { pattern, category } => json!({ "method": "POST", "path": "/rest/v1/payee_rules?on_conflict=user_id,pattern", "prefer": merge,
+            "body": json!({ "pattern": pattern, "category": category }).to_string() }),
+        Unrule { pattern } => json!({ "method": "DELETE", "path": format!("/rest/v1/payee_rules?pattern=eq.{}", enc(pattern)), "prefer": "", "body": "" }),
+        Note { r#ref, row: None } => json!({ "method": "DELETE", "path": format!("/rest/v1/txn_notes?txn_ref=eq.{}", enc(r#ref)), "prefer": "", "body": "" }),
+        Note { r#ref, row: Some(n) } => json!({ "method": "POST", "path": "/rest/v1/txn_notes?on_conflict=user_id,txn_ref", "prefer": merge,
+            "body": json!({ "txn_ref": r#ref, "category": n.category, "for_someone_else": n.for_someone_else, "paid_back": n.paid_back, "note": n.note }).to_string() }),
+    }
+}
+/// Like encodeURIComponent.
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect()
+}
+
+fn act_on(e: &mut Engine, name: &str, args: &Value) -> Value {
+    let mut out = match name {
+        "add" => views::add(e, args),
+        "saved" => {
+            if let Some(v) = args.get("version").and_then(|v| v.as_i64()) { e.app_version = v; }
+            e.unsaved = false;
+            json!({ "ok": true })
+        }
+        // nothing changes: what's still to save comes back
+        "pending" => json!({ "ok": true }),
+        _ => json!({ "error": format!("no action called {}", name), "field": "" }),
+    };
+    let writes: Vec<Value> = std::mem::take(&mut e.outbox).iter().map(write_call).collect();
+    out["writes"] = Value::Array(writes);
+    out["save"] = if e.unsaved { json!({ "settings": e.save_blob(), "baseVersion": e.app_version }) } else { Value::Null };
+    out
+}
+pub fn act(name: &str, args: &str) -> String {
+    let args: Value = serde_json::from_str(args).unwrap_or(Value::Null);
+    let mut g = ENGINE.lock().unwrap_or_else(|p| p.into_inner());
+    match g.as_mut() {
+        None => json!({ "error": "nothing loaded yet", "field": "" }).to_string(),
+        Some(e) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act_on(e, name, &args))) {
+            Ok(v) => v.to_string(),
+            Err(_) => json!({ "error": "that couldn't be done", "field": "" }).to_string(),
+        },
+    }
+}
+
 /* ---------------- the doors Android calls (Kotlin: object Engine { @JvmStatic external fun … }) ---------------- */
 mod jni_doors {
     use jni::objects::{JClass, JString};
@@ -93,6 +145,11 @@ mod jni_doors {
         let (n, a) = (text(&mut env, &name), text(&mut env, &args));
         back(&mut env, super::screen(&n, &a))
     }
+    #[no_mangle]
+    pub extern "system" fn Java_com_yashdobal_money_core_Engine_act(mut env: JNIEnv, _c: JClass, name: JString, args: JString) -> jstring {
+        let (n, a) = (text(&mut env, &name), text(&mut env, &args));
+        back(&mut env, super::act(&n, &a))
+    }
 }
 
 #[cfg(test)]
@@ -103,10 +160,14 @@ mod tests {
         std::fs::read_to_string(root.join("tools/demo/demo-fixture.json")).unwrap()
     }
     const AT: i64 = 1796400000000; // 2026-12-04
+    /// The engine is one for the whole app, so the tests take turns with it.
+    static TURN: Mutex<()> = Mutex::new(());
+    fn turn() -> std::sync::MutexGuard<'static, ()> { TURN.lock().unwrap_or_else(|p| p.into_inner()) }
 
     /// Today on the demo: the engine's own Safe to spend, tiles and chart, and nothing panics.
     #[test]
     fn today_on_the_demo() {
+        let _t = turn();
         assert_eq!(load_fixture(&fixture(), AT), r#"{"ok":true}"#);
         let t: Value = serde_json::from_str(&screen("today", "{}")).unwrap();
         assert!(t.get("error").is_none(), "{}", t);
@@ -127,6 +188,7 @@ mod tests {
     /// The rows the app reads from Supabase give the same figures as the demo fixture itself.
     #[test]
     fn rows_door_matches_fixture() {
+        let _t = turn();
         let f: Value = serde_json::from_str(&fixture()).unwrap();
         let rows = json!({ "tx": f["transactions"], "emails": f["card_emails"], "pays": f["card_payments"], "goals": f["goals"], "contribs": f["goal_contributions"],
             "rules": f["rules"], "settings": f["settings"], "lastSync": null, "editRows": { "rules": f["payee_rules"], "notes": f["txn_notes"] } });
@@ -136,8 +198,73 @@ mod tests {
         assert_eq!(a, screen("today", "{}"));
     }
 
+    fn get(name: &str, args: Value) -> Value { serde_json::from_str(&screen(name, &args.to_string())).unwrap() }
+    fn doit(name: &str, args: Value) -> Value { serde_json::from_str(&act(name, &args.to_string())).unwrap() }
+
+    /// Spending on the demo: the ring shares out to a whole, the categories add up to the month, and every month opens.
+    #[test]
+    fn spend_on_the_demo() {
+        let _t = turn();
+        load_fixture(&fixture(), AT);
+        let s = get("spend", json!({}));
+        assert!(s.get("error").is_none(), "{}", s);
+        assert_eq!(s["ym"], "2026-12");
+        let ring = s["ring"].as_array().unwrap();
+        assert!(!ring.is_empty() && ring.len() <= 6);
+        let share: f64 = ring.iter().map(|p| p["share"].as_f64().unwrap()).sum();
+        assert!((share - 1.0).abs() < 1e-6);
+        assert_eq!(s["six"]["bars"].as_array().unwrap().len(), 6);
+        assert!(s["cats"][0]["items"].as_array().unwrap().len() >= 1);
+        for m in s["months"].as_array().unwrap() {
+            let o = get("spend", json!({ "ym": m["ym"] }));
+            assert!(o.get("error").is_none(), "{}", o);
+            assert_eq!(o["ym"], m["ym"]);
+        }
+        println!("{}", serde_json::to_string_pretty(&get("spend", json!({ "ym": "2026-11" }))).unwrap());
+    }
+
+    /// Adding a payment: it shows in Spending at once, and comes back with the settings to save.
+    #[test]
+    fn add_a_payment_on_the_demo() {
+        let _t = turn();
+        load_fixture(&fixture(), AT);
+        let f = get("addForm", json!({}));
+        assert!(f["cats"].as_array().unwrap().iter().any(|c| c == "Groceries"));
+        assert!(!f["banks"].as_array().unwrap().is_empty());
+        let before = get("spend", json!({}))["total"].as_f64().unwrap();
+        let bank = f["banks"][0]["key"].as_str().unwrap().to_string();
+        let r = doit("add", json!({ "dir": "out", "amount": "", "date": f["today"] }));
+        assert_eq!(r["field"], "amount");
+        assert!(r["save"].is_null());
+        let r = doit("add", json!({ "dir": "out", "amount": "250", "desc": "Chai and snacks", "cat": "Food & dining", "acct": bank, "date": f["today"] }));
+        assert_eq!(r["toast"], "Added ₹250", "{}", r);
+        let save = &r["save"];
+        assert!(save["settings"]["manual"].as_array().unwrap().iter().any(|m| m["t"] == "Chai and snacks"), "{}", save);
+        assert_eq!(get("spend", json!({}))["total"].as_f64().unwrap(), before + 250.0);
+        assert!(!doit("pending", json!({}))["save"].is_null());
+        let done = doit("saved", json!({ "version": 42 }));
+        assert!(done["save"].is_null());
+        assert!(doit("pending", json!({}))["save"].is_null());
+        // money in, with no words: named after its kind
+        let r = doit("add", json!({ "dir": "in", "amount": "500", "kind": "Paid back", "into": bank, "date": f["yesterday"] }));
+        assert_eq!(r["toast"], "Added ₹500 in", "{}", r);
+        assert!(r["save"]["settings"]["manual"].as_array().unwrap().iter().any(|m| m["t"] == "Paid back"));
+        assert_eq!(r["save"]["baseVersion"], 42);
+    }
+
+    #[test]
+    fn writes_are_rest_calls() {
+        use money_core::engine::Write;
+        let w = write_call(&Write::Unrule { pattern: "swiggy & co".into() });
+        assert_eq!(w["path"], "/rest/v1/payee_rules?pattern=eq.swiggy%20%26%20co");
+        let w = write_call(&Write::Rule { pattern: "zomato".into(), category: "Food & dining".into() });
+        assert_eq!(w["method"], "POST");
+        assert!(w["body"].as_str().unwrap().contains("Food & dining"));
+    }
+
     #[test]
     fn bad_input_is_an_error_not_a_crash() {
+        let _t = turn();
         assert!(load_rows("not json", 0).contains("error"));
         load_fixture(&fixture(), AT);
         assert!(screen("nope", "{}").contains("error"));

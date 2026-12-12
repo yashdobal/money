@@ -72,3 +72,54 @@ mod tests {
         assert_eq!(locale_in(1999.5), "1,999.5");
     }
 }
+
+/* ---------------- names ---------------- */
+use regex::Regex;
+use std::sync::OnceLock;
+
+/// A payee as a title: "AMAZON WEB SERVICES (USD 24.85 at Rs 86.44)" → ("Amazon Web Services", "USD 24.85 at ₹86.44").
+pub fn nice(desc: &str) -> (String, String) {
+    static PRE: OnceLock<Regex> = OnceLock::new();
+    static FX: OnceLock<Regex> = OnceLock::new();
+    static CAPS: OnceLock<Regex> = OnceLock::new();
+    let pre = PRE.get_or_init(|| Regex::new(r"(?i)^(NEFT|IMPS|RTGS)(\s+(CR|DR))?[\s\-/:]+").unwrap());
+    let fx = FX.get_or_init(|| Regex::new(r"(?i)^(.*?)\s*\(([A-Z]{3})\s+([\d.,]+)\s+at\s+Rs\.?\s*([\d.,]+)\)\s*$").unwrap());
+    let caps = CAPS.get_or_init(|| Regex::new(r"[A-Z]{3}").unwrap());
+    let mut t = pre.replace(desc.trim(), "").to_string();
+    let mut extra = String::new();
+    if let Some(c) = fx.captures(&t.clone()) { extra = format!("{} {} at ₹{}", c[2].to_uppercase(), &c[3], &c[4]); t = c[1].to_string(); }
+    if t.chars().count() > 4 && t == t.to_uppercase() && caps.is_match(&t) {
+        let mut out = String::new(); let mut start = true;
+        for ch in t.to_lowercase().chars() { if start && ch.is_ascii_lowercase() { out.extend(ch.to_uppercase()); } else { out.push(ch); } start = !ch.is_alphanumeric() && ch != '_'; }
+        t = out;
+    }
+    // banks cut long names off mid-way: "LILAVATI HOSPITAL AND \\" reads "Lilavati Hospital"
+    let t = tidy_end(&t);
+    (if t.is_empty() { desc.to_string() } else { t }, extra)
+}
+/// The end of a cut-off name: stray \\ / - * , . : ; | and a dangling "and", "&", "of", "the", "for".
+fn tidy_end(t: &str) -> String {
+    let mut t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    loop {
+        let before = t.clone();
+        t = t.trim_end_matches(|c: char| c.is_whitespace() || "\\/-*,:;|".contains(c)).to_string();
+        for w in [" and", " &", " of", " the", " for"] {
+            if t.len() > w.len() + 3 && t.to_lowercase().ends_with(w) { t.truncate(t.len() - w.len()); }
+        }
+        if t == before { break; }
+    }
+    t
+}
+
+/// A short amount for a chart: ₹950, ₹12k, ₹1.25L.
+pub fn compact(n: f64) -> String {
+    let v = n.abs(); let s = if n < 0.0 { "−" } else { "" };
+    if v < 1000.0 { return format!("{}₹{}", s, round(v)); }
+    if v < 1e5 { let k = v / 1000.0; return format!("{}₹{}k", s, if k < 10.0 { round(k * 10.0) / 10.0 } else { round(k) }); }
+    let l = v / 1e5; format!("{}₹{}L", s, if l < 10.0 { round(l * 100.0) / 100.0 } else { round(l * 10.0) / 10.0 })
+}
+/// "Nov" for "2026-11".
+pub fn ym_short(ym: &str) -> String {
+    const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    M[ym.get(5..7).and_then(|m| m.parse::<usize>().ok()).unwrap_or(1).clamp(1, 12) - 1].to_string()
+}

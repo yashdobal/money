@@ -13,7 +13,16 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.yashdobal.money.core.Engine
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.yashdobal.money.ui.AddSheet
 import com.yashdobal.money.ui.MoneyModel
+import com.yashdobal.money.ui.SpendScreen
+import com.yashdobal.money.ui.parseAddForm
+import com.yashdobal.money.ui.parseSpend
+import org.json.JSONObject
 import com.yashdobal.money.ui.MoneyTheme
 import com.yashdobal.money.ui.P
 import com.yashdobal.money.ui.SignInScreen
@@ -90,5 +99,75 @@ class NativeScreensTest {
         rule.setContent { MoneyTheme(dark = false) { SignInScreen(m) } }
         rule.mainClock.advanceTimeBy(1_000)
         shot("native-signin")
+    }
+
+    private fun spend(dark: Boolean, name: String, ym: String = "", open: String? = null) {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val sp = parseSpend(Engine.get("spend", JSONObject().put("ym", ym)))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = dark) {
+                Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) { SpendScreen(sp, pick = {}, openPay = {}) }
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_500)
+        if (open != null) { rule.onAllNodesWithText(open).onLast().performClick(); rule.mainClock.advanceTimeBy(1_500) }
+        shot(name)
+    }
+
+    @Test fun engineGivesSpendingOnTheDemo() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val sp = parseSpend(Engine.get("spend"))
+        assertTrue(sp.ring.isNotEmpty())
+        assertEquals(1.0, sp.ring.sumOf { it.share }, 1e-6)
+        assertEquals(6, sp.bars.size)
+        assertTrue(sp.bars.last().cur)
+    }
+
+    @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
+    @Test fun spendLight() = spend(false, "native-spend")
+
+    @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
+    @Test fun spendDark() = spend(true, "native-spend-dark")
+
+    /** An earlier month with a category opened to its payments. */
+    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    @Test fun spendNovemberOpen() = spend(false, "native-spend-nov", ym = "2026-11", open = "Shopping")
+
+    private fun add(name: String, tap: String? = null) {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val f = parseAddForm(Engine.get("addForm"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = false) {
+                Box(Modifier.fillMaxSize().background(P.sheet).padding(top = 24.dp)) { AddSheet(f) { _, _ -> } }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        if (tap != null) { rule.onNodeWithText(tap).performClick(); rule.mainClock.advanceTimeBy(1_000) }
+        shot(name)
+    }
+
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun addOut() = add("native-add")
+
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun addIn() = add("native-add-in", tap = "Money in")
+
+    /** Adding through the engine: Spending shows it at once, and the settings to save come back. */
+    @Test fun addingAPayment() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val f = parseAddForm(Engine.get("addForm"))
+        val before = parseSpend(Engine.get("spend")).total
+        val r = Engine.change("add", JSONObject().put("dir", "out").put("amount", "250").put("desc", "Chai").put("cat", "Food & dining")
+            .put("acct", f.banks.first().key).put("date", f.today))
+        assertEquals("Added ₹250", r.optString("toast"))
+        assertTrue(r.getJSONObject("save").getJSONObject("settings").getJSONArray("manual").length() > 0)
+        assertEquals(before + 250, parseSpend(Engine.get("spend")).total, 0.5)
+        assertTrue(Engine.change("add", JSONObject().put("dir", "out").put("amount", "")).optString("field") == "amount")
     }
 }

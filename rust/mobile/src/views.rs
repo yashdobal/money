@@ -1,7 +1,7 @@
 //! What each native screen shows, worked out by the engine and handed to the Android app as JSON. The app only lays
 //! these out: every figure and every sentence comes from here, so the app and the website always agree.
-use money_core::engine::{Attn, CalEv, DayGroup, Hero, HeroRow};
-use money_core::fmt::{group_in, plural, round};
+use money_core::engine::{not_spending, parse_float, Attn, CalEv, DayGroup, Hero, HeroRow, Row, CATS, IN_PICK};
+use money_core::fmt::{compact, group_in, nice, plural, round, take, ym_short};
 use money_core::time::{self, Ms};
 use money_core::Engine;
 use serde_json::{json, Value};
@@ -91,9 +91,131 @@ pub fn today(e: &mut Engine) -> Value {
 }
 
 /// A screen by name ("today", "widget"), as JSON.
-pub fn screen(e: &mut Engine, name: &str, _args: &Value) -> Value {
+/* ---------------- Spending ---------------- */
+
+/// The ring's pieces: what the categories add up to, six pieces at most (the smallest go together as "Other").
+fn ring(cats: &[(String, f64)]) -> Vec<(String, f64)> {
+    let mut v: Vec<(String, f64)> = cats.iter().filter(|c| c.1 > 0.0).cloned().collect();
+    v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    if v.len() > 6 {
+        let rest: f64 = v[5..].iter().map(|x| x.1).sum();
+        let other_in_rest = v[5..].iter().any(|x| x.0 == "Other");
+        v.truncate(5);
+        match v.iter_mut().find(|x| x.0 == "Other") { Some(o) if !other_in_rest => o.1 += rest, _ => v.push(("Other".into(), rest)) }
+        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    v
+}
+fn pay_row(e: &Engine, x: &Row) -> Value {
+    json!({ "id": x.t.id, "title": nice(&x.t.desc).0, "detail": format!("{} · {}", time::fmt(x.t.ts), e.acct_name(&x.t.account)), "text": amt(x.t.amt) })
+}
+fn month_label(ym: &str, yr: &str) -> String {
+    if ym.get(0..4) == Some(yr) { ym_short(ym) } else { format!("{} {}", ym_short(ym), ym.get(2..4).unwrap_or("")) }
+}
+
+/// Spending for a month ("" or a month that isn't there = the latest): the months to pick from, the ring and its total,
+/// the month in three figures, the categories (each with its payments), where it went, and six months as bars.
+pub fn spend(e: &mut Engine, want: &str) -> Value {
+    e.resolve_payments();
+    let months = e.months();
+    let ym = if months.iter().any(|m| m == want) { want.to_string() } else { months.first().cloned().unwrap_or_else(|| time::ym_of(e.now())) };
+    let s = e.spend_model(&ym);
+    let yr = time::year(e.now()).to_string();
+    let name = time::ym_name(&ym).split(' ').next().unwrap_or("").to_string();
+    let prev = time::ym_name(&s.prev_ym).split(' ').next().unwrap_or("").to_string();
+    let pieces = ring(&s.cats.iter().map(|c| (c.name.clone(), c.amt)).collect::<Vec<_>>());
+    let tot = pieces.iter().map(|p| p.1).sum::<f64>().max(1.0);
+    let max_cat = s.cats.first().map(|c| c.amt).unwrap_or(1.0).max(1.0);
+    let counted: Vec<&Row> = s.tx.iter().filter(|x| x.t.out() && x.t.counted).collect();
+    let cats: Vec<Value> = s.cats.iter().map(|c| {
+        let mut items: Vec<&&Row> = counted.iter().filter(|x| x.t.cat == c.name).collect();
+        items.sort_by(|a, b| b.t.amt.partial_cmp(&a.t.amt).unwrap_or(std::cmp::Ordering::Equal));
+        let n = items.len();
+        json!({ "name": c.name, "text": amt(c.amt), "pct": format!("{}%", round(c.pct) as i64), "bar": c.amt / max_cat,
+            "n": plural(n as i64, "payment"), "items": items.iter().take(5).map(|x| pay_row(e, x)).collect::<Vec<_>>(),
+            "more": if n > 5 { format!("{} more", n - 5) } else { String::new() } })
+    }).collect();
+    let mut back = vec![];
+    if s.card_refunds >= 0.5 { back.push(json!({ "icon": "Refunds", "title": "Refunds back to cards", "detail": "taken off the total", "text": amt(-s.card_refunds) })); }
+    if s.paybacks >= 0.5 { back.push(json!({ "icon": "Paid back", "title": "Paid back by friends", "detail": "taken off the total", "text": amt(-s.paybacks) })); }
+    // the six months: the latest six with the month you picked lit; only a month older than those moves the window
+    let (win, win_avg) = {
+        let latest = months.first().cloned().unwrap_or_else(|| ym.clone());
+        let base = if latest != ym { e.spend_model(&latest) } else { s.clone() };
+        if base.six.iter().any(|x| x.ym == ym) { (base.six.iter().cloned().map(|mut x| { x.cur = x.ym == ym; x }).collect::<Vec<_>>(), base.avg) } else { (s.six.clone(), s.avg) }
+    };
+    let vs = s.vs.map(|v| json!({ "pct": format!("{}%", round(v.abs()) as i64), "up": v > 0.5, "down": v < -0.5 }));
+    json!({
+        "ym": ym, "name": name, "empty": s.cats.is_empty(),
+        "months": months.iter().take(12).map(|k| json!({ "ym": k, "label": month_label(k, &yr) })).collect::<Vec<_>>(),
+        "total": round(s.spend), "totalText": amt(s.spend),
+        "ring": pieces.iter().map(|p| json!({ "name": p.0, "share": p.1 / tot, "short": short_cat(&p.0) })).collect::<Vec<_>>(),
+        "perDay": { "text": amt(s.per_day), "sub": if s.is_cur { format!("over {}", plural(s.up_to as i64, "day")) } else { format!("in {}", name) } },
+        "biggest": s.biggest.as_ref().map(|b| json!({ "id": b.t.id, "text": amt(b.t.amt), "sub": nice(&b.t.desc).0 })),
+        "vs": { "label": format!("vs {}", take(&prev, 3)), "pill": vs, "sub": if s.is_cur { format!("by the {}", time::ordinal(s.up_to)) } else { "whole month".to_string() } },
+        "cats": cats, "back": back,
+        "payees": s.payees.iter().map(|p| json!({ "name": nice(&p.name).0, "cat": p.cat, "detail": format!("{} · {}", plural(p.n as i64, "payment"), p.cat), "text": amt(p.amt) })).collect::<Vec<_>>(),
+        "six": { "bars": win.iter().map(|b| json!({ "ym": b.ym, "label": ym_short(&b.ym), "amt": round(b.amt), "text": compact(b.amt), "cur": b.cur })).collect::<Vec<_>>(),
+                 "avg": win_avg.map(round), "avgText": win_avg.map(amt) },
+    })
+}
+/// A category's name short enough for a label on the ring.
+fn short_cat(c: &str) -> String {
+    match c { "Food & dining" => "Food", "Bills & subscriptions" => "Bills", "Transfers to people" => "People", "Cash & transfers" => "Cash",
+        "Moved to goals" => "Goals", "Planned payment" => "Planned", "UPI — payee unknown" => "UPI", c => c }.to_string()
+}
+
+/* ---------------- Add a payment ---------------- */
+
+/// The kinds of money in on a card.
+pub const CARD_IN: [(&str, &str); 3] = [("Card payment", "Bill payment"), ("Refunds", "Refund"), ("Other income", "Cashback or other")];
+
+/// The add sheet's choices: categories, what you paid with or got money into, the kinds of money in, and the days.
+pub fn add_form(e: &mut Engine) -> Value {
+    let t = e.today();
+    let banks: Vec<Value> = e.banks.iter().map(|b| json!({ "key": b.key, "label": format!("{} (UPI)", b.name), "full": b.full })).collect();
+    let cards: Vec<Value> = e.open_groups(None).into_iter().map(|k| json!({ "key": k, "label": e.card_short(&k) })).collect();
+    let pair = |v: &[(&str, &str)]| v.iter().map(|(k, l)| json!({ "key": k, "label": l })).collect::<Vec<_>>();
+    json!({
+        "today": time::iso(t), "yesterday": time::iso(time::add_days(t, -1)), "todayMs": t,
+        "cats": CATS.iter().filter(|c| !not_spending(c) && !c.contains("unknown")).collect::<Vec<_>>(),
+        "banks": banks, "cards": cards, "inPick": pair(&IN_PICK), "cardIn": pair(&CARD_IN),
+    })
+}
+
+/// Adds a payment (the website's add sheet, rust/app/src/txsheets.rs AddSheet). `a`: {dir: "out" | "in", amount, desc,
+/// cat, acct (paid with), into (received in), kind (what money in is), date (yyyy-mm-dd)}. {toast} or {error, field}.
+pub fn add(e: &mut Engine, a: &Value) -> Value {
+    let g = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let (value, kind, into, d) = (g("amount"), g("kind"), g("into"), g("date"));
+    let v = parse_float(&value);
+    if !(v > 0.0) { return json!({ "error": "Enter the amount", "field": "amount" }); }
+    let inn = g("dir") == "in";
+    let on_card = e.groups.contains_key(&into);
+    // a payment towards a card's bill is a payment to that card, not money in to spend
+    if inn && on_card && kind == "Card payment" {
+        let owed = |e: &Engine| e.all_cards().into_iter().find(|x| x.key == into).map(|x| x.billed_left).unwrap_or(0.0);
+        let was = owed(e) >= 0.5;
+        let msg = e.add_payment(&into, &d, &value);
+        if !msg.is_empty() { return json!({ "error": msg, "field": "" }); }
+        let cn = e.card_short(&into);
+        let cleared = was && owed(e) < 0.5;
+        return json!({ "toast": if cleared { format!("{} bill paid in full", cn) } else { format!("{} payment to {} recorded", rup(v), cn) } });
+    }
+    let pick = if on_card { &CARD_IN[..] } else { &IN_PICK[..] };
+    let words = { let w = g("desc").trim().to_string(); if !w.is_empty() || !inn { w } else {
+        pick.iter().find(|q| q.0 == kind).map(|q| if q.0 == "Other income" && on_card { "Cashback" } else { q.1 }).unwrap_or("Money in").to_string() } };
+    if words.is_empty() { return json!({ "error": "Say what it was for", "field": "desc" }); }
+    let msg = if inn { e.add_manual(&words, &value, &kind, &d, &into, "in") } else { e.add_manual(&words, &value, &g("cat"), &d, &g("acct"), "") };
+    if !msg.is_empty() { return json!({ "error": msg, "field": "" }); }
+    json!({ "toast": if inn { format!("Added {} in", rup(v)) } else { format!("Added {}", rup(v)) } })
+}
+
+pub fn screen(e: &mut Engine, name: &str, args: &Value) -> Value {
     match name {
         "today" => today(e),
+        "spend" => spend(e, args.get("ym").and_then(|v| v.as_str()).unwrap_or("")),
+        "addForm" => add_form(e),
         "widget" => e.widget_model(),
         "digest" => e.digest_model(),
         _ => json!({ "error": format!("no screen called {}", name) }),

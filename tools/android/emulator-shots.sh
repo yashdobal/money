@@ -25,6 +25,14 @@ adb logcat -c
 # the native screens, opened as the launcher does (a cold start of HomeActivity): Today on the demo data
 adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-native-today 10
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
+# the bottom bar: Spending (second of five) and Add (the round one in the middle), 70dp up from the bottom
+read -r W H < <(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')
+D=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
+BAR_Y=$(( H - 70 * D / 160 ))
+adb shell input tap $(( W * 3 / 10 )) $BAR_Y;   shot phone-native-spend 3
+adb shell input swipe 500 1800 500 400 300;   shot phone-native-spend-more 2
+adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-add 3
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "::error::FAIL the native screen crashed: $(adb logcat -d | grep -A14 'FATAL EXCEPTION' | head -16 | tr '\n' ' ' | cut -c1-1200)"; fail=1; fi
 
 # light
