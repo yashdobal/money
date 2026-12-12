@@ -77,7 +77,10 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // the engine built for this computer (buildHostEngine), so the native screens' tests run on the real figures
-        unitTests.all { it.systemProperty("money.engine", repo.resolve("rust/target/mobile/libmoney.so").absolutePath) }
+        unitTests.all {
+            it.systemProperty("money.engine", repo.resolve("rust/target/mobile/libmoney.so").absolutePath)
+            it.forkEvery = 1      // each test file in its own run: Compose left running by one can't stall the next
+        }
     }
 }
 
