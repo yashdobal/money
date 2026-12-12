@@ -1,0 +1,90 @@
+package com.yashdobal.money
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.yashdobal.money.core.Engine
+import com.yashdobal.money.ui.MoneyModel
+import com.yashdobal.money.ui.MoneyTheme
+import com.yashdobal.money.ui.P
+import com.yashdobal.money.ui.SignInScreen
+import com.yashdobal.money.ui.TodayScreen
+import com.yashdobal.money.ui.parseToday
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * The native screens on the build machine: the real engine (built for this computer by buildHostEngine) on the
+ * made-up demo data, drawn by Compose. Pictures go to android/app/build/shots (native-*.png).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
+class NativeScreensTest {
+    @get:Rule val rule = createComposeRule()
+    private val out = File("build/shots").apply { mkdirs() }
+    private val demoAt = com.yashdobal.money.core.Store.DEMO_AT
+
+    private fun demo(): String = File("../../rust/dist/demo.json").takeIf { it.exists() }?.readText()
+        ?: File("../../tools/demo/demo-fixture.json").readText()
+
+    private fun shot(name: String) {
+        val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+        FileOutputStream(File(out, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun engineGivesTodayOnTheDemo() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val t = parseToday(Engine.get("today"))
+        assertTrue(t.hero.ok)
+        assertTrue(t.hero.text.startsWith("₹"))
+        assertEquals(t.hero.value, Engine.get("widget").getDouble("left"), 0.5)
+        assertTrue(t.comingUp.isNotEmpty())
+    }
+
+    private fun today(dark: Boolean, name: String) {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val t = parseToday(Engine.get("today"))
+        rule.setContent {
+            MoneyTheme(dark = dark) {
+                Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) { TodayScreen(t, go = {}, explain = {}) }
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_000)
+        shot(name)
+    }
+
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun todayLight() = today(false, "native-today")
+
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun todayDark() = today(true, "native-today-dark")
+
+    @Test fun signIn() {
+        val m = MoneyModel(ApplicationProvider.getApplicationContext())
+        rule.setContent { MoneyTheme(dark = false) { SignInScreen(m) } }
+        rule.mainClock.advanceTimeBy(1_000)
+        shot("native-signin")
+    }
+}

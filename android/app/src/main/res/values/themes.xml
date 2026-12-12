@@ -9,4 +9,8 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <!-- the native screens: the page shows Warm paper from the first frame -->
+    <style name="Theme.Money.Native" parent="Theme.Money">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
 </resources>

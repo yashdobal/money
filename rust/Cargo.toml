@@ -2,7 +2,7 @@
 # (server: the widget and 9 PM summary in the Supabase functions). See rust/README.md.
 [workspace]
 resolver = "2"
-members = ["core", "app", "server"]
+members = ["core", "app", "server", "mobile"]
 
 [workspace.package]
 edition = "2021"
@@ -18,3 +18,11 @@ panic = "abort"
 # the checks run thousands of rewards searches: build them optimised
 [profile.test]
 opt-level = 2
+
+# the engine inside the Android app (rust/mobile): fast, and a bug in one screen's figures comes back as an error for
+# that screen instead of closing the app
+[profile.mobile]
+inherits = "release"
+opt-level = 3
+panic = "unwind"
+strip = true

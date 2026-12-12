@@ -108,7 +108,8 @@ class WidgetProvider : AppWidgetProvider() {
         fun rupees(v: Long, hide: Boolean): String = if (hide) "₹••••" else (if (v < 0) "−" else "") + "₹" + inr.format(kotlin.math.abs(v))
 
         private fun open(c: Context, route: String, code: Int): PendingIntent = PendingIntent.getActivity(
-            c, code, Intent(Intent.ACTION_VIEW, Uri.parse(Site.at(route)), c, MainActivity::class.java),
+            c, code, Intent(Intent.ACTION_VIEW, Uri.parse(Site.at(route)), c, com.yashdobal.money.ui.HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 

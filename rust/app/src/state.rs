@@ -151,6 +151,24 @@ pub fn ls_get(k: &str) -> Option<String> { storage().and_then(|s| s.get_item(k).
 pub fn ls_set(k: &str, v: &str) { if let Some(s) = storage() { let _ = s.set_item(k, v); } }
 pub fn ls_del(k: &str) { if let Some(s) = storage() { let _ = s.remove_item(k); } }
 const SESSION_KEY: &str = "money-rs-session";
+/* Your sign-in. In the Android app it is kept by the app itself (Prefs "session"), shared with the app's native screens,
+   so both use one sign-in and one renews it for the other; on the website it stays in the browser. */
+fn session_raw() -> Option<String> {
+    if crate::lock::in_app() {
+        if let Some(v) = crate::lock::call("sessionGet", &[SESSION_KEY.into()]).and_then(|v| v.as_string()).filter(|v| !v.is_empty()) { return Some(v); }
+    }
+    ls_get(SESSION_KEY)
+}
+fn session_stored() -> Option<Session> { session_raw().and_then(|s| serde_json::from_str::<Session>(&s).ok()) }
+fn session_keep(s: &Session) {
+    let v = serde_json::to_string(s).unwrap_or_default();
+    if crate::lock::in_app() { crate::lock::call("sessionSet", &[SESSION_KEY.into(), v.as_str().into()]); }
+    ls_set(SESSION_KEY, &v);
+}
+fn session_forget() {
+    if crate::lock::in_app() { crate::lock::call("sessionDel", &[SESSION_KEY.into()]); }
+    ls_del(SESSION_KEY);
+}
 
 fn query() -> String { web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default() }
 fn param(name: &str) -> Option<String> {
@@ -189,7 +207,7 @@ pub fn start() {
         });
         return;
     }
-    match ls_get(SESSION_KEY).and_then(|s| serde_json::from_str::<Session>(&s).ok()).or_else(adopt_old_session) {
+    match session_stored().or_else(adopt_old_session) {
         Some(s) => { *SESSION.write() = Some(s); *PHASE.write() = Phase::Loading; dioxus::core::spawn_forever(async { load().await; }); }
         None => *PHASE.write() = Phase::SignedOut,
     }
@@ -201,7 +219,7 @@ fn adopt_old_session() -> Option<Session> {
     let k = api::old_session_key();
     let raw = if crate::lock::in_app() { crate::lock::call("sessionGet", &[k.as_str().into()]).and_then(|v| v.as_string()) } else { ls_get(&k) }?;
     let s = api::session_from_old(&raw)?;
-    ls_set(SESSION_KEY, &serde_json::to_string(&s).unwrap_or_default());
+    session_keep(&s);
     forget_old_session();
     Some(s)
 }
@@ -212,14 +230,14 @@ fn forget_old_session() {
 }
 
 pub fn signed_in(s: Session) {
-    ls_set(SESSION_KEY, &serde_json::to_string(&s).unwrap_or_default());
+    session_keep(&s);
     ls_set("money-rs-email", &s.email);
     *SESSION.write() = Some(s);
     *PHASE.write() = Phase::Loading;
     dioxus::core::spawn_forever(async { load().await; });
 }
 pub fn sign_out() {
-    ls_del(SESSION_KEY);
+    session_forget();
     forget_old_session();
     crate::native::signed_out();
     crate::sms::set_enabled(false);
@@ -231,11 +249,13 @@ pub fn sign_out() {
 
 /// Your sign-in, refreshed if it runs out within a minute.
 pub async fn fresh() -> Option<Session> {
-    let s = SESSION.read().clone()?;
+    let mut s = SESSION.read().clone()?;
+    // the app's native screens may have renewed it since: use the newest, or the renewal would use a spent key
+    if let Some(n) = session_stored().filter(|n| n.expires_at > s.expires_at) { *SESSION.write() = Some(n.clone()); s = n; }
     let now = (js_sys::Date::now() / 1000.0) as i64;
     if s.expires_at - now > 60 { return Some(s); }
     match api::refresh(&s).await {
-        Ok(n) => { ls_set(SESSION_KEY, &serde_json::to_string(&n).unwrap_or_default()); *SESSION.write() = Some(n.clone()); Some(n) }
+        Ok(n) => { session_keep(&n); *SESSION.write() = Some(n.clone()); Some(n) }
         // offline: keep your sign-in and say so; the next try renews it
         Err(api::Renew::Offline(e)) => { *FEED.write() = Feed { tone: "warn", text: format!("Offline: {}", e) }; if *PHASE.peek() == Phase::Loading { *PHASE.write() = Phase::Ready; } None }
         Err(api::Renew::Refused(_)) => { sign_out(); toast("Your sign-in ran out. Sign in again with a code.", "warn"); None }

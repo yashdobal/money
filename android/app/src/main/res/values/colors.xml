@@ -14,4 +14,6 @@
     <color name="hero_ink2">#A8A8A4</color>
     <color name="hero_alert">#FF9F92</color>
     <color name="icon_bg">#141414</color>
+    <!-- the native screens: Warm paper (ui/Theme.kt) -->
+    <color name="paper">#F5F1EA</color>
 </resources>

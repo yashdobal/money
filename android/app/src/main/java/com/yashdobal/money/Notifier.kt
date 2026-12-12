@@ -107,7 +107,8 @@ object Notifier {
     fun post(c: Context, key: String, channel: String, title: String, body: String, url: String) {
         if (!permitted(c)) return
         val open = PendingIntent.getActivity(
-            c, key.hashCode(), Intent(Intent.ACTION_VIEW, Uri.parse(url), c, MainActivity::class.java),
+            c, key.hashCode(), Intent(Intent.ACTION_VIEW, Uri.parse(url), c, com.yashdobal.money.ui.HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(c, channel)

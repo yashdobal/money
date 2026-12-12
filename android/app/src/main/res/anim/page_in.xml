@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a page sliding in from the right over the native screens (a web page opened from them) -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/decelerate_cubic">
+    <translate android:fromXDelta="22%" android:toXDelta="0" android:duration="320" />
+    <alpha android:fromAlpha="0" android:toAlpha="1" android:duration="200" />
+</set>

@@ -1,7 +1,7 @@
 name: Android app
-# Builds the app for the web (rust/build-web.sh), then the signed APK that carries it (versionCode = this run's number
-# + 100), checks its certificate matches assetlinks.json, runs the demo build in an Android emulator for screenshots on
-# request, and on main attaches the APK to a GitHub Release.
+# Builds the app for the web (rust/build-web.sh) and the engine for phones (rust/mobile/build.sh), then the signed APK
+# that carries them (versionCode = this run's number + 100), checks its certificate matches assetlinks.json, runs the
+# demo build in an Android emulator for screenshots on request, and on main attaches the APK to a GitHub Release.
 # Needs two repository secrets on main: ANDROID_KEYSTORE_B64 and ANDROID_KEYSTORE_PASSWORD.
 on:
   push:
@@ -24,11 +24,13 @@ jobs:
       - name: Build number (the run's number + 100, as the APK's version)
         run: echo "BUILD=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: wasm32-unknown-unknown }
+        with: { targets: "wasm32-unknown-unknown,aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: rust, key: wasm }
+        with: { workspaces: rust, key: wasm-android }
       - uses: taiki-e/install-action@v2
-        with: { tool: wasm-bindgen@0.2.130 }
+        with: { tool: "wasm-bindgen@0.2.130,cargo-ndk" }
+      - name: The Android NDK, for the engine inside the app (rust/mobile/build.sh)
+        run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: wasm-opt (shrinks the WebAssembly by about a third)
@@ -61,7 +63,7 @@ jobs:
             grep -E "^e: " logs/apk-build.log | head -15 | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error::$(grep -A12 'What went wrong' logs/apk-build.log | head -14 | tr '\n' ' ' | cut -c1-1500)"
             exit 1; }
-      - name: Tests on the build machine (alert rules, widget numbers, widget and lock pictures)
+      - name: Tests on the build machine (alert rules, widget numbers, the native screens on the real engine, pictures)
         run: |
           set -o pipefail
           gradle -p android testDebugUnitTest --stacktrace 2>&1 | tee logs/unit-tests.log || {
@@ -114,11 +116,13 @@ jobs:
       - name: Build number (the run's number + 100, as the APK's version)
         run: echo "BUILD=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: wasm32-unknown-unknown }
+        with: { targets: "wasm32-unknown-unknown,aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android" }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: rust, key: wasm }
+        with: { workspaces: rust, key: wasm-android }
       - uses: taiki-e/install-action@v2
-        with: { tool: wasm-bindgen@0.2.130 }
+        with: { tool: "wasm-bindgen@0.2.130,cargo-ndk" }
+      - name: The Android NDK, for the engine inside the app (rust/mobile/build.sh)
+        run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: wasm-opt (shrinks the WebAssembly by about a third)

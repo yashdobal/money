@@ -1,9 +1,11 @@
 import javax.inject.Inject
+import org.gradle.process.ExecOperations
 import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // The repository around this folder: the app itself is rust/ (built for the web by rust/build-web.sh into rust/dist).
@@ -65,14 +67,18 @@ android {
         debug { buildConfigField("boolean", "SMS", "false") }
     }
 
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = false; checkReleaseBuilds = false }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // the engine built for this computer (buildHostEngine), so the native screens' tests run on the real figures
+        unitTests.all { it.systemProperty("money.engine", repo.resolve("rust/target/mobile/libmoney.so").absolutePath) }
+    }
 }
 
 /* The web app inside the APK: the website (rust/dist, built first by rust/build-web.sh), the same build as
@@ -105,11 +111,56 @@ val syncWeb = tasks.register<SyncWeb>("syncWeb") {
     dependsOn(buildWeb)
     web.set(webOut)
 }
+/* The engine (rust/mobile, built by rust/mobile/build.sh): the same Rust engine as the website, as libmoney.so for each
+   processor type, packed into the APK. The native screens get every figure from it (core/Engine.kt). */
+abstract class BuildEngine : DefaultTask() {
+    @get:InputFiles abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val libsDir: DirectoryProperty
+    @get:Internal abstract val repoDir: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+    @TaskAction fun build() {
+        exec.exec {
+            workingDir = repoDir.get().asFile
+            commandLine("bash", "rust/mobile/build.sh", libsDir.get().asFile.absolutePath)
+        }
+    }
+}
+val buildEngine = tasks.register<BuildEngine>("buildEngine") {
+    description = "Builds the Rust engine for phones (rust/mobile/build.sh)"
+    repoDir.set(repo)
+    sources.from(repo.resolve("rust/core/src"), repo.resolve("rust/core/data"), repo.resolve("rust/mobile"), repo.resolve("rust/Cargo.toml"), repo.resolve("rust/Cargo.lock"), repo.resolve("rust/core/Cargo.toml"))
+    libsDir.set(layout.buildDirectory.dir("engine"))
+}
+/* The same engine built for this computer, for the tests on the build machine (NativeScreensTest). */
+val buildHostEngine = tasks.register<Exec>("buildHostEngine") {
+    description = "Builds the Rust engine for this computer, for the JVM tests"
+    workingDir = repo.resolve("rust")
+    inputs.files(buildEngine.map { it.sources })
+    outputs.file(repo.resolve("rust/target/mobile/libmoney.so"))
+    commandLine("cargo", "build", "-p", "money-mobile", "--profile", "mobile")
+}
+tasks.matching { it.name.startsWith("test") && it.name.endsWith("UnitTest") }.configureEach { dependsOn(buildHostEngine) }
+
 androidComponents {
-    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(syncWeb, SyncWeb::assetsDir) }
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(syncWeb, SyncWeb::assetsDir)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(buildEngine, BuildEngine::libsDir)
+    }
 }
 
 dependencies {
+    // the native screens: Jetpack Compose
+    val compose = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(compose)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
@@ -119,6 +170,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core-ktx:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

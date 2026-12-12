@@ -50,6 +50,8 @@ import java.io.File
  * needs), the fingerprint lock over it, and window.AndroidBridge for what only the phone can do.
  */
 class MainActivity : AppCompatActivity() {
+    private var inside = false
+
     lateinit var web: WebView
         private set
     lateinit var lock: LockGate
@@ -112,7 +114,9 @@ class MainActivity : AppCompatActivity() {
         // a cold start locks; so does coming back after Android closed the app in the background, or a dark-mode
         // switch while it was locked
         val restored = saved != null && processAlive
-        lock.onCreate(coldStart = !restored || saved!!.getBoolean("locked"))
+        inside = intent?.getBooleanExtra(EXTRA_INSIDE, false) == true || saved?.getBoolean("inside") == true
+        // opened from the native screens in a running app: they were unlocked, so this opens unlocked too
+        lock.onCreate(coldStart = when { restored -> saved!!.getBoolean("locked"); saved != null -> true; else -> !inside })
         processAlive = true
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -215,6 +219,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_INSIDE, false)) inside = true
         val url = urlFrom(intent) ?: return
         val u = Uri.parse(url)
         val frag = u.fragment ?: ""
@@ -234,8 +239,16 @@ class MainActivity : AppCompatActivity() {
     private fun back() {
         if (lock.locked) { moveTaskToBack(true); return }
         web.evaluateJavascript("(function(){try{return !!(window.UI&&UI.back&&UI.back());}catch(e){return false;}})()") { r ->
-            if (r != "true") moveTaskToBack(true)
+            if (r == "true") return@evaluateJavascript
+            if (inside) backToApp() else moveTaskToBack(true)
         }
+    }
+
+    /** Back to the native screens, keeping this page open behind them so it opens at once next time. */
+    private fun backToApp() {
+        LockGate.handOff()
+        startActivity(Intent(this, com.yashdobal.money.ui.HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        @Suppress("DEPRECATION") overridePendingTransition(R.anim.page_back_in, R.anim.page_out)
     }
 
     override fun onStart() { super.onStart(); lock.onStart() }
@@ -246,6 +259,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(out)
         web.url?.let { out.putString("url", it) }
         out.putBoolean("locked", lock.locked)
+        out.putBoolean("inside", inside)
     }
 
     override fun onDestroy() {
@@ -392,5 +406,8 @@ class MainActivity : AppCompatActivity() {
 
         /** false in a fresh process: an activity restored after Android closed the app counts as a cold start */
         @Volatile private var processAlive = false
+
+        /** Opened from the native screens (HomeActivity): Back goes back there, and it doesn't lock on opening. */
+        const val EXTRA_INSIDE = "inside"
     }
 }

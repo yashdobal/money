@@ -1816,6 +1816,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "money-mobile"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "money-core",
+ "serde_json",
+]
+
+[[package]]
 name = "money-server"
 version = "0.1.0"
 dependencies = [

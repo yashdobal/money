@@ -19,7 +19,7 @@ jobs:
         with: { workspaces: rust }
       - name: "The engine: 42 moments and 102 changes as recorded, Trips and Rewards by hand, scrambled data, bank SMS"
         working-directory: rust
-        run: cargo test -p money-core -p money-server -- --nocapture
+        run: cargo test -p money-core -p money-server -p money-mobile -- --nocapture
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 20

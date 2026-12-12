@@ -28,16 +28,28 @@
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.Money">
 
+        <!-- the app as you open it: the native screens (Jetpack Compose) on Money's own engine -->
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.HomeActivity"
+            android:theme="@style/Theme.Money.Native"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- the web pages not yet rebuilt natively, opened over the native screens (and links to the site) -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale"
+            android:windowSoftInputMode="adjustResize">
             <!-- sign-in links and any link to the site open here; assetlinks.json on the site proves the app is ours -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -45,7 +57,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="yash-money.pages.dev" />
             </intent-filter>
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <receiver android:name=".WidgetProvider" android:exported="false" android:label="@string/widget_name">

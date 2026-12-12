@@ -4,11 +4,11 @@
     <shortcut android:shortcutId="add" android:enabled="true" android:icon="@drawable/shortcut_add"
         android:shortcutShortLabel="@string/shortcut_add_short" android:shortcutLongLabel="@string/shortcut_add_long">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="com.yashdobal.money"
-            android:targetClass="com.yashdobal.money.MainActivity" android:data="https://yash-money.pages.dev/#/today?sheet=add" />
+            android:targetClass="com.yashdobal.money.ui.HomeActivity" android:data="https://yash-money.pages.dev/#/today?sheet=add" />
     </shortcut>
     <shortcut android:shortcutId="cards" android:enabled="true" android:icon="@drawable/shortcut_cards"
         android:shortcutShortLabel="@string/shortcut_cards_short" android:shortcutLongLabel="@string/shortcut_cards_long">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="com.yashdobal.money"
-            android:targetClass="com.yashdobal.money.MainActivity" android:data="https://yash-money.pages.dev/#/cards" />
+            android:targetClass="com.yashdobal.money.ui.HomeActivity" android:data="https://yash-money.pages.dev/#/cards" />
     </shortcut>
 </shortcuts>
