@@ -19,6 +19,10 @@ object Prefs {
     fun hideRecents(c: Context): Boolean = p(c).getBoolean("secure", false)
     fun setHideRecents(c: Context, on: Boolean) = p(c).edit().putBoolean("secure", on).apply()
 
+    /* the look: "auto" (follows the phone), "light" or "dark" */
+    fun theme(c: Context): String = p(c).getString("theme", "auto") ?: "auto"
+    fun setTheme(c: Context, t: String) = p(c).edit().putString("theme", t).apply()
+
     /* the device key for background work (see supabase/functions/device) */
     fun deviceKey(c: Context): String? = p(c).getString("deviceKey", null)
     fun setDeviceKey(c: Context, key: String?) = p(c).edit().apply { if (key == null) remove("deviceKey") else putString("deviceKey", key) }.apply()

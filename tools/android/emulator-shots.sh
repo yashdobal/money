@@ -14,6 +14,8 @@ TEST_APK=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.a
 fail=0
 shot() { sleep "${2:-2}"; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
 open() { adb shell "am start -W -a android.intent.action.VIEW -d '$1' $PKG" >/dev/null; }
+# a page of the native screens, as the widget or a notification opens it
+native() { adb shell "am start -W -n $PKG/.ui.HomeActivity -a android.intent.action.VIEW -d 'https://yash-money.pages.dev/#/$1'" >/dev/null; }
 front() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -1; }
 
 adb shell settings put system screen_off_timeout 1800000
@@ -35,6 +37,18 @@ adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-add 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
+adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-plan 4
+# the More sheet (the grid at the top right), then Back closes it
+adb shell input tap $(( W - 28 * D / 160 )) $(( 70 * D / 160 )); shot phone-native-more 3
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more 2
+adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more2 2
+# the slider: drag the first one a little (the plan works itself out again as it moves)
+adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; sleep 1
+for pg in activity rewards trips settings; do
+  native $pg;                                 shot phone-native-$pg 4
+  adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2
+done
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "::error::FAIL the native screen crashed: $(adb logcat -d | grep -A14 'FATAL EXCEPTION' | head -16 | tr '\n' ' ' | cut -c1-1200)"; fail=1; fi
 
 # light

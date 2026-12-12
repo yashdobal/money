@@ -23,6 +23,16 @@ import com.yashdobal.money.ui.CardForm
 import com.yashdobal.money.ui.CardSheet
 import com.yashdobal.money.ui.CardsScreen
 import com.yashdobal.money.ui.parseCards
+import com.yashdobal.money.ui.ActivityScreen
+import com.yashdobal.money.ui.MoveSheet
+import com.yashdobal.money.ui.PlanActions
+import com.yashdobal.money.ui.PlanScreen
+import com.yashdobal.money.ui.RewardsScreen
+import com.yashdobal.money.ui.SettingsHost
+import com.yashdobal.money.ui.SettingsScreen
+import com.yashdobal.money.ui.SubSheet
+import com.yashdobal.money.ui.TripsScreen
+import androidx.compose.runtime.Composable
 import com.yashdobal.money.ui.MoneyModel
 import com.yashdobal.money.ui.SpendScreen
 import com.yashdobal.money.ui.parseAddForm
@@ -252,5 +262,102 @@ class NativeScreensTest {
         val r = Engine.change("pay", JSONObject().put("card", "miles").put("amount", d.getJSONObject("pay").getString("amount")).put("date", d.getString("today")))
         assertTrue(r.optString("toast"), r.optString("toast").contains("paid in full"))
         assertTrue(!Engine.get("card", JSONObject().put("key", "miles")).optBoolean("overdue"))
+    }
+
+    /* ---------------- Plan, Activity, Rewards, Trips, Settings ---------------- */
+
+    /** A page drawn on the demo after its figures are worked out (`figures`), on the page colour. */
+    private fun page(name: String, dark: Boolean = false, sheet: Boolean = false, wait: Long = 2_500, figures: () -> JSONObject, draw: @Composable (JSONObject) -> Unit) {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val d = figures()
+        assertTrue(d.toString().take(300), !d.has("error"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = dark) {
+                Box(Modifier.fillMaxSize().background(if (sheet) P.sheet else P.page).padding(top = if (sheet) 24.dp else 16.dp)) { draw(d) }
+            }
+        }
+        rule.mainClock.advanceTimeBy(wait)
+        shot(name)
+    }
+    private val noPlan = PlanActions({ _, _ -> }, { _, _ -> }, {}, { _, _ -> }, {}, {})
+
+    @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
+    @Test fun planLight() = page("native-plan", figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+
+    @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
+    @Test fun planDark() = page("native-plan-dark", dark = true, figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+
+    /** A slider moved through the engine changes what's left for you, and Reset puts it back. */
+    @Test fun planSliders() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val before = Engine.get("plan").getJSONObject("planner")
+        val k = before.getJSONArray("sliders").getJSONObject(0).getString("k")
+        Engine.change("plan", JSONObject().put("k", k).put("v", 0))
+        val after = Engine.get("plan").getJSONObject("planner")
+        assertTrue(after.optBoolean("edited"))
+        assertTrue(after.getJSONObject("yours").getString("text") != before.getJSONObject("yours").getString("text"))
+    }
+
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun subSheet() = page("native-plan-sub", sheet = true, figures = {
+        val key = Engine.get("plan").getJSONObject("subs").getJSONArray("list").getJSONObject(0).getString("key")
+        Engine.get("sub", JSONObject().put("key", key))
+    }) { SubSheet(it, {}, {}) { _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun moveSheet() = page("native-plan-move", sheet = true, figures = {
+        val goals = Engine.get("plan").getJSONObject("goals").getJSONArray("list")
+        assumeTrue("the demo has no goals", goals.length() > 0)
+        Engine.get("goalMove", JSONObject().put("key", goals.getJSONObject(0).getString("id")))
+    }) { MoveSheet(it) { _, _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    @Test fun activity() = page("native-activity", figures = { Engine.get("activity") }) { ActivityScreen(it, JSONObject(), {}) { _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Test fun activityFiltered() = page("native-activity-food", dark = true, figures = { Engine.get("activity", JSONObject().put("f", "out").put("q", "swiggy")) }) {
+        ActivityScreen(it, JSONObject().put("f", "out").put("q", "swiggy"), {}) { _, _ -> }
+    }
+
+    @Config(qualifiers = "w411dp-h3400dp-xxhdpi")
+    @Test fun rewards() {
+        var search: JSONObject? = null
+        page("native-rewards", figures = {
+            val a = JSONObject().put("q", "Swiggy order 600")
+            search = Engine.get("rewSearch", a).put("q", "Swiggy order 600").put("args", a)
+            Engine.get("rewards")
+        }) { RewardsScreen(it, search, {}, {}) { _, _ -> } }
+    }
+
+    @Config(qualifiers = "w411dp-h3400dp-xxhdpi")
+    @Test fun trips() = page("native-trips", figures = { Engine.get("trips") }) { TripsScreen(it, { _, _ -> }, {}) { _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    @Test fun settings() = page("native-settings", figures = { Engine.get("settings") }) {
+        SettingsScreen(it, FakeHost, "you@example.com", true, {}, {}, {}, {}, {}) { _, _ -> }
+    }
+
+    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    @Test fun settingsDark() = page("native-settings-dark", dark = true, figures = { Engine.get("settings") }) {
+        SettingsScreen(it, FakeHost, "you@example.com", false, {}, {}, {}, {}, {}) { _, _ -> }
+    }
+
+    private object FakeHost : SettingsHost {
+        override val look = "auto"
+        override fun setLook(t: String) {}
+        override fun lockAvailable() = true
+        override fun lockOn() = true
+        override fun setLock(on: Boolean, done: (Boolean, String?) -> Unit) {}
+        override fun lockAfter() = 60
+        override fun setLockAfter(seconds: Int) {}
+        override fun hideRecents() = false
+        override fun setHideRecents(on: Boolean) {}
+        override fun testAlert() = "shown"
+        override fun openNotificationSettings() {}
+        override fun share(name: String, text: String) {}
+        override fun version() = "test"
     }
 }

@@ -127,7 +127,7 @@ fun CardSheet(d: JSONObject, open: (String) -> Unit, web: (String) -> Unit) {
             Chip("Payments", false) { open("payments:$key") }
             Chip(if (d.optBoolean("hasLimit")) "Edit limit" else "Add limit", false) { open("limit:$key") }
             if (d.optBoolean("canEditBill")) Chip(if (d.optBoolean("hasOverride")) "Edit bill" else "Bill differs?", false) { open("stmt:$key") }
-            Chip("Transactions", false) { web("activity") }
+            Chip("Transactions", false) { web("activity?card=$key") }
             Chip("Edit card", false) { web("cards?sheet=editcard:$key") }
         }
         if (d.s("source").isNotEmpty()) Text(d.s("source"), style = Type.small, color = p.ink3, modifier = Modifier.padding(top = S.l))

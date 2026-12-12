@@ -58,7 +58,7 @@ class Bridge(private val act: MainActivity) {
 
     /* alerts */
     @JavascriptInterface fun notifInfo(): String = Notifier.info(act).toString()
-    @JavascriptInterface fun testNotification(): String = if (!trusted) "" else onUi("") { Notifier.test(act) }
+    @JavascriptInterface fun testNotification(): String = if (!trusted) "" else onUi("") { Notifier.test(act) { act.askNotificationPermission() } }
     @JavascriptInterface fun openNotificationSettings() { ui { Notifier.openAppSettings(act) } }
 
     /* bank SMS (Sms.kt): "granted" | "ask" | "blocked"; asking; the bank messages since a moment */

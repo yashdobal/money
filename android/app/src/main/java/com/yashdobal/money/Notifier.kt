@@ -60,12 +60,12 @@ object Notifier {
      * after that it won't ask again, so Settings opens instead.
      *   "shown" · "asking" (the answer arrives later) · "settings:permission" · "settings:off" · "settings:channel"
      */
-    fun test(act: MainActivity): String {
+    fun test(act: Activity, ask: () -> Unit): String {
         if (!permitted(act)) {
             val canAsk = !Prefs.askedNotif(act) || ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.POST_NOTIFICATIONS)
             if (canAsk) {
                 Prefs.setAskedNotif(act)
-                act.askNotificationPermission()
+                ask()
                 return "asking"
             }
             openAppSettings(act)

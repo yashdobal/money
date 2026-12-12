@@ -42,6 +42,14 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     /** Spending, for the month picked ("" = the latest). */
     var spend by mutableStateOf<Spend?>(null); private set
     var cards by mutableStateOf<CardsView?>(null); private set
+    /** The other pages (plan, activity, rewards, trips, settings), worked out once opened and again after each change. */
+    var pages by mutableStateOf<Map<String, JSONObject>>(emptyMap()); private set
+    private val opened = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    /** Which salary Plan shows ("" lets it choose), and what Activity is filtered by. */
+    var planView = ""; private set
+    var actArgs by mutableStateOf(JSONObject()); private set
+    /** The Rewards search and its answer (null: nothing asked). */
+    var rewSearch by mutableStateOf<JSONObject?>(null); private set
     /** Goes up each time the figures are worked out again, so open sheets read theirs again. */
     var version by mutableStateOf(0); private set
     private var spendYm = ""
@@ -81,8 +89,73 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
         today = t
         spend = sp
         cards = cd
+        val more = withContext(Dispatchers.Default) { opened.toList().associateWith { page(it) }.filterValues { it != null }.mapValues { it.value!! } }
+        pages = more
+        rewSearch?.optJSONObject("args")?.let { a -> runCatching { withContext(Dispatchers.Default) { searchOf(a) } }.onSuccess { rewSearch = it } }
         version++
     }
+
+    private fun argsOf(name: String): JSONObject = when (name) {
+        "plan" -> JSONObject().put("view", planView)
+        "activity" -> actArgs
+        else -> JSONObject()
+    }
+    private fun page(name: String): JSONObject? = runCatching { Engine.get(name, argsOf(name)) }.getOrNull()
+    private fun searchOf(a: JSONObject): JSONObject = Engine.get("rewSearch", a).put("q", a.optString("q")).put("args", a)
+
+    /** A page opened (plan, activity, rewards, trips, settings): worked out now if it isn't yet. */
+    fun open(name: String) = viewModelScope.launch {
+        opened.add(name)
+        if (pages[name] == null) refreshPage(name)
+    }
+    private suspend fun refreshPage(name: String) {
+        val v = withContext(Dispatchers.Default) { page(name) } ?: return
+        pages = pages + (name to v)
+    }
+
+    /** Any screen's figures by name and args (the sheets); null if it can't be worked out. */
+    suspend fun screen(name: String, args: JSONObject = JSONObject()): JSONObject? =
+        runCatching { withContext(Dispatchers.Default) { Engine.get(name, args) } }.getOrNull()
+
+    /** Plan: the other salary; a slider moving (shown at once, saved when you let go); and let go. */
+    fun setPlanView(v: String) = viewModelScope.launch { planView = v; refreshPage("plan") }
+    fun planDrag(k: String, v: Double) = viewModelScope.launch {
+        withContext(Dispatchers.Default) { runCatching { Engine.change("plan", JSONObject().put("k", k).put("v", v).put("view", planView)) } }
+        refreshPage("plan")
+    }
+    fun planSet(k: String, v: Double) = change("plan", JSONObject().put("k", k).put("v", v).put("view", planView))
+
+    /** Activity with these filters ("seq" set: from elsewhere, so the search box takes the new words). */
+    fun activity(a: JSONObject, fromElsewhere: Boolean = false) = viewModelScope.launch {
+        actArgs = if (fromElsewhere) JSONObject(a.toString()).put("seq", System.nanoTime()) else a
+        opened.add("activity")
+        refreshPage("activity")
+    }
+
+    /** "Which card for…?" (null clears it). */
+    fun rewAsk(a: JSONObject?) = viewModelScope.launch {
+        rewSearch = if (a == null) null else runCatching { withContext(Dispatchers.Default) { searchOf(a) } }.getOrNull()
+    }
+
+    /** Every transaction as CSV: the file's name and its text. */
+    suspend fun csv(): Pair<String, String>? = screen("csv")?.let { it.optString("name") to it.optString("text") }
+
+    /** Asks the collector to read Gmail now, then loads what came in. */
+    fun readEmails() = viewModelScope.launch {
+        if (Store.isDemo) { say("The demo doesn't check email"); return@launch }
+        say("Asking the collector to check Gmail…")
+        try {
+            val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: return@launch
+            val r = withContext(Dispatchers.IO) { Supabase.call("POST", "/functions/v1/app", JSONObject().put("action", "refresh").toString(), token = s.accessToken) }
+            if (!r.ok) { say("Couldn't reach the collector: ${r.error()}", "alert"); return@launch }
+            feed = "Checking Gmail…"; feedTone = "warn"
+            kotlinx.coroutines.delay(30_000)
+            refresh(quiet = false)
+        } catch (e: Offline) { say("You're offline. Try again when you're back online.", "warn") }
+        catch (e: Exception) { say("Couldn't reach the collector: ${e.message}", "alert") }
+    }
+
+    fun signOut() = viewModelScope.launch { signedOut(null) }
 
     /** A sheet's figures from the engine ("card", "payments", "cardForms" with {key}); null if it can't be worked out. */
     suspend fun sheet(name: String, key: String): JSONObject? =
@@ -117,7 +190,7 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
         done(AddResult(null, ""))
         screens()
         withContext(Dispatchers.Default) { pushWidget() }
-        say(r.optString("toast"))
+        r.optString("toast").let { if (it.isNotEmpty()) say(it) }
         send(r)
     }
 
@@ -266,6 +339,6 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun signedOut(why: String?) {
         withContext(Dispatchers.IO) { Account.signedOut(c); Store.forget(c) }
-        today = null; spend = null; cards = null; phase = Phase.SignedOut; signInError = why; feed = ""
+        today = null; spend = null; cards = null; pages = emptyMap(); opened.clear(); rewSearch = null; phase = Phase.SignedOut; signInError = why; feed = ""
     }
 }

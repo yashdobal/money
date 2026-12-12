@@ -8,7 +8,7 @@
 //!   loadFixture(json, now)   the made-up demo (tools/demo/demo-fixture.json), for the demo build and tests
 //!   screen(name, args)       a screen's JSON (see views.rs); errors come back as {error}
 //!   act(name, args)          a change ("add": add a payment; "saved": the save went through, args {version};
-//!                            "pending": nothing, only what's still to save; the card actions in cards.rs act()). Back:
+//!                            "pending": nothing, only what's still to save; the card actions in cards.rs act(), Plan's in plan.rs act()). Back:
 //!                            {toast} or {error, field}, plus what the app sends to your account —
 //!                            save: {settings, baseVersion} | null (POST the app function, action "save") and
 //!                            writes: [{method, path, body, prefer}] (Supabase REST, for notes and payee rules)
@@ -18,6 +18,8 @@ use money_core::{shape, Engine};
 use serde_json::{json, Value};
 
 pub mod cards;
+pub mod pages;
+pub mod plan;
 pub mod views;
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
@@ -103,7 +105,7 @@ fn act_on(e: &mut Engine, name: &str, args: &Value) -> Value {
         }
         // nothing changes: what's still to save comes back
         "pending" => json!({ "ok": true }),
-        _ => cards::act(e, name, args).unwrap_or_else(|| json!({ "error": format!("no action called {}", name), "field": "" })),
+        _ => cards::act(e, name, args).or_else(|| plan::act(e, name, args)).or_else(|| pages::act(e, name, args)).unwrap_or_else(|| json!({ "error": format!("no action called {}", name), "field": "" })),
     };
     let writes: Vec<Value> = std::mem::take(&mut e.outbox).iter().map(write_call).collect();
     out["writes"] = Value::Array(writes);
@@ -291,6 +293,122 @@ mod tests {
         assert_eq!(get("card", json!({ "key": "miles" }))["overdue"], true);
         println!("{}", serde_json::to_string_pretty(&get("cards", json!({}))).unwrap());
         println!("{}", serde_json::to_string_pretty(&get("card", json!({ "key": "orbit" }))).unwrap());
+    }
+
+    /// Plan on the demo: the planner, flow, calendar, goals, EMIs and subscriptions; a slider moves the split, a goal
+    /// takes money, a subscription can be added and taken off.
+    #[test]
+    fn plan_on_the_demo() {
+        let _t = turn();
+        load_fixture(&fixture(), AT);
+        let p = get("plan", json!({}));
+        assert!(p.get("error").is_none(), "{}", p);
+        let pl = &p["planner"];
+        assert_eq!(pl["setUp"], false, "the demo has a take-home");
+        assert_eq!(pl["sliders"].as_array().unwrap().len(), 3);
+        assert_eq!(p["calendar"]["days"].as_array().unwrap().len(), 35);
+        let sip0 = pl["sliders"][1]["v"].as_f64().unwrap();
+        let r = doit("plan", json!({ "k": "sip", "v": sip0 + 1000.0 }));
+        assert!(r.get("error").is_none(), "{}", r);
+        assert!(!r["save"].is_null());
+        let p2 = get("plan", json!({}));
+        assert_eq!(p2["planner"]["sliders"][1]["v"].as_f64().unwrap(), sip0 + 1000.0);
+        assert_eq!(p2["planner"]["edited"], true);
+        doit("planReset", json!({}));
+        assert_eq!(get("plan", json!({}))["planner"]["edited"], false);
+        // the other salary, kept by the phone
+        if pl["views"].is_array() {
+            let n = get("plan", json!({ "view": "next" }));
+            assert_eq!(n["planner"]["view"], "next");
+        }
+        // goals
+        let r = doit("addGoal", json!({ "name": "Laptop", "target": "120000", "start": "0", "date": "2027-12-01", "prio": "2" }));
+        assert_eq!(r["toast"], "Goal added", "{}", r);
+        let gl = get("plan", json!({}))["goals"]["list"].clone();
+        let g = gl.as_array().unwrap().iter().find(|g| g["name"] == "Laptop").unwrap().clone();
+        let mv = get("goalMove", json!({ "key": g["id"] }));
+        assert_eq!(mv["name"], "Laptop");
+        assert_eq!(doit("move", json!({ "goal": g["id"], "amount": "5000", "date": mv["today"] }))["toast"], "Moved");
+        assert!(doit("addGoal", json!({ "name": "", "target": "x" })).get("error").is_some());
+        // subscriptions
+        let r = doit("saveSub", json!({ "name": "Streamy", "amount": "199", "every": "month", "first": "2026-12-20", "on": "bank" }));
+        assert_eq!(r["toast"], "Subscription added", "{}", r);
+        let subs = get("plan", json!({}))["subs"].clone();
+        let s = subs["list"].as_array().unwrap().iter().find(|s| s["name"] == "Streamy").unwrap().clone();
+        let one = get("sub", json!({ "key": s["key"] }));
+        assert!(one["mine"].is_string(), "{}", one);
+        assert!(get("subForm", json!({ "key": one["mine"] }))["name"] == "Streamy");
+        for x in subs["list"].as_array().unwrap() {
+            let one = get("sub", json!({ "key": x["key"] }));
+            assert!(one.get("error").is_none() && one.get("gone").is_none(), "{}", one);
+        }
+        println!("{}", serde_json::to_string_pretty(&p).unwrap());
+    }
+
+    /// Activity, Rewards, Trips and Settings on the demo: each screen and its sheets open, and their changes work.
+    #[test]
+    fn other_pages_on_the_demo() {
+        let _t = turn();
+        load_fixture(&fixture(), AT);
+        // Activity: filters, a search, a day at a time
+        let a = get("activity", json!({}));
+        assert!(a.get("error").is_none(), "{}", a);
+        assert!(a["n"].as_u64().unwrap() > 60 && a["more"].is_string(), "{}", a["n"]);
+        let rows: usize = a["days"].as_array().unwrap().iter().map(|d| d["rows"].as_array().unwrap().len()).sum();
+        assert_eq!(rows, 60);
+        let inn = get("activity", json!({ "f": "in", "limit": 1000 }));
+        assert!(inn["days"].as_array().unwrap().iter().all(|d| d["rows"].as_array().unwrap().iter().all(|r| r["tone"] == "pos")));
+        let swig = get("activity", json!({ "q": "swiggy" }));
+        assert!(swig["n"].as_u64().unwrap() >= 1);
+        assert_eq!(get("activity", json!({ "cat": "Food" }))["active"][0]["label"], "Food");
+        // Rewards
+        let r = get("rewards", json!({}));
+        assert!(r.get("error").is_none(), "{}", r);
+        if let Some(rows) = r["month"]["rows"].as_array() { for x in rows { let c = get("rewCard", json!({ "key": x["g"] })); assert!(c.get("gone").is_none(), "{}", c); } }
+        if let Some(rows) = r["wallet"]["rows"].as_array() {
+            for x in rows { let p = get("pts", json!({ "key": x["g"] })); assert!(p.get("gone").is_none(), "{}", p); }
+            if let Some(g) = rows.first().map(|x| x["g"].clone()) {
+                assert_eq!(doit("ptsBalance", json!({ "g": g, "amount": "12500" }))["toast"], "Balance saved");
+                assert_eq!(doit("ptsBalance", json!({ "g": g, "amount": "lots" }))["field"], "amount");
+            }
+        }
+        let q = get("rewSearch", json!({ "q": "Swiggy order 600" }));
+        assert!(q.get("error").is_none() && !q["understood"].as_str().unwrap().is_empty(), "{}", q);
+        assert!(q["answer"]["head"].is_string() || q["answer"]["card"].is_string(), "{}", q["answer"]);
+        let q2 = get("rewSearch", json!({ "q": "Swiggy order 600", "amt": 2000, "online": false }));
+        assert_eq!(q2["sp"]["amt"], 2000.0);
+        assert_eq!(doit("setRew", json!({ "k": "prime", "v": false }))["toast"], "");
+        assert_eq!(get("rewards", json!({}))["prefs"]["prime"], false);
+        // Trips
+        let t = get("trips", json!({}));
+        assert!(t.get("error").is_none(), "{}", t);
+        let n0 = t["trip"]["nights"].as_i64().unwrap();
+        doit("setTrip", json!({ "k": "nights", "v": n0 + 1 }));
+        assert_eq!(get("trips", json!({}))["trip"]["nights"].as_i64().unwrap(), n0 + 1);
+        for x in t["best"]["rows"].as_array().unwrap().iter().chain(t["get"]["rows"].as_array().unwrap()) {
+            let c = get("tripCard", json!({ "key": x["id"] }));
+            assert!(c.get("gone").is_none(), "{}", c);
+        }
+        assert!(get("tripForms", json!({}))["everyday"].is_string());
+        assert_eq!(doit("tripIncome", json!({ "amount": "1800000" }))["toast"], "Saved");
+        doit("resetTrip", json!({}));
+        assert_eq!(get("trips", json!({}))["trip"]["touched"], false);
+        // Settings
+        let s = get("settings", json!({}));
+        assert!(s.get("error").is_none(), "{}", s);
+        let b = get("balances", json!({}));
+        if let Some(p) = b["parts"].as_array().and_then(|p| p.first()) {
+            let r = doit("setBalances", json!({ "values": { p["key"].as_str().unwrap(): "45000" } }));
+            assert!(r["toast"].as_str().unwrap().ends_with("balance set"), "{}", r);
+        }
+        assert!(doit("setBalances", json!({ "values": {} })).get("error").is_some());
+        assert!(get("csv", json!({}))["text"].as_str().unwrap().lines().count() > 10);
+        let rules = get("rules", json!({}));
+        if let Some(r0) = rules["rules"].as_array().and_then(|r| r.first()) {
+            let r = doit("delRule", json!({ "pattern": r0["pattern"] }));
+            assert_eq!(r["toast"], "Rule removed");
+        }
+        println!("{}", serde_json::to_string_pretty(&json!({ "rewards": r, "search": q, "trips": t, "settings": s })).unwrap());
     }
 
     #[test]
