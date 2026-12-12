@@ -24,6 +24,13 @@ import com.yashdobal.money.ui.CardSheet
 import com.yashdobal.money.ui.CardsScreen
 import com.yashdobal.money.ui.parseCards
 import com.yashdobal.money.ui.ActivityScreen
+import com.yashdobal.money.ui.AddCardSheet
+import com.yashdobal.money.ui.BankSheet
+import com.yashdobal.money.ui.EditCardSheet
+import com.yashdobal.money.ui.NetSheet
+import com.yashdobal.money.ui.SalarySheet
+import com.yashdobal.money.ui.SetupSheet
+import com.yashdobal.money.ui.TxSheet
 import com.yashdobal.money.ui.MoveSheet
 import com.yashdobal.money.ui.PlanActions
 import com.yashdobal.money.ui.PlanScreen
@@ -360,4 +367,33 @@ class NativeScreensTest {
         override fun share(name: String, text: String) {}
         override fun version() = "test"
     }
+
+    /* ---------------- the last forms ---------------- */
+
+    private fun firstTx(f: String): String = Engine.get("activity", JSONObject().put("f", f).put("limit", 1000))
+        .getJSONArray("days").getJSONObject(0).getJSONArray("rows").getJSONObject(0).getString("id")
+
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    @Test fun txCard() = page("native-tx", sheet = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("cards"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }) {} }
+
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    @Test fun txBank() = page("native-tx-bank", sheet = true, dark = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("bank"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }) {} }
+
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    @Test fun addCard() = page("native-addcard", sheet = true, figures = { Engine.get("addCardForm") }) { AddCardSheet(it) { _, _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h2400dp-xxhdpi")
+    @Test fun editCard() = page("native-editcard", sheet = true, figures = { Engine.get("editCard", JSONObject().put("key", "orbit")) }) { EditCardSheet(it, { _, _, _ -> }) { _, _ -> null } }
+
+    @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
+    @Test fun salary() = page("native-salary", sheet = true, figures = { Engine.get("salary") }) { SalarySheet(it, { _, _ -> }, { _, _ -> }) {} }
+
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun setup() = page("native-setup", sheet = true, figures = { Engine.get("setup") }) { SetupSheet(it, {}, { null }) { _, _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun net() = page("native-net", sheet = true, figures = { Engine.get("net") }) { NetSheet(it) {} }
+
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Test fun bank() = page("native-bank", sheet = true, dark = true, figures = { Engine.get("bank") }) { BankSheet(it) }
 }

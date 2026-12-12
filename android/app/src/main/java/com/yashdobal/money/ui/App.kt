@@ -69,6 +69,9 @@ enum class Place(val label: String, val icon: String, val route: String, val nat
 }
 private val BAR = listOf(Place.Today, Place.Spend, Place.Add, Place.Cards, Place.Plan)
 private val MORE = listOf(Place.Activity, Place.Rewards, Place.Trips, Place.Settings)
+/** The sheets drawn natively; any other opens as the web page. */
+private val NATIVE_SHEETS = setOf("add", "explain", "card", "payments", "pay", "limit", "stmt", "goal", "move", "sub", "subform", "rewcard", "pts",
+    "tripcard", "tripincome", "tripspend", "rules", "balances", "tx", "addcard", "editcard", "salary", "fixed", "setup", "net", "bank")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +80,17 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
     var place by rememberSaveable { mutableStateOf(Place.Today) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    /** A sheet by its website name ("salary", "tx:123", "editcard:miles", …): native, or the web page if it isn't. */
+    fun openSheet(name: String, from: String = "today") {
+        val n = if (name == "balance") "balances" else name
+        val kind = n.substringBefore(':')
+        if (kind in NATIVE_SHEETS) sheet = n else host.openWeb("$from?sheet=$name")
+    }
+    /** A web route ("plan?sheet=salary"): its sheet natively when there's one. */
+    fun web(r: String) {
+        if (r.contains("?sheet=")) openSheet(r.substringAfter("?sheet="), r.substringBefore('?')) else host.openWeb(r)
+    }
 
     /** Where a link inside a screen goes: "cards:miles", "sheet:net", "activity", "activity?q=netflix", … */
     fun go(to: String) {
@@ -92,7 +106,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
             }
             head == "activity" -> { m.activity(JSONObject(), fromElsewhere = true); place = Place.Activity }
             to == "sheet:add" -> sheet = "add"
-            head == "sheet" -> host.openWeb("today?sheet=" + to.substringAfter(':'))
+            head == "sheet" -> openSheet(to.substringAfter(':'))
             head == "today" || to.isEmpty() -> place = Place.Today
             head == "cards" && to.contains(':') -> { place = Place.Cards; sheet = "card:" + to.substringAfter(':') }
             else -> {
@@ -113,9 +127,8 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
         when {
             r == "today" -> {}
             r == "today?sheet=add" -> sheet = "add"
-            r.startsWith("today?") -> host.openWeb(r)
             r.startsWith("activity?") -> go(r)
-            r.contains("?sheet=") -> host.openWeb(r)
+            r.contains("?sheet=") -> { r.substringBefore('?').let { pl -> Place.entries.firstOrNull { it.route == pl && it.native }?.let { place = it } }; web(r) }
             else -> go(r.substringBefore('?'))
         }
     }
@@ -152,20 +165,20 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                 }
                                 Place.Spend -> {
                                     val sp = m.spend
-                                    if (sp != null) SpendScreen(sp, { ym -> m.pickMonth(ym) }) { id -> host.openWeb("today?sheet=tx:$id") }
+                                    if (sp != null) SpendScreen(sp, { ym -> m.pickMonth(ym) }) { id -> sheet = "tx:$id" }
                                     else Problem(m.problem ?: "Loading your figures…")
                                 }
                                 Place.Cards -> {
                                     val cv = m.cards
-                                    if (cv != null) CardsScreen(cv, open = { sheet = it }, addCard = { host.openWeb("cards?sheet=addcard") }) { n, a -> m.change(n, a) }
+                                    if (cv != null) CardsScreen(cv, open = { sheet = it }, addCard = { sheet = "addcard" }) { n, a -> m.change(n, a) }
                                     else Problem(m.problem ?: "Loading your figures…")
                                 }
                                 Place.Plan -> Page(m, "plan") { d ->
                                     PlanScreen(d, PlanActions(drag = m::planDrag, set = m::planSet, view = m::setPlanView,
-                                        change = { n, a -> m.change(n, a.put("view", m.planView)) }, open = { sheet = it }, web = host::openWeb))
+                                        change = { n, a -> m.change(n, a.put("view", m.planView)) }, open = { sheet = it }, web = ::web))
                                 }
                                 Place.Activity -> Page(m, "activity") { d ->
-                                    ActivityScreen(d, m.actArgs, { a -> m.activity(a) }) { id, sms -> host.openWeb("today?sheet=" + (if (sms) "sms:" else "tx:") + id) }
+                                    ActivityScreen(d, m.actArgs, { a -> m.activity(a) }) { id, sms -> if (sms) host.openWeb("today?sheet=sms:$id") else sheet = "tx:$id" }
                                 }
                                 Place.Rewards -> Page(m, "rewards") { d ->
                                     RewardsScreen(d, m.rewSearch, { a -> m.rewAsk(a) }, open = { sheet = it }) { n, a -> m.change(n, a) }
@@ -174,7 +187,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                     TripsScreen(d, { k, v -> m.change("setTrip", JSONObject().put("k", k).put("v", v ?: JSONObject.NULL)) }, open = { sheet = it }) { n, a -> m.change(n, a) }
                                 }
                                 Place.Settings -> Page(m, "settings") { d ->
-                                    SettingsScreen(d, host, m.email, com.yashdobal.money.core.Store.isDemo, open = { sheet = it }, web = host::openWeb,
+                                    SettingsScreen(d, host, m.email, com.yashdobal.money.core.Store.isDemo, open = { sheet = it }, web = ::web,
                                         csv = { scope.launch { m.csv()?.let { (n, t) -> host.share(n, t) } ?: m.say("Couldn't make the file", "alert") } },
                                         readEmails = { m.readEmails() }, signOut = { m.signOut() }, say = { t, tone -> m.say(t, tone) })
                                 }
@@ -203,35 +216,52 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                         val sh = sheet!!
                         val kind = sh.substringBefore(':'); val key = sh.substringAfter(':', "")
                         // a form that worked closes its sheet (or goes back to the card)
-                        val save: Save = { n, a, done -> m.change(n, a) { r -> if (r.error == null) sheet = if (kind in listOf("pay", "limit", "stmt")) "card:$key" else null; done(r) } }
-                        val act: (String, JSONObject) -> Unit = { n, a -> m.change(n, a) }
+                        val save: Save = { n, a, done -> m.change(n, a) { r ->
+                            if (r.error == null) sheet = when (kind) { "pay", "limit", "stmt" -> "card:$key"; "fixed" -> "salary"; else -> null }
+                            done(r)
+                        } }
+                        val act: (String, JSONObject) -> Unit = { n, a -> m.change(n, a) { r -> r.error?.let { m.say(it, "alert") } } }
+                        // a change that's the sheet's last word (deleting, marking reversed) closes it
+                        val actClose: (String, JSONObject) -> Unit = { n, a -> m.change(n, a) { r -> if (r.error == null) sheet = null else m.say(r.error, "alert") } }
                         val screen = when (kind) {
                             "card" -> "card"; "payments" -> "payments"; "pay", "limit", "stmt" -> "cardForms"
                             "move" -> "goalMove"; "sub" -> "sub"; "subform" -> "subForm"; "rewcard" -> "rewCard"; "pts" -> "pts"
                             "tripcard" -> "tripCard"; "tripincome", "tripspend" -> "tripForms"; "rules" -> "rules"; "balances" -> "balances"
+                            "tx" -> "tx"; "addcard" -> "addCardForm"; "editcard" -> "editCard"; "salary" -> "salary"; "setup" -> "setup"; "net" -> "net"; "bank" -> "bank"
                             else -> null
                         }
                         // the sheets read their figures again after each change (m.version)
                         var d by remember(sh) { mutableStateOf<JSONObject?>(null) }
-                        LaunchedEffect(sh, m.version) { if (screen != null) d = m.sheet(screen, key) }
+                        LaunchedEffect(sh, m.version) {
+                            if (screen == "setup") d = m.screen("setup", JSONObject().put("text", key))?.put("text", key)
+                            else if (screen != null) d = m.sheet(screen, key)
+                        }
                         val dd = d
                         when {
                             kind == "goal" -> GoalSheet(save)
+                            kind == "fixed" -> FixedSheet(save)
                             dd == null -> Loading()
                             dd.optBoolean("gone") -> SheetBody("Not there any more") { Note("This was changed or removed.") }
-                            kind == "card" -> CardSheet(dd, open = { sheet = it }) { r -> if (r.startsWith("activity")) go(r) else { sheet = null; host.openWeb(r) } }
+                            kind == "card" -> CardSheet(dd, open = { sheet = it }) { r -> if (r.startsWith("activity")) go(r) else web(r) }
                             kind == "payments" -> PaymentsSheet(dd) { n, a -> m.change(n, a) }
                             kind in listOf("pay", "limit", "stmt") -> CardForm(kind, key, dd, save)
                             kind == "move" -> MoveSheet(dd, save)
-                            kind == "sub" -> SubSheet(dd, open = { r -> if (r.startsWith("activity")) go(r) else sheet = r }, web = { r -> sheet = null; host.openWeb(r) }, act = act)
+                            kind == "sub" -> SubSheet(dd, open = { r -> if (r.startsWith("activity")) go(r) else sheet = r }, web = { r -> web(r) }, act = act)
                             kind == "subform" -> SubFormSheet(dd, save) { id -> m.change("delSub", JSONObject().put("id", id)) { r -> if (r.error == null) sheet = null } }
-                            kind == "rewcard" -> RewCardSheet(dd) { id -> sheet = null; host.openWeb("today?sheet=tx:$id") }
+                            kind == "rewcard" -> RewCardSheet(dd) { id -> sheet = "tx:$id" }
                             kind == "pts" -> PtsSheet(dd, save)
                             kind == "tripcard" -> TripCardSheet(dd, save)
                             kind == "tripincome" -> TripIncomeSheet(dd, save)
                             kind == "tripspend" -> TripSpendSheet(dd, save)
                             kind == "rules" -> RulesSheet(dd, act)
                             kind == "balances" -> BalancesSheet(dd, save)
+                            kind == "tx" -> TxSheet(dd, save, actClose) { url -> host.openUrl(url) }
+                            kind == "addcard" -> AddCardSheet(dd, save)
+                            kind == "editcard" -> EditCardSheet(dd, save) { st, du -> m.screen("nextBill", JSONObject().put("stmt", st).put("due", du)) }
+                            kind == "salary" -> SalarySheet(dd, { k, v -> act("setSalary", JSONObject().put("k", k).put("v", v)) }, act) { sheet = it }
+                            kind == "setup" -> SetupSheet(dd, open = { sheet = it }, query = { t -> m.screen("setup", JSONObject().put("text", t)) }, save = save)
+                            kind == "net" -> NetSheet(dd) { sheet = it }
+                            kind == "bank" -> BankSheet(dd)
                         }
                     }
                 }

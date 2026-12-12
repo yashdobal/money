@@ -18,6 +18,7 @@ use money_core::{shape, Engine};
 use serde_json::{json, Value};
 
 pub mod cards;
+pub mod forms;
 pub mod pages;
 pub mod plan;
 pub mod views;
@@ -105,7 +106,7 @@ fn act_on(e: &mut Engine, name: &str, args: &Value) -> Value {
         }
         // nothing changes: what's still to save comes back
         "pending" => json!({ "ok": true }),
-        _ => cards::act(e, name, args).or_else(|| plan::act(e, name, args)).or_else(|| pages::act(e, name, args)).unwrap_or_else(|| json!({ "error": format!("no action called {}", name), "field": "" })),
+        _ => cards::act(e, name, args).or_else(|| plan::act(e, name, args)).or_else(|| pages::act(e, name, args)).or_else(|| forms::act(e, name, args)).unwrap_or_else(|| json!({ "error": format!("no action called {}", name), "field": "" })),
     };
     let writes: Vec<Value> = std::mem::take(&mut e.outbox).iter().map(write_call).collect();
     out["writes"] = Value::Array(writes);
@@ -427,5 +428,80 @@ mod tests {
         assert!(load_rows("not json", 0).contains("error"));
         load_fixture(&fixture(), AT);
         assert!(screen("nope", "{}").contains("error"));
+    }
+
+    /// The last forms on the demo: a transaction's sheet, cards, salary, banks and cards, where you stand.
+    #[test]
+    fn forms_on_the_demo() {
+        let _t = turn();
+        load_fixture(&fixture(), AT);
+        // a transaction: its sheet, a new category with a rule, then back
+        let a = get("activity", json!({ "f": "cards", "limit": 1000 }));
+        let id = a["days"][0]["rows"][0]["id"].as_str().unwrap().to_string();
+        let t = get("tx", json!({ "key": id }));
+        assert_eq!(t["mode"], "edit", "{}", t);
+        assert!(t["cats"].as_array().unwrap().len() > 5 && t["head"]["amount"].as_str().unwrap().contains('₹'));
+        let r = doit("txSave", json!({ "id": id, "what": "spend", "cat": "Health", "always": false, "note": "for the test" }));
+        assert!(r.get("error").is_none() && r["toast"] == "Saved", "{}", r);
+        assert_eq!(get("tx", json!({ "key": id }))["cat"], "Health");
+        // reversed, then undone
+        let r = doit("reverse", json!({ "id": id }));
+        assert!(r.get("error").is_none(), "{}", r);
+        let rev = get("tx", json!({ "key": id }));
+        assert!(rev["mode"] == "rev" || rev["rev"]["on"] == true, "{}", rev);
+        doit("unreverse", json!({ "id": id }));
+        assert_eq!(get("tx", json!({ "key": id }))["mode"], "edit");
+        assert_eq!(get("tx", json!({ "key": "nope" }))["gone"], true);
+        // a manual payment can be deleted
+        assert_eq!(get("tx", json!({ "key": "m-demo-1" }))["canDelete"], true);
+        doit("delTx", json!({ "id": "m-demo-1" }));
+        assert_eq!(get("tx", json!({ "key": "m-demo-1" }))["gone"], true);
+        // cards: add one, then edit it
+        let f = get("addCardForm", json!({}));
+        assert!(f["known"]["HDFC"].as_array().unwrap().len() > 0);
+        let bad = doit("addCard", json!({ "bank": "HDFC", "name": "", "last4": "12", "stmt": "", "due": "20" }));
+        assert!(bad["error"].is_string(), "{}", bad);
+        let r = doit("addCard", json!({ "bank": "HDFC", "name": "Test Card", "last4": "9876", "net": "Visa", "stmt": "12", "due": "20", "isNew": true, "limit": "100000" }));
+        assert!(r.get("error").is_none(), "{}", r);
+        let cards = get("cards", json!({}));
+        let g = cards.to_string();
+        assert!(g.contains("Test Card"), "the new card is listed");
+        let su = get("setup", json!({}));
+        let key = su["list"].as_array().unwrap().iter().find(|x| x["title"] == "Test Card").map(|x| x["key"].as_str().unwrap().to_string()).expect("in banks and cards");
+        let ed = get("editCard", json!({ "key": key }));
+        assert_eq!(ed["name"], "Test Card");
+        assert!(get("nextBill", json!({ "stmt": "12", "due": "20" }))["text"].as_str().unwrap().starts_with("Next bill on"));
+        let mut e2 = ed.clone();
+        e2["g"] = json!(key); e2["name"] = json!("Test Card 2"); e2["more"] = json!("5555");
+        let r = doit("editCard", e2);
+        assert!(r.get("error").is_none(), "{}", r);
+        assert_eq!(get("editCard", json!({ "key": key }))["numbers"].as_array().unwrap().len(), 2);
+        // salary: a field, the split, a fixed payment and its removal
+        let sa = get("salary", json!({}));
+        assert!(sa["take"].as_str().unwrap().starts_with("Take-home"), "{}", sa);
+        let r = doit("setSalary", json!({ "k": "rule.savings", "v": "15" }));
+        assert!(r.get("error").is_none(), "{}", r);
+        assert_eq!(get("salary", json!({}))["values"]["rule.savings"], "15");
+        assert!(doit("setSalary", json!({ "k": "rule.from", "v": "soon" }))["error"].is_string());
+        let n0 = sa["fixed"].as_array().unwrap().len();
+        let r = doit("addFixed", json!({ "name": "Laptop EMI", "amount": "5000", "n": "3", "due": "2027-01-05", "from": "pay" }));
+        assert!(r.get("error").is_none(), "{}", r);
+        assert_eq!(get("salary", json!({}))["fixed"].as_array().unwrap().len(), n0 + 3);
+        doit("delFixed", json!({ "i": n0 }));
+        assert_eq!(get("salary", json!({}))["fixed"].as_array().unwrap().len(), n0 + 2);
+        // a setup: pasted JSON and base64url both read
+        let setup = json!({ "profile": { "banks": [{ "key": "kestrel", "name": "Kestrel" }], "groups": {} } }).to_string();
+        let p = get("setup", json!({ "text": setup }));
+        assert_eq!(p["incoming"], true);
+        assert_eq!(p["list"].as_array().unwrap().len(), 1, "{}", p);
+        let b64 = "eyJwcm9maWxlIjp7ImJhbmtzIjpbXSwiZ3JvdXBzIjp7fX19"; // {"profile":{"banks":[],"groups":{}}}
+        assert!(get("setup", json!({ "text": b64 })).get("bad").is_none());
+        assert!(get("setup", json!({ "text": "hello" }))["bad"].is_string());
+        // where you stand, and the bank balance
+        let n = get("net", json!({}));
+        assert!(n["rows"].as_array().map(|r| r.len() >= 2).unwrap_or(false) || n["none"].is_string(), "{}", n);
+        let bk = get("bank", json!({}));
+        assert!(bk["pts"].as_array().map(|p| p.len() > 2).unwrap_or(false) || bk["none"].is_string(), "{}", bk);
+        println!("{}", serde_json::to_string_pretty(&json!({ "tx": t, "net": n, "salary": sa })).unwrap());
     }
 }

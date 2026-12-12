@@ -105,6 +105,12 @@ class HomeActivity : FragmentActivity(), SettingsHost {
         overridePendingTransition(R.anim.page_in, R.anim.page_hold)
     }
 
+    /** A link out of the app (a bank email in Gmail). */
+    fun openUrl(url: String) {
+        LockGate.handOff()
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { model.say("No app here can open that", "warn") }
+    }
+
     override fun onStart() { super.onStart(); lock.onStart() }
     /** Back from a web page, which may have changed something: the latest from your account. */
     private var wentToWeb = false

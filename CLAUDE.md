@@ -5,9 +5,10 @@ Yash's personal money app. One Rust codebase (`rust/`) builds three things:
 - the Android app `com.yashdobal.money` (`android/`), released by CI as `app-NN` with `money-NN.apk`. Being rebuilt as a
   native app: Jetpack Compose screens (`android/app/src/main/java/com/yashdobal/money/ui`, "Warm paper" look in
   `ui/Theme.kt`) on the same Rust engine built for phones (`rust/mobile`, `libmoney.so`, JSON per screen from
-  `rust/mobile/src/views.rs`). Native: every page (Today, Spending, Add a payment, Cards & bills, Plan, Activity, Rewards, Trips, Settings), sign-in,
-  lock. A few forms still open as the web pages (`MainActivity`, a WebView, same sign-in): adding or editing a card,
-  salary settings, banks setup, a transaction's details.
+  `rust/mobile/src/views.rs`). Native: every page (Today, Spending, Add a payment, Cards & bills, Plan, Activity, Rewards, Trips, Settings) and every
+  form (a transaction's details, adding or editing a card, salary & fixed payments, banks and cards setup, where you
+  stand, bank balance), sign-in, lock. The web pages (`MainActivity`, a WebView) are now only for links to the site and
+  any sheet not in `NATIVE_SHEETS` (`ui/App.kt`).
 - the server engine (wasm inside the Supabase functions, `supabase/functions`, built by `rust/server/build.sh`)
 
 The money logic lives in `rust/core` (`engine/*`: cards, bills, spending, plan and goals, rewards, subscriptions).
