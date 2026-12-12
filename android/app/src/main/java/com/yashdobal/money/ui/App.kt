@@ -78,7 +78,14 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
         when {
             head == "sheet" -> host.openWeb("today?sheet=" + to.substringAfter(':'))
             head == "today" || to.isEmpty() -> place = Place.Today
-            else -> Place.entries.firstOrNull { it.route == head }?.let { pl -> if (pl.native) place = pl else host.openWeb(pl.route) } ?: host.openWeb(head)
+            else -> {
+                val pl = Place.entries.firstOrNull { it.route == head }
+                when {
+                    pl == null -> host.openWeb(head)
+                    pl.native -> place = pl
+                    else -> host.openWeb(pl.route)
+                }
+            }
         }
     }
     // a route from the widget, a notification or a shortcut

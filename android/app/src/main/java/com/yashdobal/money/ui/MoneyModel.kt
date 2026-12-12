@@ -45,14 +45,15 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     private fun start() = viewModelScope.launch {
         if (Store.isDemo) {
-            work { Engine.loadDemo(Store.demo(c), Store.DEMO_AT); screens() }
+            work { Engine.loadDemo(Store.demo(c), Store.DEMO_AT) }
+            screens()
             feed = "Made-up data · the demo"; phase = Phase.Ready
             return@launch
         }
         if (Supabase.stored(c) == null) { phase = Phase.SignedOut; return@launch }
         val cached = withContext(Dispatchers.IO) { Store.cached(c) }
         if (cached != null) {
-            runCatching { work { Engine.load(cached); screens() } }
+            runCatching { work { Engine.load(cached) }; screens() }
             if (today != null) { phase = Phase.Ready; feed = "Your last figures" }
         }
         refresh()
