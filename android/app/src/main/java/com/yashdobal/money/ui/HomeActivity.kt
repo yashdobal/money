@@ -32,11 +32,11 @@ class HomeActivity : FragmentActivity() {
     /** The lock screen, drawn by Compose (see App). */
     inner class ComposeLock : LockUi {
         var shown by mutableStateOf(false)
-        var text by mutableStateOf<CharSequence>("")
+        var message by mutableStateOf<CharSequence>("")
         override var onUnlock: () -> Unit = {}
         override fun show() { shown = true }
         override fun hide() { shown = false }
-        override fun setText(t: CharSequence) { text = t }
+        override fun setText(t: CharSequence) { message = t }
         override fun post(r: Runnable) { window.decorView.post(r) }
     }
     private val lockUi = ComposeLock()
@@ -57,7 +57,7 @@ class HomeActivity : FragmentActivity() {
         })
         setContent {
             MoneyTheme {
-                App(model, lockUi.shown, lockUi.text, lockUi.onUnlock, this)
+                App(model, lockUi.shown, lockUi.message, lockUi.onUnlock, this)
             }
         }
     }
