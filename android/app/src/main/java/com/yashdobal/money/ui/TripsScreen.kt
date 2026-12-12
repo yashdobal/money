@@ -51,12 +51,12 @@ private fun Trip(t: JSONObject, set: (String, Any?) -> Unit, act: (String, JSONO
     val p = P
     val again: (@Composable () -> Unit)? = if (t.optBoolean("touched")) { { LinkButton("Start again") { act("resetTrip", JSONObject()) } } } else null
     Panel("Your trip", trailing = again) {
-        Column(Modifier.padding(S.l)) {
+        Column(Modifier.padding(start = S.l, end = S.l, top = S.l)) {
             Label("WHERE TO")
             Chips(t.opts("countries"), t.str("country")) { set("country", it) }
             Label("HOTEL", top = S.xl)
         }
-        SetRow("bed", "Pay for the hotel with points", "off: you pay for the stay yourself",
+        SetRow("bed", "Pay for the hotel with points", if (t.optBoolean("stay")) "with Accor points, priced from the room" else "off: you pay for the stay yourself",
             right = { Toggle(t.optBoolean("stay"), "Pay for the hotel with points") { v -> set("stay", if (v) null else false) } })
         if (t.optBoolean("stay")) {
             Column(Modifier.padding(horizontal = S.l)) {
