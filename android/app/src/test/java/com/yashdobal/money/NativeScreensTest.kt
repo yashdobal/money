@@ -48,7 +48,6 @@ class NativeScreensTest {
 
     /** The screen drawn into a picture by Android's own drawing code (PixelCopy waits forever on the build machine). */
     private fun shot(name: String) {
-        rule.waitForIdle()
         val v = rule.activity.window.decorView
         val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(bmp))
@@ -69,6 +68,7 @@ class NativeScreensTest {
         assumeTrue("the engine for this computer wasn't built", Engine.ready)
         Engine.loadDemo(demo(), demoAt)
         val t = parseToday(Engine.get("today"))
+        rule.mainClock.autoAdvance = false      // the clock moves only when told: animations settle, then the picture
         rule.setContent {
             MoneyTheme(dark = dark) {
                 Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) { TodayScreen(t, go = {}, explain = {}) }
@@ -86,6 +86,7 @@ class NativeScreensTest {
 
     @Test fun signIn() {
         val m = MoneyModel(ApplicationProvider.getApplicationContext())
+        rule.mainClock.autoAdvance = false      // the blinking cursor never stops, so the clock moves only when told
         rule.setContent { MoneyTheme(dark = false) { SignInScreen(m) } }
         rule.mainClock.advanceTimeBy(1_000)
         shot("native-signin")
