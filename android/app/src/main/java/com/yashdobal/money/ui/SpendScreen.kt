@@ -308,6 +308,14 @@ private fun SixMonths(s: Spend, pick: (String) -> Unit) {
     Panel("Six months", trailing = { if (s.avgText != null) Text("average ${s.avgText}", style = Type.small, color = p.ink3) }) {
         Box(Modifier.fillMaxWidth().padding(horizontal = S.m, vertical = S.l)) {
             val area = 132.dp
+            // the average behind the bars, so it never runs through their figures
+            val avg = s.avg
+            if (avg != null) {
+                Canvas(Modifier.fillMaxWidth().height(area + 20.dp)) {
+                    val y = size.height - (area.toPx() * (avg / max).toFloat())
+                    drawLine(p.ink3, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(S.s)) {
                 s.bars.forEachIndexed { i, b ->
                     val h = remember { Animatable(0f) }
@@ -316,7 +324,8 @@ private fun SixMonths(s: Spend, pick: (String) -> Unit) {
                         Box(Modifier.height(area + 20.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(b.text, style = Type.small.copy(fontSize = 11.sp, fontWeight = if (b.cur) FontWeight(700) else FontWeight(500)),
-                                    color = if (b.cur) p.ink else p.ink3, maxLines = 1, textAlign = TextAlign.Center)
+                                    color = if (b.cur) p.ink else p.ink3, maxLines = 1, textAlign = TextAlign.Center,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(p.sheet).padding(horizontal = 4.dp))
                                 Spacer(Modifier.height(4.dp))
                                 Box(Modifier.width(30.dp).height(area * h.value.coerceAtLeast(0.015f)).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
                                     .background(if (b.cur) p.accent else p.line2))
@@ -325,13 +334,6 @@ private fun SixMonths(s: Spend, pick: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text(b.label, style = Type.small, color = if (b.cur) p.ink else p.ink3)
                     }
-                }
-            }
-            val avg = s.avg
-            if (avg != null) {
-                Canvas(Modifier.fillMaxWidth().height(area + 20.dp)) {
-                    val y = size.height - (area.toPx() * (avg / max).toFloat())
-                    drawLine(p.ink3, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
                 }
             }
         }
