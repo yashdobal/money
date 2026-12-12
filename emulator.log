@@ -1,0 +1,44 @@
+Performing Streamed Install
+Success
+shot phone-native-today
+shot phone-native-today-more
+shot phone-native-spend
+shot phone-native-spend-more
+shot phone-native-add
+shot phone-native-cards
+shot phone-native-cards-more
+shot phone-light-today
+shot phone-light-cards
+shot phone-light-settings
+shot phone-light-settings-more
+shot phone-light-add-sheet
+shot phone-light-after-back
+::notice::PASS Back from the add sheet stays in the app
+shot phone-light-cold-add
+shot phone-light-cold-after-back
+::notice::PASS cold start on the add sheet, then Back, stays in the app
+Night mode: yes
+shot phone-dark-today
+shot phone-dark-cards
+shot phone-dark-settings
+Night mode: no
+Pin set to '1111'
+shot phone-lock-prompt
+shot phone-lock-screen
+Lock credential cleared
+Performing Streamed Install
+Success
+Performing Streamed Install
+Success
+
+com.yashdobal.money.Shots:..
+
+Time: 0.984
+
+OK (2 tests)
+
+
+shot phone-notifications
+/sdcard/Android/data/com.yashdobal.money/files/shots/: 8 files pulled, 0 skipped. 10.9 MB/s (268710 bytes in 0.024s)
+pulled widget shots
+::notice::screenshots: demo-build.log emulator.log instrument.txt logcat-release.txt logcat.txt phone-dark-cards.png phone-dark-settings.png phone-dark-today.png phone-light-add-sheet.png phone-light-after-back.png phone-light-cards.png phone-light-cold-add.png phone-light-cold-after-back.png phone-light-settings-more.png phone-light-settings.png phone-light-today.png phone-lock-prompt.png phone-lock-screen.png phone-native-add.png phone-native-cards-more.png phone-native-cards.png phone-native-spend-more.png phone-native-spend.png phone-native-today-more.png phone-native-today.png phone-notifications.png widget 

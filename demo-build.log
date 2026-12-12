@@ -1,0 +1,233 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+
+> Task :app:buildEngine
+warning: Environment variable `ANDROID_NDK_HOME = "/usr/local/lib/android/sdk/ndk/30.0.16248370"` doesn't match `ANDROID_NDK_ROOT = "/usr/local/lib/android/sdk/ndk/27.3.13750724"`
+    Building arm64-v8a (aarch64-linux-android)
+[1m[92m   Compiling[0m money-core v0.1.0 (/home/runner/work/money/money/rust/core)
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+  [1m[94m--> [0mcore/src/engine/models.rs:77:13
+   [1m[94m|[0m
+[1m[94m77[0m [1m[94m|[0m         let mut add = |ev: &mut Vec<Ev>, d: Ms, amt: f64, kind: &str, what: String, f: &dyn Fn(&mut Ev)| {
+   [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^[0m
+   [1m[94m|[0m             [1m[94m|[0m
+   [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: function `sum` is never used[0m
+   [1m[94m--> [0mcore/src/engine/mod.rs:357:15
+    [1m[94m|[0m
+[1m[94m357[0m [1m[94m|[0m pub(crate) fn sum<T>(list: &[T], f: impl Fn(&T) -> f64) -> f64 { list.iter().map(f).sum() }
+    [1m[94m|[0m               [1m[33m^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `money-core` (lib) generated 2 warnings (run `cargo fix --lib -p money-core` to apply 1 suggestion)
+[1m[92m   Compiling[0m money-mobile v0.1.0 (/home/runner/work/money/money/rust/mobile)
+[1m[92m    Finished[0m `mobile` profile [optimized] target(s) in 42.53s
+warning: Environment variable `ANDROID_NDK_HOME = "/usr/local/lib/android/sdk/ndk/30.0.16248370"` doesn't match `ANDROID_NDK_ROOT = "/usr/local/lib/android/sdk/ndk/27.3.13750724"`
+    Building armeabi-v7a (armv7-linux-androideabi)
+[1m[92m   Compiling[0m money-core v0.1.0 (/home/runner/work/money/money/rust/core)
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+  [1m[94m--> [0mcore/src/engine/models.rs:77:13
+   [1m[94m|[0m
+[1m[94m77[0m [1m[94m|[0m         let mut add = |ev: &mut Vec<Ev>, d: Ms, amt: f64, kind: &str, what: String, f: &dyn Fn(&mut Ev)| {
+   [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^[0m
+   [1m[94m|[0m             [1m[94m|[0m
+   [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: function `sum` is never used[0m
+   [1m[94m--> [0mcore/src/engine/mod.rs:357:15
+    [1m[94m|[0m
+[1m[94m357[0m [1m[94m|[0m pub(crate) fn sum<T>(list: &[T], f: impl Fn(&T) -> f64) -> f64 { list.iter().map(f).sum() }
+    [1m[94m|[0m               [1m[33m^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `money-core` (lib) generated 2 warnings (run `cargo fix --lib -p money-core` to apply 1 suggestion)
+[1m[92m   Compiling[0m money-mobile v0.1.0 (/home/runner/work/money/money/rust/mobile)
+[1m[92m    Finished[0m `mobile` profile [optimized] target(s) in 35.09s
+warning: Environment variable `ANDROID_NDK_HOME = "/usr/local/lib/android/sdk/ndk/30.0.16248370"` doesn't match `ANDROID_NDK_ROOT = "/usr/local/lib/android/sdk/ndk/27.3.13750724"`
+    Building x86_64 (x86_64-linux-android)
+[1m[92m   Compiling[0m money-core v0.1.0 (/home/runner/work/money/money/rust/core)
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+  [1m[94m--> [0mcore/src/engine/models.rs:77:13
+   [1m[94m|[0m
+[1m[94m77[0m [1m[94m|[0m         let mut add = |ev: &mut Vec<Ev>, d: Ms, amt: f64, kind: &str, what: String, f: &dyn Fn(&mut Ev)| {
+   [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^[0m
+   [1m[94m|[0m             [1m[94m|[0m
+   [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: function `sum` is never used[0m
+   [1m[94m--> [0mcore/src/engine/mod.rs:357:15
+    [1m[94m|[0m
+[1m[94m357[0m [1m[94m|[0m pub(crate) fn sum<T>(list: &[T], f: impl Fn(&T) -> f64) -> f64 { list.iter().map(f).sum() }
+    [1m[94m|[0m               [1m[33m^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `money-core` (lib) generated 2 warnings (run `cargo fix --lib -p money-core` to apply 1 suggestion)
+[1m[92m   Compiling[0m money-mobile v0.1.0 (/home/runner/work/money/money/rust/mobile)
+[1m[92m    Finished[0m `mobile` profile [optimized] target(s) in 33.69s
+engine built into /home/runner/work/money/money/android/app/build/generated/jniLibs/buildEngine: 6.0M
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:mergeReleaseNativeLibs
+> Task :app:buildKotlinToolingMetadata
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libmoney.so.
+
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:generateReleaseBuildConfig
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:generateReleaseResValues
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources
+> Task :app:packageReleaseResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :app:parseReleaseLocalResources
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:mergeReleaseResources
+> Task :app:javaPreCompileRelease
+> Task :app:mergeReleaseArtProfile
+> Task :app:extractProguardFiles
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:processReleaseManifestForPackage
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:buildWeb
+> Task :app:syncWeb
+> Task :app:mergeReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:compressReleaseAssets
+> Task :app:collectReleaseDependencies
+> Task :app:processReleaseResources
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:convertLinkedResourcesToProtoRelease
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebug
+> Task :app:mergeDebugResources
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:compressDebugAssets
+> Task :app:mergeDebugJniLibFolders
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeDebugNativeLibs
+> Task :app:compileReleaseKotlin
+> Task :app:processDebugResources
+> Task :app:mergeExtDexDebug
+
+> Task :app:compileReleaseKotlin
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:93:16 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:94:16 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:97:20 'var isStatusBarContrastEnforced: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/ui/HomeActivity.kt:88:9 'fun overridePendingTransition(p0: Int, p1: Int): Unit' is deprecated. Deprecated in Java.
+
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :app:processReleaseJavaRes
+> Task :app:expandReleaseArtProfileWildcards
+> Task :app:mergeLibDexDebug
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libmoney.so.
+
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:preDebugAndroidTestBuild SKIPPED
+> Task :app:mergeReleaseJavaResource
+> Task :app:processDebugAndroidTestManifest
+> Task :app:generateDebugAndroidTestBuildConfig
+> Task :app:checkDebugAndroidTestAarMetadata
+> Task :app:generateDebugAndroidTestResValues
+> Task :app:mapDebugAndroidTestSourceSetPaths
+> Task :app:generateDebugAndroidTestResources
+> Task :app:javaPreCompileDebugAndroidTest
+> Task :app:mergeDebugAndroidTestShaders
+> Task :app:mergeDebugAndroidTestResources
+> Task :app:compileDebugAndroidTestShaders NO-SOURCE
+> Task :app:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :app:mergeDebugAndroidTestAssets
+> Task :app:compressDebugAndroidTestAssets
+> Task :app:desugarDebugAndroidTestFileDependencies
+> Task :app:checkDebugAndroidTestDuplicateClasses
+> Task :app:processDebugAndroidTestResources
+> Task :app:mergeExtDexDebugAndroidTest
+> Task :app:mergeLibDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestJniLibFolders
+> Task :app:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :app:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebugAndroidTest
+> Task :app:writeDebugAndroidTestSigningConfigVersions
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:93:16 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:94:16 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/MainActivity.kt:97:20 'var isStatusBarContrastEnforced: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/money/money/android/app/src/main/java/com/yashdobal/money/ui/HomeActivity.kt:88:9 'fun overridePendingTransition(p0: Int, p1: Int): Unit' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugGlobalSynthetics
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:mergeProjectDexDebug
+> Task :app:mergeDebugJavaResource
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+> Task :app:compileDebugAndroidTestKotlin
+> Task :app:compileDebugAndroidTestJavaWithJavac
+> Task :app:dexBuilderDebugAndroidTest
+> Task :app:mergeDebugAndroidTestGlobalSynthetics
+> Task :app:processDebugAndroidTestJavaRes
+> Task :app:mergeProjectDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestJavaResource
+> Task :app:packageDebugAndroidTest
+> Task :app:createDebugAndroidTestApkListingFileRedirect
+> Task :app:assembleDebugAndroidTest
+> Task :app:minifyReleaseWithR8
+> Task :app:compileReleaseArtProfile
+> Task :app:shrinkReleaseRes
+> Task :app:convertShrunkResourcesToBinaryRelease
+> Task :app:optimizeReleaseResources
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_5-1797085549212.json
+
+BUILD SUCCESSFUL in 5m 12s
+116 actionable tasks: 116 executed
