@@ -62,6 +62,7 @@ val LocalPalette = staticCompositionLocalOf { Light }
 val P: Palette @Composable get() = LocalPalette.current
 
 val Serif = FontFamily(Font(R.font.instrument_serif, FontWeight.Normal))
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun jakarta(w: Int) = Font(R.font.jakarta, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 val Sans = FontFamily(jakarta(400), jakarta(500), jakarta(600), jakarta(700), jakarta(800))
 
