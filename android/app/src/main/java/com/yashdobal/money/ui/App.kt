@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -110,7 +108,8 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
             Phase.Starting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp) }
             Phase.SignedOut -> SignInScreen(m)
             Phase.Ready -> Column(Modifier.fillMaxSize()) {
-                PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.weight(1f)) {
+                // below the status bar, so scrolled content never slides under the clock
+                PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.weight(1f).windowInsetsPadding(WindowInsets.statusBars)) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Header(m, place) { sheet = "more" }
                         AnimatedContent(place, transitionSpec = { fadeIn(Springs.move()) togetherWith fadeOut(Springs.move()) }, label = "place") { pl ->
@@ -146,7 +145,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
 @Composable
 private fun Header(m: MoneyModel, place: Place, more: () -> Unit) {
     val p = P
-    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = S.page, end = S.s, top = S.l, bottom = S.l),
+    Row(Modifier.fillMaxWidth().padding(start = S.page, end = S.s, top = S.l, bottom = S.l),
         verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(m.today?.date?.uppercase() ?: "", style = Type.eyebrow, color = p.ink3)
@@ -211,7 +210,10 @@ private fun LockScreen(text: CharSequence, unlock: () -> Unit) {
     val p = P
     Column(Modifier.fillMaxSize().background(p.page).clickable(MutableInteractionSource(), null) {}.padding(S.xxl),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Image(painterResource(R.drawable.lock_badge), contentDescription = null, modifier = Modifier.size(84.dp))
+        // the badge drawn here (the lock_badge layer-list can't be drawn by Compose)
+        Box(Modifier.size(84.dp).clip(CircleShape).background(p.ink), contentAlignment = Alignment.Center) {
+            Icon("lock", size = 36.dp, color = p.page, stroke = 2f)
+        }
         Spacer(Modifier.height(S.xl))
         Text(stringResource(R.string.lock_title), style = Type.title, color = p.ink, textAlign = TextAlign.Center)
         Spacer(Modifier.height(S.s))
