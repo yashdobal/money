@@ -187,7 +187,7 @@ pub fn edit_card(e: &Engine, g: &str) -> Value {
     if !cats.is_empty() || !c.catalog.is_empty() { cats.push(opt("", "Not listed")); }
     if !c.catalog.is_empty() && !known.iter().any(|k| k.0 == c.catalog) { cats.insert(0, opt(&c.catalog, &c.catalog)); }
     let mut nets: Vec<Value> = NETS.iter().map(|n| opt(&n.to_lowercase(), n)).collect();
-    if !c.net.is_empty() && !NETS.iter().any(|n| n.to_lowercase() == c.net.to_lowercase()) { nets.push(opt(&c.net, &c.net)); }
+    if !c.net.is_empty() && !NETS.iter().any(|n| n.to_lowercase() == c.net.to_lowercase()) { nets.push(opt(&c.net.to_lowercase(), &c.net)); }
     json!({
         "g": g, "name": c.name, "issuer": c.issuer, "catalog": c.catalog, "catalogs": if cats.len() > 1 { cats } else { vec![] },
         "stmt": c.stmt_day.to_string(), "due": c.due_after.to_string(), "limit": c.limit.map(|l| format!("{}", l)).unwrap_or_default(),
