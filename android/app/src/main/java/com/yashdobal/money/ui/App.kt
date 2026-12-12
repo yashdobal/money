@@ -119,8 +119,11 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
             Phase.SignedOut -> SignInScreen(m)
             Phase.Ready -> Column(Modifier.fillMaxSize()) {
                 // below the status bar, so scrolled content never slides under the clock
+                // each place opens at its top (not where the last one was scrolled to)
+                val scroll = rememberScrollState()
+                LaunchedEffect(place) { scroll.scrollTo(0) }
                 PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.weight(1f).windowInsetsPadding(WindowInsets.statusBars)) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         Header(m, place) { sheet = "more" }
                         AnimatedContent(place, transitionSpec = { fadeIn(Springs.move()) togetherWith fadeOut(Springs.move()) }, label = "place") { pl ->
                             when (pl) {
