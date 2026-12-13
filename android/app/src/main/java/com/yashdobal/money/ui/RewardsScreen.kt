@@ -313,8 +313,8 @@ private fun Milestones(goals: List<JSONObject>) {
 private fun Prefs(pr: JSONObject, act: (String, JSONObject) -> Unit) {
     val p = P
     Panel("How it counts") {
-        SetRow("spark", "I have Amazon Prime", "Amazon Pay ICICI pays 5% on Amazon with Prime, 3% without",
-            right = { Toggle(pr.optBoolean("prime"), "I have Amazon Prime") { v -> act("setRew", JSONObject().put("k", "prime").put("v", if (v) JSONObject.NULL else false)) } })
+        ToggleRow("spark", "I have Amazon Prime", "Amazon Pay ICICI pays 5% on Amazon with Prime, 3% without",
+            on = pr.optBoolean("prime"), label = "I have Amazon Prime") { v -> act("setRew", JSONObject().put("k", "prime").put("v", if (v) JSONObject.NULL else false)) }
         Divider()
         RupeeLine("An Air India point is worth", "in rupees, for one Maharaja Club point", pr.optDouble("ai")) { v -> act("setRew", JSONObject().put("k", "ai").put("v", v ?: JSONObject.NULL)) }
         Divider()

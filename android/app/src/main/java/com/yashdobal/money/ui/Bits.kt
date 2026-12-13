@@ -126,6 +126,12 @@ fun Toggle(on: Boolean, label: String, onChange: (Boolean) -> Unit) {
             uncheckedTrackColor = p.fill, uncheckedBorderColor = p.line2, checkedBorderColor = p.accent))
 }
 
+/** A setting's line with a switch: a tap anywhere on the line flips it, not only on the switch. */
+@Composable
+fun ToggleRow(icon: String, title: String, detail: String = "", on: Boolean, label: String = title, onChange: (Boolean) -> Unit) {
+    SetRow(icon, title, detail, right = { Toggle(on, label, onChange) }, onClick = { onChange(!on) })
+}
+
 /** A setting's line: an icon, its title and a line under it, then a switch or a chevron. */
 @Composable
 fun SetRow(icon: String, title: String, detail: String = "", danger: Boolean = false, right: (@Composable () -> Unit)? = null,

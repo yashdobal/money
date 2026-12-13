@@ -59,16 +59,16 @@ fun SettingsScreen(d: JSONObject, h: SettingsHost, email: String, demo: Boolean,
             key(tick) {
                 Panel("Security") {
                     val avail = h.lockAvailable(); val on = h.lockOn()
-                    SetRow("finger", "Fingerprint lock", if (avail) "asks for your fingerprint or phone PIN to open Money" else "set a screen lock on your phone first",
-                        right = { Toggle(on, "Fingerprint lock") { v -> h.setLock(v) { ok, msg -> tick++; if (!ok && msg != null) say(msg, "warn") } } })
+                    ToggleRow("finger", "Fingerprint lock", if (avail) "asks for your fingerprint or phone PIN to open Money" else "set a screen lock on your phone first",
+                        on = on, label = "Fingerprint lock") { v -> h.setLock(v) { ok, msg -> tick++; if (!ok && msg != null) say(msg, "warn") } }
                     if (on) {
                         Divider()
                         SetRow("refresh", "Lock after", "how long Money can sit in the background before it asks again",
                             below = { Seg(listOf(Opt("0", "Right away"), Opt("60", "1 min"), Opt("300", "5 min")), h.lockAfter().toString()) { h.setLockAfter(it.toInt()); tick++ } })
                     }
                     Divider()
-                    SetRow("eyeOff", "Hide in recent apps", "also blocks screenshots of Money",
-                        right = { Toggle(h.hideRecents(), "Hide in recent apps") { v -> h.setHideRecents(v); tick++; if (v) say("Hidden in recent apps. Screenshots of Money are blocked too.", "") } })
+                    ToggleRow("eyeOff", "Hide in recent apps", "also blocks screenshots of Money",
+                        on = h.hideRecents(), label = "Hide in recent apps") { v -> h.setHideRecents(v); tick++; if (v) say("Hidden in recent apps. Screenshots of Money are blocked too.", "") }
                 }
             }
         }

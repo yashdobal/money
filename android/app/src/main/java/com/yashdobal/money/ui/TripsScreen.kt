@@ -56,8 +56,8 @@ private fun Trip(t: JSONObject, set: (String, Any?) -> Unit, act: (String, JSONO
             Chips(t.opts("countries"), t.str("country")) { set("country", it) }
             Label("HOTEL", top = S.xl)
         }
-        SetRow("bed", "Pay for the hotel with points", if (t.optBoolean("stay")) "with Accor points, priced from the room" else "off: you pay for the stay yourself",
-            right = { Toggle(t.optBoolean("stay"), "Pay for the hotel with points") { v -> set("stay", if (v) null else false) } })
+        ToggleRow("bed", "Pay for the hotel with points", if (t.optBoolean("stay")) "with Accor points, priced from the room" else "off: you pay for the stay yourself",
+            on = t.optBoolean("stay"), label = "Pay for the hotel with points") { v -> set("stay", if (v) null else false) }
         if (t.optBoolean("stay")) {
             Column(Modifier.padding(horizontal = S.l)) {
                 Label("Budget", top = S.s)
@@ -212,7 +212,7 @@ fun TripCardSheet(d: JSONObject, save: Save) {
         KeyValues(d.objs("card"))
         d.strOrNull("note")?.let { Spacer(Modifier.height(S.s)); Note(it) }
         SubHead(if (auto) "Your points" else "Got this card?")
-        if (!auto) Panel(null) { SetRow("cards", "I have this card", "counts the points you already hold", right = { Toggle(mine, "I have this card") { mine = it } }) }
+        if (!auto) Panel(null) { ToggleRow("cards", "I have this card", "counts the points you already hold", on = mine, label = "I have this card") { mine = it } }
         if (mine || auto) InputField("Points on it now", have, "0", numeric = true) { have = it }
         Spacer(Modifier.height(S.xl))
         Primary("Save", busy) { busy = true; save("tripCard", JSONObject().put("id", d.str("id")).put("mine", mine).put("have", have)) { busy = false } }

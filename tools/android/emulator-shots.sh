@@ -59,6 +59,14 @@ adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160
 XY=$(spot "Rewards"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more-rewards 4; else echo "::warning::the More panel didn't open from a swipe on the bar"; fi
 # Activity, second on the bar
 adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
+# a payment, as in Yash's recording: pick another category, scroll the sheet down to Done, close it with Back; the
+# list then shows the new category (the sheet saves as you tap, and on closing, not only on a button)
+adb shell input tap $(( W / 2 )) $(( 324 * D / 160 )); shot phone-native-tx-open 3
+XY=$(spot "Groceries"); if [ -n "$XY" ]; then adb shell input tap $XY; else echo "::warning::no Groceries chip on the payment sheet"; fi
+sleep 1
+adb shell input swipe $(( W / 2 )) $(( H * 3 / 4 )) $(( W / 2 )) $(( H / 4 )) 400; shot phone-native-tx-scrolled 2
+if [ -n "$(spot "Done")" ]; then echo "::notice::PASS the payment sheet scrolls down to Done"; else echo "::error::FAIL the payment sheet doesn't reach Done"; fail=1; fi
+adb shell input keyevent KEYCODE_BACK;         shot phone-native-tx-after 3
 for pg in activity rewards trips settings; do
   native $pg;                                 shot phone-native-$pg 4
   adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2

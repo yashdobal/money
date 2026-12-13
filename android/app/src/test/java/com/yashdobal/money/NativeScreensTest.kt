@@ -374,10 +374,10 @@ class NativeScreensTest {
         .getJSONArray("days").getJSONObject(0).getJSONArray("rows").getJSONObject(0).getString("id")
 
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
-    @Test fun txCard() = page("native-tx", sheet = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("cards"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }) {} }
+    @Test fun txCard() = page("native-tx", sheet = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("cards"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }, {}) {} }
 
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
-    @Test fun txBank() = page("native-tx-bank", sheet = true, dark = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("bank"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }) {} }
+    @Test fun txBank() = page("native-tx-bank", sheet = true, dark = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("bank"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }, {}) {} }
 
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun addCard() = page("native-addcard", sheet = true, figures = { Engine.get("addCardForm") }) { AddCardSheet(it) { _, _, _ -> } }

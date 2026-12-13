@@ -11,17 +11,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -118,13 +124,13 @@ fun OutLine(text: String, tone: String = "") {
  * reversed or refunded; delete one you added.
  */
 @Composable
-fun TxSheet(d: JSONObject, save: Save, act: (String, JSONObject) -> Unit, openUrl: (String) -> Unit) {
+fun TxSheet(d: JSONObject, keep: Save, act: (String, JSONObject) -> Unit, close: () -> Unit, openUrl: (String) -> Unit) {
     val p = P
     val h = d.optJSONObject("head") ?: JSONObject()
     val id = d.str("id")
-    var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl)) {
+    // a long sheet (category, switches, a note): it scrolls, so nothing is out of reach
+    Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = S.page).padding(bottom = S.xxl)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (d.str("mode") == "rev") ToneIcon("undo", if (d.optBoolean("gone")) "alert" else "info") else CatIcon(h.str("cat"), 48.dp)
             Spacer(Modifier.width(S.m))
@@ -156,50 +162,73 @@ fun TxSheet(d: JSONObject, save: Save, act: (String, JSONObject) -> Unit, openUr
         var other by rememberSaveable(id) { mutableStateOf(d.optBoolean("forOther")) }
         var back by rememberSaveable(id) { mutableStateOf(d.optBoolean("paidBack")) }
         var note by rememberSaveable(id) { mutableStateOf(d.str("note")) }
+
+        // every change saves on its own, a moment after the last tap (a note once you stop typing), and anything not
+        // saved yet goes when the sheet closes, however it's closed: nothing you change is lost
+        var rev by remember(id) { mutableIntStateOf(0) }
+        var slow by remember(id) { mutableStateOf(false) }
+        var pending by remember(id) { mutableStateOf(false) }
+        var state by remember(id) { mutableStateOf("") }
+        fun push() {
+            pending = false
+            if (what == "card" && card.isEmpty()) return            // a card bill: saved once you pick the card
+            state = "saving"
+            keep("txSave", JSONObject().put("id", id).put("what", what).put("famAll", famAll).put("card", card).put("cat", cat).put("always", always)
+                .put("forOther", other).put("paidBack", back).put("note", note)) { r -> err = r.error; state = if (r.error == null) "saved" else "" }
+        }
+        fun changed(typing: Boolean = false) { err = null; pending = true; slow = typing; state = ""; rev++ }
+        LaunchedEffect(rev) { if (rev > 0) { delay(if (slow) 1200 else 350); if (pending) push() } }
+        DisposableEffect(id) { onDispose { if (pending) push() } }
+
         val inn = d.optBoolean("inn")
         if (d.optBoolean("bankOut")) {
             SubHead("What was it?")
-            Chips(d.opts("whats"), what) { what = it; err = null }
+            Chips(d.opts("whats"), what) { what = it; changed() }
         }
         when {
             what == "family" -> Panel(null, Modifier.padding(top = S.m)) {
-                SetRow("user", d.str("famAllTitle"), d.str("famAllDetail"), right = { Toggle(famAll, d.str("famAllTitle")) { famAll = it } })
+                ToggleRow("user", d.str("famAllTitle"), d.str("famAllDetail"), on = famAll, label = d.str("famAllTitle")) { famAll = it; changed() }
             }
             what == "card" || (d.optBoolean("isPay") && !d.optBoolean("bankOut")) -> {
                 SubHead("Which card did this pay?")
-                Chips(d.opts("cards"), card) { card = it; err = null }
+                Chips(d.opts("cards"), card) { card = it; changed() }
                 if (d.optBoolean("payConfirmed")) Note("A confirmation email already says which card; pick only if it's wrong.")
             }
             else -> {
                 SubHead("Category")
-                Chips(d.opts("cats").map { Opt(it.key, it.label, it.key) }, cat) { cat = it }
+                Chips(d.opts("cats").map { Opt(it.key, it.label, it.key) }, cat) { cat = it; changed() }
                 if (!inn) {
                     Spacer(Modifier.height(S.s))
                     Chip(if (fold) "Not spending ▴" else "Not spending ▾", false, small = true) { fold = !fold }
-                    if (fold) { Spacer(Modifier.height(S.s)); Chips(d.opts("notSpend").map { Opt(it.key, it.label, it.key) }, cat) { cat = it } }
+                    if (fold) { Spacer(Modifier.height(S.s)); Chips(d.opts("notSpend").map { Opt(it.key, it.label, it.key) }, cat) { cat = it; changed() } }
                 }
                 if (d.optBoolean("canRule")) Panel(null, Modifier.padding(top = S.m)) {
-                    SetRow("rule", d.str("alwaysTitle"), "saves a payee rule, for past and future payments", right = { Toggle(always, d.str("alwaysTitle")) { always = it } })
+                    ToggleRow("rule", d.str("alwaysTitle"), "saves a payee rule, for past and future payments", on = always, label = d.str("alwaysTitle")) { always = it; changed() }
                 }
             }
         }
         val notesOk = d.optBoolean("notesOk")
         val canBack = d.optBoolean("canPaidBack")
         if ((notesOk && !inn && what == "spend") || canBack) Panel(null, Modifier.padding(top = S.m)) {
-            if (notesOk && !inn && what == "spend") SetRow("user", "Spent for someone else", "not your spending, and on a card bill it's left out of what you have to pay",
-                right = { Toggle(other, "Spent for someone else") { other = it } })
-            if (canBack) SetRow("undo", "A friend paying me back", "comes off your spending, like a refund", right = { Toggle(back, "A friend paying me back") { back = it } })
+            if (notesOk && !inn && what == "spend") ToggleRow("user", "Spent for someone else", "not your spending, and on a card bill it's left out of what you have to pay",
+                on = other, label = "Spent for someone else") { other = it; changed() }
+            if (notesOk && !inn && what == "spend" && canBack) Divider()
+            if (canBack) ToggleRow("undo", "A friend paying me back", "comes off your spending, like a refund", on = back, label = "A friend paying me back") { back = it; changed() }
         }
-        if (notesOk) NoteField("Note", note, "Anything to remember about it") { note = it }
+        if (notesOk) NoteField("Note", note, "Anything to remember about it") { note = it; changed(typing = true) }
         if (d.optBoolean("notesNeedUpdate")) Note("Notes and \"spent for someone else\" need one database update first (see Settings).")
         d.optJSONObject("rev")?.let { r -> Reverse(r, id, act) }
         err?.let { FieldError(it) }
         Spacer(Modifier.height(S.xl))
-        Primary("Save", busy) {
-            busy = true
-            save("txSave", JSONObject().put("id", id).put("what", what).put("famAll", famAll).put("card", card).put("cat", cat).put("always", always)
-                .put("forOther", other).put("paidBack", back).put("note", note)) { busy = false; err = it.error }
+        // where the saving is: a tick once it's in
+        Row(Modifier.fillMaxWidth().padding(bottom = S.s), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            when (state) {
+                "saving" -> Text("Saving…", style = Type.small, color = p.ink3)
+                "saved" -> { Icon("tick", size = 16.dp, color = p.accent, stroke = 2.2f); Spacer(Modifier.width(S.xs)); Text("Saved", style = Type.small, color = p.accent) }
+                else -> Text(if (pending) "Saving…" else "Changes save as you make them", style = Type.small, color = p.ink3)
+            }
         }
+        Primary("Done") { if (pending) push(); close() }
         if (d.optBoolean("canDelete")) {
             var sure by remember { mutableStateOf(false) }
             Ghost(if (sure) "Tap again to delete" else "Delete") { if (sure) act("delTx", JSONObject().put("id", id)) else sure = true }
@@ -265,7 +294,7 @@ fun AddCardSheet(f: JSONObject, save: Save) {
             { m -> Box(m) { InputField("Bill due, days later", due, numeric = true) { due = it.filter(Char::isDigit).take(2) } } })
         Note("Both are in your bank's app or on the card's welcome letter: the day each bill is made, and how many days after it the bill is due.")
         Panel(null, Modifier.padding(top = S.m)) {
-            SetRow("card", "It's a new card", "no bill yet: the first one comes on the next statement day", right = { Toggle(isNew, "It's a new card") { isNew = it } })
+            ToggleRow("card", "It's a new card", "no bill yet: the first one comes on the next statement day", on = isNew, label = "It's a new card") { isNew = it }
         }
         err?.let { FieldError(it) }
         Spacer(Modifier.height(S.xl))
@@ -334,8 +363,8 @@ fun EditCardSheet(d: JSONObject, save: Save, nextBill: suspend (String, String) 
             if (first.isNotEmpty()) LinkButton("Clear the first bill") { first = ""; firstAuto = false }
         }
         Panel(null, Modifier.padding(top = S.m)) {
-            SetRow("lock", "Closed", if (closed.isEmpty()) "turn on if you've closed this card" else "closed on ${niceDay(closed)}",
-                right = { Toggle(closed.isNotEmpty(), "Closed") { closed = if (it) d.str("today") else "" } })
+            ToggleRow("lock", "Closed", if (closed.isEmpty()) "turn on if you've closed this card" else "closed on ${niceDay(closed)}",
+                on = closed.isNotEmpty(), label = "Closed") { closed = if (it) d.str("today") else "" }
         }
         err?.let { FieldError(it) }
         Spacer(Modifier.height(S.xl))

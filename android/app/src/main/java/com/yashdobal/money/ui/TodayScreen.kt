@@ -1,5 +1,7 @@
 package com.yashdobal.money.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
@@ -232,7 +234,7 @@ private fun ComingUp(days: List<Day>, go: (String) -> Unit) {
 @Composable
 fun ExplainSheet(h: Hero) {
     val p = P
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = S.page).padding(bottom = S.xxl)) {
         Text("How it's worked out", style = Type.title, color = p.ink)
         Spacer(Modifier.height(S.s))
         Text(h.explain, style = Type.body, color = p.ink2)

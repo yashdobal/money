@@ -226,7 +226,9 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
         }
 
         if (sheet != null) {
+            // a tall sheet stops below the clock and battery (and scrolls inside), never under them
             ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = sheet != "explain"),
+                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 containerColor = p.sheet, scrimColor = p.ink.copy(alpha = 0.32f)) {
                 when (sheet) {
                     "more" -> MoreSheet(place) { pl -> sheet = null; go(pl.route) }
@@ -248,6 +250,8 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                         val act: (String, JSONObject) -> Unit = { n, a -> m.change(n, a) { r -> r.error?.let { m.say(it, "alert") } } }
                         // a change that's the sheet's last word (deleting, marking reversed) closes it
                         val actClose: (String, JSONObject) -> Unit = { n, a -> m.change(n, a) { r -> if (r.error == null) sheet = null else m.say(r.error, "alert") } }
+                        // a change that keeps the sheet open (a transaction saves as you edit it)
+                        val keep: Save = { n, a, done -> m.change(n, a) { r -> done(r) } }
                         val screen = when (kind) {
                             "card" -> "card"; "payments" -> "payments"; "pay", "limit", "stmt" -> "cardForms"
                             "move" -> "goalMove"; "sub" -> "sub"; "subform" -> "subForm"; "rewcard" -> "rewCard"; "pts" -> "pts"
@@ -280,7 +284,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                             kind == "tripspend" -> TripSpendSheet(dd, save)
                             kind == "rules" -> RulesSheet(dd, act)
                             kind == "balances" -> BalancesSheet(dd, save)
-                            kind == "tx" -> TxSheet(dd, save, actClose) { url -> host.openUrl(url) }
+                            kind == "tx" -> TxSheet(dd, keep, actClose, close = { sheet = null }) { url -> host.openUrl(url) }
                             kind == "addcard" -> AddCardSheet(dd, save)
                             kind == "editcard" -> EditCardSheet(dd, save) { st, du -> m.screen("nextBill", JSONObject().put("stmt", st).put("due", du)) }
                             kind == "salary" -> SalarySheet(dd, { k, v -> act("setSalary", JSONObject().put("k", k).put("v", v)) }, act) { sheet = it }

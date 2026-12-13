@@ -18,6 +18,8 @@ import com.yashdobal.money.core.Store
 import com.yashdobal.money.core.Supabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -31,6 +33,8 @@ enum class Phase { Starting, SignedOut, Ready }
  */
 class MoneyModel(app: Application) : AndroidViewModel(app) {
     private val c get() = getApplication<Application>()
+    /** Held while a change is made and sent, and while a reload runs: they take turns. */
+    private val gate = Mutex()
 
     var phase by mutableStateOf(Phase.Starting); private set
     var today by mutableStateOf<Today?>(null); private set
@@ -184,14 +188,18 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
 
     /** Any change through the engine ("add", "pay", "limit", "assign", …): shown at once, then saved to your account. */
     fun change(name: String, a: JSONObject, done: (AddResult) -> Unit = {}) = viewModelScope.launch {
-        val r = runCatching { withContext(Dispatchers.Default) { Engine.change(name, a) } }
-            .getOrElse { done(AddResult(it.message ?: "That couldn't be done", "")); return@launch }
-        if (r.has("error")) { done(AddResult(r.optString("error"), r.optString("field"))); return@launch }
-        done(AddResult(null, ""))
-        screens()
-        withContext(Dispatchers.Default) { pushWidget() }
-        r.optString("toast").let { if (it.isNotEmpty()) say(it) }
-        send(r)
+        // one change at a time, each sent before the next is made: two quick ones (a sheet that saves as you tap)
+        // can't race each other to your account, and a reload can't land between a change and its sending
+        gate.withLock {
+            val r = runCatching { withContext(Dispatchers.Default) { Engine.change(name, a) } }
+                .getOrElse { done(AddResult(it.message ?: "That couldn't be done", "")); return@withLock }
+            if (r.has("error")) { done(AddResult(r.optString("error"), r.optString("field"))); return@withLock }
+            done(AddResult(null, ""))
+            screens()
+            withContext(Dispatchers.Default) { pushWidget() }
+            r.optString("toast").let { if (it.isNotEmpty()) say(it) }
+            send(r)
+        }
     }
 
     /** Sends a change to your account: the notes and payee rules it wrote, then your saved settings. */
@@ -242,6 +250,8 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     fun refresh(quiet: Boolean = false) = viewModelScope.launch {
         if (Store.isDemo || loading) return@launch
         loading = true
+        // after any change being sent (so the reload has it)
+        gate.lock()
         try {
             // a change still to send goes first: reloading would lose it
             if (unsent) {
@@ -268,7 +278,7 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             feed = "Couldn't work out the figures"; feedTone = "alert"
             if (today == null) { problem = e.message ?: "Something went wrong"; phase = Phase.Ready }
-        } finally { refreshing = false; loading = false }
+        } finally { refreshing = false; loading = false; gate.unlock() }
     }
 
     /**
