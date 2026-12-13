@@ -17,6 +17,12 @@ open() { adb shell "am start -W -a android.intent.action.VIEW -d '$1' $PKG" >/de
 # a page of the native screens, as the widget or a notification opens it
 native() { adb shell "am start -W -n $PKG/.ui.HomeActivity -a android.intent.action.VIEW -d 'https://yash-money.pages.dev/#/$1'" >/dev/null; }
 front() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -1; }
+# the middle of something on screen, found by its words or its description in the accessibility tree ("x y"; empty if not there)
+spot() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | grep -o 'bounds="[^"]*"' | head -1 \
+    | grep -o '[0-9][0-9]*' | tr '\n' ' ' | { read -r a b c d; [ -n "${d:-}" ] && echo "$(( (a + c) / 2 )) $(( (b + d) / 2 ))"; }
+}
 
 adb shell settings put system screen_off_timeout 1800000
 adb shell svc power stayon true
@@ -27,24 +33,32 @@ adb logcat -c
 # the native screens, opened as the launcher does (a cold start of HomeActivity): Today on the demo data
 adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-native-today 10
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
-# the bottom bar: Spending (second of five) and Add (the round one in the middle), 70dp up from the bottom
+# the bottom bar (Today, Activity, Spending in the middle, Cards, Plan), 70dp up from the bottom
 read -r W H < <(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')
 D=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
 BAR_Y=$(( H - 70 * D / 160 ))
-adb shell input tap $(( W * 3 / 10 )) $BAR_Y;   shot phone-native-spend 3
+adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-spend 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-spend-more 2
-adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-add 3
+# the round + at the bottom right, above the bar
+XY=$(spot "Add a payment"); [ -n "$XY" ] || XY="$(( W - 48 * D / 160 )) $(( H - 145 * D / 160 ))"
+echo "the + is at $XY"
+adb shell input tap $XY;                      shot phone-native-add 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
 adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-plan 4
-# the More sheet (the grid at the top right), then Back closes it
-adb shell input tap $(( W - 28 * D / 160 )) $(( 70 * D / 160 )); shot phone-native-more 3
+# the More panel: a swipe up on the bar; Back closes it
+adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160 )) 250; shot phone-native-more 3
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more 2
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more2 2
 # the slider: drag the first one a little (the plan works itself out again as it moves)
 adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; sleep 1
+# the More panel again, then Rewards in it; the handle on the bar turns green there
+adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160 )) 250; sleep 2
+XY=$(spot "Rewards"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more-rewards 4; else echo "::warning::the More panel didn't open from a swipe on the bar"; fi
+# Activity, second on the bar
+adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
 for pg in activity rewards trips settings; do
   native $pg;                                 shot phone-native-$pg 4
   adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2

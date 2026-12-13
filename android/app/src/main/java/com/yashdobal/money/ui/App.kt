@@ -2,13 +2,18 @@ package com.yashdobal.money.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -41,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,9 +55,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.yashdobal.money.Prefs
 import com.yashdobal.money.R
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -58,17 +72,19 @@ import org.json.JSONObject
 /** A place in the app: native screens are drawn here; the rest open as the web pages until they're rebuilt. */
 enum class Place(val label: String, val icon: String, val route: String, val native: Boolean) {
     Today("Today", "today", "today", true),
+    Activity("Activity", "activity", "activity", true),
     Spend("Spending", "spend", "spend", true),
-    Add("Add", "plus", "today?sheet=add", true),
     Cards("Cards", "cards", "cards", true),
     Plan("Plan", "plan", "plan", true),
-    Activity("Activity", "activity", "activity", true),
     Rewards("Rewards", "rewards", "rewards", true),
     Trips("Trips", "trips", "trips", true),
     Settings("Settings", "settings", "settings", true),
 }
-private val BAR = listOf(Place.Today, Place.Spend, Place.Add, Place.Cards, Place.Plan)
-private val MORE = listOf(Place.Activity, Place.Rewards, Place.Trips, Place.Settings)
+/** The bottom bar, Spending in the middle; the other pages are a swipe up on the bar (MORE). Adding is the round + above it. */
+private val BAR = listOf(Place.Today, Place.Activity, Place.Spend, Place.Cards, Place.Plan)
+private val MORE = listOf(Place.Rewards, Place.Trips, Place.Settings)
+/** The bar's height above the phone's own buttons: its line, the handle and the row of five. */
+private val BAR_H = 77.dp
 /** The sheets drawn natively; any other opens as the web page. */
 private val NATIVE_SHEETS = setOf("add", "explain", "card", "payments", "pay", "limit", "stmt", "goal", "move", "sub", "subform", "rewcard", "pts",
     "tripcard", "tripincome", "tripspend", "rules", "balances", "tx", "addcard", "editcard", "salary", "fixed", "setup", "net", "bank")
@@ -133,7 +149,15 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
         }
     }
     // a page is worked out when it's first opened (and kept up to date after that)
-    LaunchedEffect(place, m.phase) { if (m.phase == Phase.Ready && place in MORE + Place.Plan) m.open(place.route) }
+    LaunchedEffect(place, m.phase) { if (m.phase == Phase.Ready && place in MORE + Place.Plan + Place.Activity) m.open(place.route) }
+    // once: where the other pages went (they used to be behind the grid at the top)
+    LaunchedEffect(m.phase, locked) {
+        if (m.phase == Phase.Ready && !locked && !Prefs.hintedMore(host)) {
+            kotlinx.coroutines.delay(1200)
+            Prefs.setHintedMore(host)
+            m.say("Swipe up on the bar for Rewards, Trips & Settings", "info")
+        }
+    }
     SideEffect {
         host.backInApp = {
             when {
@@ -155,7 +179,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                 LaunchedEffect(place) { scroll.scrollTo(0) }
                 PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.weight(1f).windowInsetsPadding(WindowInsets.statusBars)) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                        Header(m, place) { sheet = "more" }
+                        Header(m, place)
                         AnimatedContent(place, transitionSpec = { fadeIn(Springs.move()) togetherWith fadeOut(Springs.move()) }, label = "place") { pl ->
                             when (pl) {
                                 Place.Today -> {
@@ -191,12 +215,13 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                         csv = { scope.launch { m.csv()?.let { (n, t) -> host.share(n, t) } ?: m.say("Couldn't make the file", "alert") } },
                                         readEmails = { m.readEmails() }, signOut = { m.signOut() }, say = { t, tone -> m.say(t, tone) })
                                 }
-                                Place.Add -> {}
                             }
                         }
+                        // room to scroll the last row clear of the round +
+                        Spacer(Modifier.height(80.dp))
                     }
                 }
-                BottomBar(place) { pl -> if (pl == Place.Add) sheet = "add" else if (pl == Place.Activity) go("activity") else if (pl.native) place = pl else host.openWeb(pl.route) }
+                BottomBar(place, more = { sheet = "more" }) { pl -> if (pl == Place.Activity) go("activity") else if (pl.native) place = pl else host.openWeb(pl.route) }
             }
         }
 
@@ -204,7 +229,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
             ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = sheet != "explain"),
                 containerColor = p.sheet, scrimColor = p.ink.copy(alpha = 0.32f)) {
                 when (sheet) {
-                    "more" -> MoreSheet { pl -> sheet = null; go(pl.route) }
+                    "more" -> MoreSheet(place) { pl -> sheet = null; go(pl.route) }
                     "explain" -> m.today?.let { ExplainSheet(it.hero) }
                     "add" -> {
                         var form by remember { mutableStateOf<AddForm?>(null) }
@@ -270,14 +295,27 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
 
         // a short note after a change ("Added ₹250"), above the bottom bar
         val note = m.toast
-        AnimatedVisibility(note != null, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 84.dp, start = S.page, end = S.page),
+
+        // adding a payment: the round + at the bottom right, just above the bar (it steps up out of a note's way)
+        val lift by animateDpAsState(if (note != null) 56.dp else 0.dp, Springs.move(), label = "lift")
+        AnimatedVisibility(m.phase == Phase.Ready && !locked,
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(end = S.page, bottom = BAR_H + S.l).offset { IntOffset(0, -lift.roundToPx()) },
+            enter = scaleIn(Springs.press()) + fadeIn(), exit = scaleOut() + fadeOut()) {
+            Box(Modifier.size(56.dp).pressable { sheet = "add" }.semantics { contentDescription = "Add a payment" }.clip(CircleShape).background(p.ink),
+                contentAlignment = Alignment.Center) {
+                Icon("plus", size = 24.dp, color = p.page, stroke = 2.2f)
+            }
+        }
+
+        AnimatedVisibility(note != null, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = BAR_H + S.l, start = S.page, end = S.page),
             enter = slideInVertically(Springs.move()) { it } + fadeIn(), exit = slideOutVertically(Springs.move()) { it } + fadeOut()) {
             var last by remember { mutableStateOf(note ?: ("" to "")) }
             if (note != null) last = note
             Row(Modifier.clip(RoundedCornerShape(50)).background(p.ink).padding(horizontal = S.l, vertical = S.m), verticalAlignment = Alignment.CenterVertically) {
                 // the note is ink on the page, so its icon takes the other theme's colours to stand out
                 val o = if (p.dark) Light else Dark
-                val (icon, tint) = when (last.second) { "alert" -> "alert" to o.alert; "warn" -> "info" to o.warn; else -> "tick" to o.accent }
+                val (icon, tint) = when (last.second) { "alert" -> "alert" to o.alert; "warn" -> "info" to o.warn; "info" -> "info" to o.info; else -> "tick" to o.accent }
                 Icon(icon, size = 18.dp, color = tint)
                 Spacer(Modifier.width(S.s))
                 Text(last.first, style = Type.small.copy(fontWeight = Type.bodyStrong.fontWeight), color = p.page)
@@ -289,16 +327,12 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
 }
 
 @Composable
-private fun Header(m: MoneyModel, place: Place, more: () -> Unit) {
+private fun Header(m: MoneyModel, place: Place) {
     val p = P
-    Row(Modifier.fillMaxWidth().padding(start = S.page, end = S.s, top = S.l, bottom = S.l),
-        verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-            Text(m.today?.date?.uppercase() ?: "", style = Type.eyebrow, color = p.ink3)
-            Text(place.label, style = Type.title, color = p.ink)
-            if (m.feed.isNotEmpty()) Text(m.feed, style = Type.small, color = toneColor(p, m.feedTone).let { if (m.feedTone.isEmpty()) p.ink3 else it })
-        }
-        Box(Modifier.size(48.dp).pressable(onClick = more), contentAlignment = Alignment.Center) { Icon("grid", size = 22.dp, color = p.ink) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = S.page, vertical = S.l)) {
+        Text(m.today?.date?.uppercase() ?: "", style = Type.eyebrow, color = p.ink3)
+        Text(place.label, style = Type.title, color = p.ink)
+        if (m.feed.isNotEmpty()) Text(m.feed, style = Type.small, color = toneColor(p, m.feedTone).let { if (m.feedTone.isEmpty()) p.ink3 else it })
     }
 }
 
@@ -314,44 +348,59 @@ private fun Problem(text: String) {
     Text(text, style = Type.body, color = P.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(S.xxl))
 }
 
-/** The bottom bar: Today, Spending, Add (the round one in the middle), Cards, Plan. In thumb reach. */
+/** The bottom bar: Today, Activity, Spending (the middle), Cards, Plan, in thumb reach. The handle on top, or a swipe up
+ *  anywhere on the bar, brings up the other pages (MORE); the handle turns green while you're on one of them. */
 @Composable
-private fun BottomBar(place: Place, pick: (Place) -> Unit) {
+private fun BottomBar(place: Place, more: () -> Unit, pick: (Place) -> Unit) {
     val p = P
-    Column(Modifier.fillMaxWidth().background(p.page)) {
+    val view = LocalView.current
+    val reach = with(LocalDensity.current) { 24.dp.toPx() }
+    val openMore by rememberUpdatedState(more)
+    Column(Modifier.fillMaxWidth().background(p.page)
+        // a swipe up on the bar (a tap still picks a page: the swipe only takes over once the finger moves)
+        .pointerInput(Unit) {
+            var pulled = 0f; var done = false
+            detectVerticalDragGestures(onDragStart = { pulled = 0f; done = false }) { change, dy ->
+                change.consume()
+                pulled -= dy
+                if (!done && pulled > reach) { done = true; view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); openMore() }
+            }
+        }) {
         HorizontalDivider(thickness = 1.dp, color = p.line)
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(68.dp).padding(horizontal = S.s),
+        val inMore = place in MORE
+        Box(Modifier.fillMaxWidth().height(16.dp).pressable(onClick = more).semantics { contentDescription = "More pages" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(50)).background(if (inMore) p.accent else p.line2))
+        }
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp).padding(horizontal = S.s),
             verticalAlignment = Alignment.CenterVertically) {
             BAR.forEach { pl ->
-                Box(Modifier.weight(1f).fillMaxSize().pressable { pick(pl) }, contentAlignment = Alignment.Center) {
-                    if (pl == Place.Add) {
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(p.ink), contentAlignment = Alignment.Center) {
-                            Icon("plus", size = 22.dp, color = p.page, stroke = 2.2f)
-                        }
-                    } else {
-                        val on = pl == place
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(pl.icon, size = 23.dp, color = if (on) p.accent else p.ink2, stroke = if (on) 2f else 1.75f)
-                            Text(pl.label, style = Type.small.copy(fontSize = Type.eyebrow.fontSize), color = if (on) p.accent else p.ink3)
-                        }
-                    }
+                val on = pl == place
+                Column(Modifier.weight(1f).fillMaxSize().pressable { pick(pl) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+                    Icon(pl.icon, size = 23.dp, color = if (on) p.accent else p.ink2, stroke = if (on) 2f else 1.75f)
+                    Text(pl.label, style = Type.small.copy(fontSize = Type.eyebrow.fontSize), color = if (on) p.accent else p.ink3)
                 }
             }
         }
     }
 }
 
-/** More: the other pages. */
+/** More: the other pages, three big squares at the bottom of the screen (where the thumb is). */
 @Composable
-private fun MoreSheet(pick: (Place) -> Unit) {
+private fun MoreSheet(place: Place, pick: (Place) -> Unit) {
     val p = P
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xl)) {
         Text("More", style = Type.title, color = p.ink)
         Spacer(Modifier.height(S.l))
-        Panel(null) {
-            MORE.forEachIndexed { i, pl ->
-                if (i > 0) Divider()
-                ListRow(pl.label, lead = { ToneIcon(pl.icon, "") }, chevron = true, onClick = { pick(pl) })
+        Row(horizontalArrangement = Arrangement.spacedBy(S.s)) {
+            MORE.forEach { pl ->
+                val on = pl == place
+                Column(Modifier.weight(1f).height(96.dp).pressable { pick(pl) }.clip(RoundedCornerShape(16.dp))
+                    .background(if (on) p.accentSoft else p.page).border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(16.dp)),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(S.s, Alignment.CenterVertically)) {
+                    Icon(pl.icon, size = 26.dp, color = if (on) p.accent else p.ink)
+                    Text(pl.label, style = Type.small.copy(fontWeight = Type.bodyStrong.fontWeight), color = if (on) p.accent else p.ink)
+                }
             }
         }
     }

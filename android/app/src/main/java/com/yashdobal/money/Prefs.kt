@@ -35,6 +35,10 @@ object Prefs {
     fun askedSms(c: Context): Boolean = p(c).getBoolean("askedSms", false)
     fun setAskedSms(c: Context) = p(c).edit().putBoolean("askedSms", true).apply()
 
+    /* the hint about swiping up on the bar: shown once */
+    fun hintedMore(c: Context): Boolean = p(c).getBoolean("hintedMore", false)
+    fun setHintedMore(c: Context) = p(c).edit().putBoolean("hintedMore", true).apply()
+
     /* the widget's numbers (JSON from the engine's widgetModel) */
     fun widget(c: Context): String? = p(c).getString("widget", null)
     fun setWidget(c: Context, json: String?) = p(c).edit().apply { if (json == null) remove("widget") else putString("widget", json) }.apply()
