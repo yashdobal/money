@@ -54,7 +54,9 @@ adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more 2
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more2 2
 # a goal's amount for this month (the goals are further down Plan): the sheet, then Back
 for i in 1 2 3; do XY=$(spot "Set this month"); [ -n "$XY" ] && break; adb shell input swipe 500 1800 500 600 300; sleep 1; done
-if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-goal-month 3; adb shell input keyevent KEYCODE_BACK; sleep 1
+# (the amount box opens the keyboard: the first Back closes it, the second the sheet)
+if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-goal-month 3
+  adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 else echo "::warning::no Set this month on Plan's goals"; fi
 # the slider: drag the first one a little (the plan works itself out again as it moves)
 adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; sleep 1

@@ -110,7 +110,9 @@ fun GoalMonthSheet(d: JSONObject, save: Save) {
         Spacer(Modifier.height(S.xl))
         Primary("Save", busy) {
             busy = true
-            save("setGoalMonth", JSONObject().put("id", d.str("id")).put("amount", amount)) { busy = false; err = it.error }
+            // the plan's own amount is just the plan's (not "your amount")
+            val v = if (amount.trim() == suggested) "" else amount
+            save("setGoalMonth", JSONObject().put("id", d.str("id")).put("amount", v)) { busy = false; err = it.error }
         }
         if (d.optBoolean("mine")) Ghost("Use the plan's ${d.str("suggestedText")}") {
             busy = true
