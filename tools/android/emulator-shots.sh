@@ -18,11 +18,18 @@ open() { adb shell "am start -W -a android.intent.action.VIEW -d '$1' $PKG" >/de
 native() { adb shell "am start -W -n $PKG/.ui.HomeActivity -a android.intent.action.VIEW -d 'https://yash-money.pages.dev/#/$1'" >/dev/null; }
 front() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -1; }
 # the middle of something on screen, found by its words or its description in the accessibility tree ("x y"; empty if not there)
-spot() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | grep -o 'bounds="[^"]*"' | head -1 \
-    | grep -o '[0-9][0-9]*' | tr '\n' ' ' | { read -r a b c d; [ -n "${d:-}" ] && echo "$(( (a + c) / 2 )) $(( (b + d) / 2 ))"; }
+ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n'; }
+at() { grep -E "(text|content-desc)=\"$1\"" | grep -o 'bounds="[^"]*"' | head -1 \
+    | grep -o '[0-9][0-9]*' | tr '\n' ' ' | { read -r a b c d; [ -n "${d:-}" ] && echo "$(( (a + c) / 2 )) $(( (b + d) / 2 ))"; }; }
+# the emulator's own apps sometimes freeze ("Pixel Launcher isn't responding"); that box covers the app, so tap Wait
+calm() {
+  local X; X=$(ui)
+  if echo "$X" | grep -q "isn't responding"; then
+    echo "::warning::the emulator showed: $(echo "$X" | grep -o "text=\"[^\"]*isn't responding\"" | head -1)"
+    local XY; XY=$(echo "$X" | at "Wait"); [ -n "$XY" ] && adb shell input tap $XY || adb shell input keyevent KEYCODE_BACK; sleep 1
+  fi
 }
+spot() { calm; ui | at "$1"; }
 
 adb shell settings put system screen_off_timeout 1800000
 adb shell svc power stayon true
@@ -46,7 +53,7 @@ adb shell input tap $XY;                      shot phone-native-add 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
-adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-plan 4
+calm; adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-plan 4
 # the More panel: a swipe up on the bar; Back closes it
 adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160 )) 250; shot phone-native-more 3
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -64,13 +71,15 @@ adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; s
 adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160 )) 250; sleep 2
 XY=$(spot "Rewards"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more-rewards 4; else echo "::warning::the More panel didn't open from a swipe on the bar"; fi
 # Activity, second on the bar
-adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
+calm; adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
 # a payment, as in Yash's recording: pick another category, scroll the sheet down to Done, close it with Back; the
 # list then shows the new category (the sheet saves as you tap, and on closing, not only on a button)
 adb shell input tap $(( W / 2 )) $(( 324 * D / 160 )); shot phone-native-tx-open 3
 XY=$(spot "Groceries"); if [ -n "$XY" ]; then adb shell input tap $XY; else echo "::warning::no Groceries chip on the payment sheet"; fi
 sleep 1
-adb shell input swipe $(( W / 2 )) $(( H * 3 / 4 )) $(( W / 2 )) $(( H / 4 )) 400; shot phone-native-tx-scrolled 2
+# (the first swipe may only lift the sheet to full height; swipe again until Done shows, three times at most)
+for i in 1 2 3; do adb shell input swipe $(( W / 2 )) $(( H * 3 / 4 )) $(( W / 2 )) $(( H / 4 )) 400; sleep 1; [ -n "$(spot "Done")" ] && break; done
+shot phone-native-tx-scrolled 1
 if [ -n "$(spot "Done")" ]; then echo "::notice::PASS the payment sheet scrolls down to Done"; else echo "::error::FAIL the payment sheet doesn't reach Done"; fail=1; fi
 adb shell input keyevent KEYCODE_BACK;         shot phone-native-tx-after 3
 for pg in activity rewards trips settings; do
