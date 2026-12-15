@@ -761,6 +761,60 @@ fn goals_catch_up_on_their_own() {
     for p in e.goal_plan(&e.pay_cycle()) { if p.by_rule || !p.emis.is_empty() { assert_eq!(p.next, None, "{}", p.g.name); } }
 }
 
+/// A goal's month runs from the 1st: its amount is worked out once and stays put while the salary month's figures move
+/// (less free money shows as short; it doesn't shrink the amount). You can set your own amount for the month; what isn't
+/// moved is shared over the months left, and on the 1st the next month's amount is worked out again, once.
+#[test]
+fn a_goals_month_amount_stays_put_and_can_be_set() {
+    let day = |d: &str| time::parse_iso(d).unwrap();
+    let mut e = make();
+    e.set_plan_view("cur");
+    let row = |e: &Engine| e.goal_plan(&e.pay_cycle()).into_iter().find(|p| p.g.id == "g-laptop").unwrap();
+    // 4 Dec: the date is 30 Jun 2027, so December to May; ₹15,000 to start and ₹8,000 moved in November
+    let p = row(&e);
+    assert_eq!(p.months_left, 6);
+    assert_eq!(p.need, ((120000.0 - 23000.0) / 6.0_f64).ceil());
+    assert_eq!((p.funded, p.mine), (p.need, false));
+    // no SIP share this month (the demo splits the salary by a rule; goals come out of the SIP share): the amount
+    // holds, and the part not covered shows as short
+    e.set_plan("sip", 0.0);
+    let q = row(&e);
+    assert_eq!(q.funded, p.funded, "the month's amount doesn't move with the salary month");
+    assert!(q.short >= 1.0, "what the month can't cover shows as short");
+    e.reset_plan();
+    // your own amount for December: it's kept, and next month shares out the rest
+    assert_eq!(e.set_goal_month("g-laptop", "10000"), "");
+    let r = row(&e);
+    assert_eq!((r.funded, r.mine), (10000.0, true));
+    let still = 120000.0 - r.saved;
+    assert_eq!(r.next, Some(((still - 10000.0) / 5.0_f64).ceil()));
+    assert_eq!(r.next_skip, Some((still / 5.0_f64).ceil()));
+    assert_ne!(e.set_goal_month("g-laptop", "-5"), "", "a negative amount");
+    assert_ne!(e.set_goal_month("g-nope", "5000"), "", "a goal that isn't there");
+    // more than the goal still needs: what it needs
+    assert_eq!(e.set_goal_month("g-laptop", "500000"), "");
+    assert_eq!(row(&e).funded, 120000.0 - 23000.0);
+    assert_eq!(e.set_goal_month("g-laptop", "10000"), "");
+    // move the 10,000; on 1 Jan the amount is worked out again: what's still needed over January to May, as predicted
+    assert_eq!(e.add_contrib("g-laptop", "10000", "2026-12-10"), "");
+    let predicted = row(&e).next.unwrap();
+    e.clock = Some(day("2027-01-01") + 10 * 3_600_000);
+    let j = row(&e);
+    assert_eq!((j.months_left, j.mine, j.moved_now), (5, false, 0.0), "December's own amount doesn't carry over");
+    assert_eq!(j.need, ((120000.0 - 33000.0) / 5.0_f64).ceil());
+    assert_eq!(j.funded, predicted);
+    // and it holds all January
+    e.clock = Some(day("2027-01-28") + 10 * 3_600_000);
+    assert_eq!(row(&e).funded, j.funded);
+    // back to the plan's own amount; removing the goal takes its amounts with it
+    assert_eq!(e.set_goal_month("g-laptop", "7000"), "");
+    assert_eq!(e.set_goal_month("g-laptop", ""), "");
+    assert!(!row(&e).mine);
+    assert_eq!(e.set_goal_month("g-laptop", "7000"), "");
+    e.del_goal("g-laptop");
+    assert!(!e.overrides.keys().any(|k| k.starts_with("goalMonth|g-laptop|")));
+}
+
 /// A subscription added by hand: on its own schedule (rolled on to the next charge from today), counted in the totals,
 /// with the charges that look like it; one Money found for the same payee gives way to it; change it, remove it.
 #[test]

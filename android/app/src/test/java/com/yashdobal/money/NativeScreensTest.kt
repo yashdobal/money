@@ -31,6 +31,7 @@ import com.yashdobal.money.ui.NetSheet
 import com.yashdobal.money.ui.SalarySheet
 import com.yashdobal.money.ui.SetupSheet
 import com.yashdobal.money.ui.TxSheet
+import com.yashdobal.money.ui.GoalMonthSheet
 import com.yashdobal.money.ui.MoveSheet
 import com.yashdobal.money.ui.PlanActions
 import com.yashdobal.money.ui.PlanScreen
@@ -320,6 +321,15 @@ class NativeScreensTest {
         assumeTrue("the demo has no goals", goals.length() > 0)
         Engine.get("goalMove", JSONObject().put("key", goals.getJSONObject(0).getString("id")))
     }) { MoveSheet(it) { _, _, _ -> } }
+
+    /** A goal's amount for this month: the plan's, your own, and what the months after then ask for. */
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun goalMonthSheet() = page("native-plan-goal-month", sheet = true, figures = {
+        val goals = Engine.get("plan").getJSONObject("goals").getJSONArray("list")
+        val g = (0 until goals.length()).map { goals.getJSONObject(it) }.firstOrNull { it.optBoolean("canSet") }
+        assumeTrue("the demo has no goal with a date", g != null)
+        Engine.get("goalMonth", JSONObject().put("key", g!!.getString("id")))
+    }) { GoalMonthSheet(it) { _, _, _ -> } }
 
     @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
     @Test fun activity() = page("native-activity", figures = { Engine.get("activity") }) { ActivityScreen(it, JSONObject(), {}) { _, _ -> } }

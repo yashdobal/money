@@ -330,6 +330,21 @@ mod tests {
         let mv = get("goalMove", json!({ "key": g["id"] }));
         assert_eq!(mv["name"], "Laptop");
         assert_eq!(doit("move", json!({ "goal": g["id"], "amount": "5000", "date": mv["today"] }))["toast"], "Moved");
+        // this month's amount: the plan's, then your own (the card says so), then back
+        assert_eq!(g["canSet"], true);
+        let gm = get("goalMonth", json!({ "key": g["id"] }));
+        assert_eq!(gm["name"], "Laptop");
+        assert!(gm["note"].as_str().unwrap().contains("on track"), "{}", gm);
+        assert_eq!(gm["mine"], false);
+        let r = doit("setGoalMonth", json!({ "id": g["id"], "amount": "3000" }));
+        assert!(r["toast"].as_str().unwrap().ends_with("₹3,000 for Laptop"), "{}", r);
+        let gm2 = get("goalMonth", json!({ "key": g["id"] }));
+        assert_eq!((gm2["mine"].clone(), gm2["amount"].clone()), (json!(true), json!("3000")));
+        let card = get("plan", json!({}))["goals"]["list"].as_array().unwrap().iter().find(|x| x["name"] == "Laptop").unwrap().clone();
+        assert!(card["line"].as_str().unwrap().contains("₹3,000 (your amount)"), "{}", card["line"]);
+        assert!(doit("setGoalMonth", json!({ "id": g["id"], "amount": "-1" })).get("error").is_some());
+        assert!(doit("setGoalMonth", json!({ "id": g["id"], "amount": "" }))["toast"].as_str().unwrap().starts_with("Back to the plan's"));
+        assert_eq!(get("goalMonth", json!({ "key": g["id"] }))["mine"], false);
         assert!(doit("addGoal", json!({ "name": "", "target": "x" })).get("error").is_some());
         // subscriptions
         let r = doit("saveSub", json!({ "name": "Streamy", "amount": "199", "every": "month", "first": "2026-12-20", "on": "bank" }));

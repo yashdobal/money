@@ -86,7 +86,7 @@ private val MORE = listOf(Place.Rewards, Place.Trips, Place.Settings)
 /** The bar's height above the phone's own buttons: its line, the handle and the row of five. */
 private val BAR_H = 77.dp
 /** The sheets drawn natively; any other opens as the web page. */
-private val NATIVE_SHEETS = setOf("add", "explain", "card", "payments", "pay", "limit", "stmt", "goal", "move", "sub", "subform", "rewcard", "pts",
+private val NATIVE_SHEETS = setOf("add", "explain", "card", "payments", "pay", "limit", "stmt", "goal", "move", "goalmonth", "sub", "subform", "rewcard", "pts",
     "tripcard", "tripincome", "tripspend", "rules", "balances", "tx", "addcard", "editcard", "salary", "fixed", "setup", "net", "bank")
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -254,7 +254,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                         val keep: Save = { n, a, done -> m.change(n, a) { r -> done(r) } }
                         val screen = when (kind) {
                             "card" -> "card"; "payments" -> "payments"; "pay", "limit", "stmt" -> "cardForms"
-                            "move" -> "goalMove"; "sub" -> "sub"; "subform" -> "subForm"; "rewcard" -> "rewCard"; "pts" -> "pts"
+                            "move" -> "goalMove"; "goalmonth" -> "goalMonth"; "sub" -> "sub"; "subform" -> "subForm"; "rewcard" -> "rewCard"; "pts" -> "pts"
                             "tripcard" -> "tripCard"; "tripincome", "tripspend" -> "tripForms"; "rules" -> "rules"; "balances" -> "balances"
                             "tx" -> "tx"; "addcard" -> "addCardForm"; "editcard" -> "editCard"; "salary" -> "salary"; "setup" -> "setup"; "net" -> "net"; "bank" -> "bank"
                             else -> null
@@ -275,6 +275,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                             kind == "payments" -> PaymentsSheet(dd) { n, a -> m.change(n, a) }
                             kind in listOf("pay", "limit", "stmt") -> CardForm(kind, key, dd, save)
                             kind == "move" -> MoveSheet(dd, save)
+                            kind == "goalmonth" -> GoalMonthSheet(dd, save)
                             kind == "sub" -> SubSheet(dd, open = { r -> if (r.startsWith("activity")) go(r) else sheet = r }, web = { r -> web(r) }, act = act)
                             kind == "subform" -> SubFormSheet(dd, save) { id -> m.change("delSub", JSONObject().put("id", id)) { r -> if (r.error == null) sheet = null } }
                             kind == "rewcard" -> RewCardSheet(dd) { id -> sheet = "tx:$id" }

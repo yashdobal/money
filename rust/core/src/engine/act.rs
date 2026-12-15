@@ -160,6 +160,8 @@ impl Engine {
     pub fn del_goal(&mut self, id: &str) {
         self.saved.goals.retain(|g| sv(&g["id"]) != id);
         self.saved.contribs.retain(|c| sv(&c["goal"]) != id);
+        let pre = format!("goalMonth|{}|", id);
+        self.overrides.retain(|k, _| !k.starts_with(&pre));
         self.changed();
     }
     pub fn add_contrib(&mut self, goal: &str, amt: &str, date: &str) -> String {
@@ -169,6 +171,22 @@ impl Engine {
         let mut c = Map::new();
         c.insert("id".into(), Value::from(fresh_id("c", self.now(), &self.saved.contribs))); c.insert("goal".into(), Value::from(goal)); c.insert("amt".into(), jnum(amt)); c.insert("date".into(), Value::from(date));
         self.saved.contribs.push(Value::Object(c));
+        self.changed();
+        String::new()
+    }
+    /// How much you'll move to a goal this month, in place of the plan's own amount; "" goes back to the plan's. Kept
+    /// for this month only (it runs from the 1st); next month's amount then shares out whatever wasn't moved.
+    pub fn set_goal_month(&mut self, id: &str, amt: &str) -> String {
+        if !self.saved.goals.iter().any(|g| sv(&g["id"]) == id) { return "This goal isn't here any more.".into(); }
+        let ym = time::ym_of(self.goal_month());
+        let pre = format!("goalMonth|{}|", id);
+        // last months' amounts have done their job
+        self.overrides.retain(|k, _| !(k.starts_with(&pre) && k[pre.len()..] < *ym.as_str()));
+        let k = Self::goal_month_key(id, &ym);
+        if amt.trim().is_empty() { self.overrides.remove(&k); self.changed(); return String::new(); }
+        let v = parse_float(amt);
+        if !(v >= 0.0) { return "Enter an amount in rupees, 0 or more.".into(); }
+        self.overrides.insert(k, jnum(crate::fmt::round(v)));
         self.changed();
         String::new()
     }

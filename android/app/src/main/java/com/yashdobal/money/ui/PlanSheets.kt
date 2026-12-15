@@ -76,6 +76,49 @@ fun MoveSheet(d: JSONObject, save: Save) {
     }
 }
 
+/**
+ * A goal's amount for this month (the month runs from the 1st, and the amount stays put all month): the plan's own
+ * suggestion, or what you'll actually move. As you type, what the months after then ask for: anything not moved is
+ * shared over them, and moving more makes them smaller.
+ */
+@Composable
+fun GoalMonthSheet(d: JSONObject, save: Save) {
+    val p = P
+    if (d.optBoolean("gone")) { SheetBody("This month") { Note("This goal isn't there any more.") }; return }
+    val month = d.str("month")
+    val suggested = Math.round(d.optDouble("suggested", 0.0)).toString()
+    var amount by rememberSaveable { mutableStateOf(d.str("amount")) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    SheetBody("${d.str("name")} in $month") {
+        Note(d.str("note"))
+        Label("You'll move in $month", top = S.l)
+        AmountField(amount, err != null) { amount = it.filter { c -> c.isDigit() }.take(9); err = null }
+        err?.let { FieldError(it) }
+        Row(Modifier.padding(top = S.s), horizontalArrangement = Arrangement.spacedBy(S.s)) {
+            Chip("${d.str("suggestedText")} · on track", amount == suggested, small = true) { amount = suggested; err = null }
+        }
+        val after = d.optInt("after")
+        if (after > 0) {
+            val v = amount.toDoubleOrNull() ?: d.optDouble("suggested", 0.0)
+            val left = kotlin.math.max(v - d.optDouble("moved", 0.0), 0.0)
+            val next = kotlin.math.ceil(kotlin.math.max(d.optDouble("still", 0.0) - left, 0.0) / after)
+            Text("Then from ${d.str("nextMonth")}: ${rupees(next)} a month, once $month's amount is moved.",
+                style = Type.body, color = p.ink, modifier = Modifier.padding(top = S.l))
+        }
+        if (d.str("movedText").isNotEmpty()) Text(d.str("movedText"), style = Type.small, color = p.ink3, modifier = Modifier.padding(top = S.xs))
+        Spacer(Modifier.height(S.xl))
+        Primary("Save", busy) {
+            busy = true
+            save("setGoalMonth", JSONObject().put("id", d.str("id")).put("amount", amount)) { busy = false; err = it.error }
+        }
+        if (d.optBoolean("mine")) Ghost("Use the plan's ${d.str("suggestedText")}") {
+            busy = true
+            save("setGoalMonth", JSONObject().put("id", d.str("id")).put("amount", "")) { busy = false; err = it.error }
+        }
+    }
+}
+
 /** One subscription: the price, when it charges next, a month and a year, every charge so far. */
 @Composable
 fun SubSheet(d: JSONObject, open: (String) -> Unit, web: (String) -> Unit, act: (String, JSONObject) -> Unit) {

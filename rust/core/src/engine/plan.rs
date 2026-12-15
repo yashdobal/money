@@ -25,7 +25,10 @@ pub struct MonthPlan { pub cyc: Cyc, pub rule: bool, pub sal: Salary, pub amt: f
     pub fixed: Vec<Planned>, pub fixed_total: f64, pub cards: Vec<CardBill>, pub cards_total: f64, pub spend: f64, pub split: Option<Split>, pub edited: bool }
 #[derive(Clone, Debug, PartialEq)]
 pub struct GoalRow { pub g: Goal, pub saved: f64, pub moved_now: f64, pub need: f64, pub months_left: i32, pub done: bool, pub due: Option<Ms>, pub pct: f64,
-    pub by_rule: bool, pub emis: Vec<Planned>, pub next_emi: Option<Planned>, pub funded: f64, pub short: f64,
+    pub by_rule: bool, pub emis: Vec<Planned>, pub next_emi: Option<Planned>,
+    /// This month's amount (what `need` suggests, or what you set for the month: `mine`); it stays put all month, and
+    /// `short` is the part of it the month's free money doesn't cover (a warning; it doesn't change the amount).
+    pub funded: f64, pub short: f64, pub mine: bool,
     /// Next month's amount, catching up on its own: what's still needed ÷ the months left after this one. `next` if this
     /// month's plan gets moved (anything not funded this month moves into it), `next_skip` if nothing more is moved this
     /// month; both from what you've actually moved so far. None in a goal's last month, for the emergency fund and EMIs.
@@ -194,6 +197,14 @@ impl Engine {
         if v == "next" { let mut n = self.next_cycle(&base); n.ahead = true; n } else { base }
     }
     pub fn plan_key(cyc: &Cyc) -> String { format!("plan|{}", iso(cyc.p0)) }
+    /// A goal's month runs from the 1st: what's moved, what's needed and the amount you set all go by it, so this
+    /// month's amount is worked out once, on the 1st, and doesn't move with the salary month's figures.
+    pub fn goal_month(&self) -> Ms { let p = parts(self.today()); local(p.y, p.m, 1) }
+    pub fn goal_month_key(id: &str, ym: &str) -> String { format!("goalMonth|{}|{}", id, ym) }
+    /// The amount you set for a goal this month, if you did.
+    pub fn goal_month_set(&self, id: &str) -> Option<f64> {
+        self.overrides.get(&Self::goal_month_key(id, &crate::time::ym_of(self.goal_month()))).and_then(|v| v.as_f64())
+    }
     fn plan_edit(&self, cyc: &Cyc, k: &str) -> Option<f64> {
         self.overrides.get(&Self::plan_key(cyc)).and_then(|o| o.as_object()).and_then(|o| o.get(k)).and_then(|v| v.as_f64())
     }
@@ -279,12 +290,14 @@ impl Engine {
         for p in &mp.fixed { rows.push(SetAside { name: tail.replace(&p.name, "").to_string(), kind: String::new(), left: p.amt - sent(&p.name) }); }
         rows.into_iter().map(|mut r| { r.left = r.left.max(0.0); r }).filter(|r| r.left >= 1.0).collect()
     }
-    /// Each goal's monthly need, funded in priority order (goalPlan).
+    /// Each goal's amount for this month; the month's free money covers them in priority order (goalPlan). A goal
+    /// with a date goes by calendar months (goal_month); the emergency fund (by your rule) by the salary month.
     pub fn goal_plan(&self, cyc: &Cyc) -> Vec<GoalRow> {
         let mp = self.month_plan(cyc);
         let ef = if mp.rule { self.ef_goal().cloned() } else { None };
         let mut avail = if mp.rule { mp.sip } else { (mp.spend - self.settings.buffer).max(0.0) };
         let today = self.today();
+        let gm = self.goal_month();
         let mut rows: Vec<GoalRow> = self.goals.iter().map(|g| {
             let due0 = parse_iso(&g.date);
             if let (Some(efg), Some(split)) = (&ef, &mp.split) {
@@ -295,7 +308,8 @@ impl Engine {
                     let mut gg = g.clone(); gg.target = target;
                     let rate = if split.ef_rule != 0.0 { split.ef_rule } else { 1.0 };
                     return GoalRow { g: gg, saved, moved_now: saved - before, need: mp.ef, months_left: (((target - saved) / rate).ceil() as i32).max(1), done: saved >= target - 0.5,
-                        due: due0, pct: if target != 0.0 { (saved / target * 100.0).min(100.0) } else { 0.0 }, by_rule: true, emis: vec![], next_emi: None, funded: 0.0, short: 0.0, next: None, next_skip: None };
+                        due: due0, pct: if target != 0.0 { (saved / target * 100.0).min(100.0) } else { 0.0 }, by_rule: true, emis: vec![], next_emi: None, funded: 0.0, short: 0.0, mine: false,
+                        next: None, next_skip: None };
                 }
             }
             let emis = self.emis_for(g);
@@ -305,22 +319,26 @@ impl Engine {
                 let total: f64 = emis.iter().map(|p| p.amt).sum();
                 let mut gg = g.clone(); gg.target = total;
                 return GoalRow { g: gg, saved: paid, moved_now: 0.0, need: 0.0, months_left: 1, done: next.is_none(), due: parse_iso(&emis.last().unwrap().due),
-                    pct: if total != 0.0 { (paid / total * 100.0).min(100.0) } else { 0.0 }, by_rule: false, next_emi: next, emis, funded: 0.0, short: 0.0, next: None, next_skip: None };
+                    pct: if total != 0.0 { (paid / total * 100.0).min(100.0) } else { 0.0 }, by_rule: false, next_emi: next, emis, funded: 0.0, short: 0.0, mine: false, next: None, next_skip: None };
             }
             let mine: Vec<&Contrib> = self.contribs.iter().filter(|c| c.goal == g.id).collect();
             let saved = g.start + mine.iter().map(|c| c.amt).sum::<f64>();
-            let before = g.start + mine.iter().filter(|c| parse_iso_at(&c.date, 12).map(|t| t < cyc.p0).unwrap_or(false)).map(|c| c.amt).sum::<f64>();
-            let months_left = match due0 { Some(d) => { let (a, b) = (parts(d), parts(cyc.p0)); ((a.y - b.y) * 12 + a.m - b.m).max(1) }, None => 1 };
+            // what was in it on the 1st, and the months from this one to the date's: the month's amount comes from these
+            let before = g.start + mine.iter().filter(|c| parse_iso_at(&c.date, 12).map(|t| t < gm).unwrap_or(false)).map(|c| c.amt).sum::<f64>();
+            let months_left = match due0 { Some(d) => { let (a, b) = (parts(d), parts(gm)); ((a.y - b.y) * 12 + a.m - b.m).max(1) }, None => 1 };
             let done = saved >= g.target - 0.5;
             let need = if done { 0.0 } else { ((g.target - before) / months_left as f64).ceil().max(0.0) };
+            // your own amount for the month (never more than the goal still needed on the 1st)
+            let set = if done { None } else { self.goal_month_set(&g.id).map(|v| v.min((g.target - before).max(0.0)).max(0.0)) };
             GoalRow { g: g.clone(), saved, moved_now: saved - before, need, months_left, done, due: due0, pct: if g.target != 0.0 { (saved / g.target * 100.0).min(100.0) } else { 0.0 },
-                by_rule: false, emis: vec![], next_emi: None, funded: 0.0, short: 0.0, next: None, next_skip: None }
+                by_rule: false, emis: vec![], next_emi: None, funded: set.unwrap_or(need), short: 0.0, mine: set.is_some(), next: None, next_skip: None }
         }).collect();
         let prio = |g: &Goal| if g.prio == 0.0 { 2.0 } else { g.prio };
         rows.sort_by(|a, b| prio(&a.g).partial_cmp(&prio(&b.g)).unwrap().then(a.due.unwrap_or(0).cmp(&b.due.unwrap_or(0))));
         for p in rows.iter_mut() {
             if p.by_rule || !p.emis.is_empty() { p.funded = p.need; p.short = 0.0; continue; }
-            let funded = p.need.min(avail); avail -= funded; p.funded = funded; p.short = p.need - funded;
+            // the month's amount stays as it is; what the free money doesn't cover shows as short
+            let covered = p.funded.min(avail); avail -= covered; p.short = p.funded - covered;
             if !p.done && p.months_left > 1 {
                 let after = (p.months_left - 1) as f64;
                 let left_now = (p.funded - p.moved_now).max(0.0);

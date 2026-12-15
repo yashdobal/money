@@ -457,6 +457,7 @@ private fun Goals(g: JSONObject, a: PlanActions) {
                 if (x.str("next").isNotEmpty()) Text(x.str("next"), style = Type.small, color = p.ink3, modifier = Modifier.padding(top = S.xs))
                 Row(Modifier.padding(top = S.m), horizontalArrangement = Arrangement.spacedBy(S.s)) {
                     if (x.optBoolean("canMove")) Chip("Move money", false, small = true) { a.open("move:$id") }
+                    if (x.optBoolean("canSet")) Chip("Set this month", x.optBoolean("mine"), small = true) { a.open("goalmonth:$id") }
                     val on = armed == id
                     Chip(if (on) "Tap again to remove" else "Remove", false, small = true) {
                         if (on) { armed = null; a.change("delGoal", JSONObject().put("id", id)) } else armed = id

@@ -305,7 +305,7 @@ fn Goals() -> Element {
                         else if p.by_rule { format!("{}% of each salary, until full", round(ef * 100.0) as i64) }
                         else { format!("by {}{}", p.due.map(time::fmt_y).unwrap_or_default(), if p.done { String::new() } else { format!(" · {} left", plural(p.months_left as i64, "month")) }) };
                     let m = |x: f64| if hidden { "₹••••".to_string() } else { money(x) };
-                    let line = if by_emi { String::new() } else if p.done { "Reached.".into() } else { format!("This month {} planned, {} moved{}", m(p.funded), m(p.moved_now), if p.short >= 1.0 { format!(" · {} short", m(p.short)) } else { String::new() }) };
+                    let line = if by_emi { String::new() } else if p.done { "Reached.".into() } else { format!("This month {} {}, {} moved{}", m(p.funded), if p.mine { "(your amount)" } else { "planned" }, m(p.moved_now), if p.short >= 1.0 { format!(" · {} short", m(p.short)) } else { String::new() }) };
                     // next month's amount catches up on its own: from what's actually been moved, over the months left
                     let next = match (p.next, p.next_skip) {
                         (Some(n), Some(skip)) => {

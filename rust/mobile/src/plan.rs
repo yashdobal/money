@@ -145,7 +145,8 @@ fn goals(e: &Engine) -> Value {
             else if p.by_rule { format!("{}% of each salary, until full", round(ef * 100.0) as i64) }
             else { format!("by {}{}", p.due.map(time::fmt_y).unwrap_or_default(), if p.done { String::new() } else { format!(" · {} left", plural(p.months_left as i64, "month")) }) };
         let line = if by_emi { String::new() } else if p.done { "Reached.".into() }
-            else { format!("This month {} planned, {} moved{}", money(p.funded), money(p.moved_now), if p.short >= 1.0 { format!(" · {} short", money(p.short)) } else { String::new() }) };
+            else { format!("This month {} {}, {} moved{}", money(p.funded), if p.mine { "(your amount)" } else { "planned" }, money(p.moved_now),
+                if p.short >= 1.0 { format!(" · {} short", money(p.short)) } else { String::new() }) };
         let next = match (p.next, p.next_skip) {
             (Some(n), Some(skip)) => {
                 let left = (p.funded - p.moved_now).max(0.0);
@@ -166,6 +167,8 @@ fn goals(e: &Engine) -> Value {
             "detail": detail, "pct": p.pct.clamp(0.0, 100.0), "tone": if p.done { "pos" } else if p.short >= 1.0 { "warn" } else { "" },
             "saved": amt(p.saved), "of": format!("of {}", amt(g.target)), "line": line, "short": p.short >= 1.0, "next": next,
             "canMove": !p.done && !by_emi,
+            // your own amount for this month (goals with a date; the emergency fund goes by your rule)
+            "canSet": !p.done && !by_emi && !p.by_rule, "mine": p.mine,
             "recent": recent.iter().map(|c| json!({
                 "id": c.id, "title": format!("{} {}", time::parse_iso(&c.date).map(time::fmt).unwrap_or_default(), &c.date[0..4.min(c.date.len())]),
                 "detail": format!("moved to {}", g.name), "text": amt(c.amt),
@@ -283,6 +286,26 @@ pub fn goal_move(e: &Engine, gid: &str) -> Value {
     }
 }
 
+/// A goal's amount for this month (it runs from the 1st): what the plan suggests, what you set, and what the months after
+/// it then ask for. The phone works out "then from next month" as you type, from still/moved/after.
+pub fn goal_month(e: &Engine, gid: &str) -> Value {
+    let Some(p) = e.goal_plan(&e.pay_cycle()).into_iter().find(|x| x.g.id == gid && !x.by_rule && x.emis.is_empty()) else { return json!({ "gone": true }) };
+    let gm = e.goal_month();
+    let month = time::ym_name(&time::ym_of(gm)).split(' ').next().unwrap_or("").to_string();
+    let next_month = time::ym_name(&time::ym_add(&time::ym_of(gm), 1)).split(' ').next().unwrap_or("").to_string();
+    let after = (p.months_left - 1).max(0);
+    let by = p.due.map(time::fmt_y).unwrap_or_default();
+    let note = if after == 0 { format!("{} is this goal's last month: {} reaches it by {}.", month, money(p.need), by) }
+        else { format!("{} keeps {} on track for {}. Move less and the rest is shared over the {} after {}; move more and they ask for less.",
+            money(p.need), p.g.name, by, plural(after as i64, "month"), month) };
+    json!({
+        "id": gid, "name": p.g.name, "month": month, "nextMonth": next_month,
+        "amount": format!("{}", round(p.funded) as i64), "suggested": round(p.need), "suggestedText": money(p.need), "mine": p.mine,
+        "moved": round(p.moved_now), "movedText": if p.moved_now >= 1.0 { format!("{} moved so far in {}.", money(p.moved_now), month) } else { String::new() },
+        "still": round((p.g.target - p.saved).max(0.0)), "after": after, "note": note,
+    })
+}
+
 /// Plan's changes. None: not one of these.
 pub fn act(e: &mut Engine, name: &str, a: &Value) -> Option<Value> {
     let g = |k: &str| a.get(k).map(|v| match v { Value::String(s) => s.clone(), Value::Null => String::new(), x => x.to_string() }).unwrap_or_default();
@@ -316,6 +339,19 @@ pub fn act(e: &mut Engine, name: &str, a: &Value) -> Option<Value> {
             }
         }
         "delMove" => { e.del_contrib(&g("id")); json!({ "toast": "Move removed" }) }
+        // how much you'll move to a goal this month ("" goes back to the plan's own amount)
+        "setGoalMonth" => {
+            let id = g("id");
+            let amount = g("amount");
+            let m = e.set_goal_month(&id, &amount);
+            if !m.is_empty() { return err(m); }
+            let month = time::ym_name(&time::ym_of(e.goal_month())).split(' ').next().unwrap_or("").to_string();
+            match e.goal_plan(&e.pay_cycle()).into_iter().find(|x| x.g.id == id) {
+                Some(q) if amount.trim().is_empty() => json!({ "toast": format!("Back to the plan's {}", money(q.funded)) }),
+                Some(q) => json!({ "toast": format!("{}: {} for {}", month, money(q.funded), q.g.name) }),
+                None => json!({ "toast": "Saved" }),
+            }
+        }
         "saveSub" => {
             let id = g("id");
             let m = e.save_sub(if id.is_empty() { None } else { Some(id.as_str()) }, &g("name"), &g("amount"), &g("every"), &g("first"), &g("on"));

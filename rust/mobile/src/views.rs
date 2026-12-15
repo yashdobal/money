@@ -226,6 +226,7 @@ pub fn screen(e: &mut Engine, name: &str, args: &Value) -> Value {
         "sub" => crate::plan::sub(e, &key(args)),
         "subForm" => crate::plan::sub_form(e, &key(args)),
         "goalMove" => crate::plan::goal_move(e, &key(args)),
+        "goalMonth" => crate::plan::goal_month(e, &key(args)),
         "activity" => crate::pages::activity(e, args),
         "rewards" => crate::pages::rewards(e),
         "rewSearch" => crate::pages::rew_search(e, args),
