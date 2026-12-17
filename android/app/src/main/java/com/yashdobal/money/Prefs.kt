@@ -38,6 +38,8 @@ object Prefs {
     /* the hint about swiping up on the bar: shown once */
     fun hintedMore(c: Context): Boolean = p(c).getBoolean("hintedMore", false)
     fun setHintedMore(c: Context) = p(c).edit().putBoolean("hintedMore", true).apply()
+    fun hintedTop(c: Context): Boolean = p(c).getBoolean("hintedTop", false)
+    fun setHintedTop(c: Context) = p(c).edit().putBoolean("hintedTop", true).apply()
 
     /* the widget's numbers (JSON from the engine's widgetModel) */
     fun widget(c: Context): String? = p(c).getString("widget", null)

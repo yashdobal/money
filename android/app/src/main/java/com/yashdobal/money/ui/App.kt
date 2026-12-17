@@ -80,11 +80,11 @@ enum class Place(val label: String, val icon: String, val route: String, val nat
     Trips("Trips", "trips", "trips", true),
     Settings("Settings", "settings", "settings", true),
 }
-/** The bottom bar, Spending in the middle; the other pages are a swipe up on the bar (MORE). Adding is the round + above it. */
+/** The floating bottom bar, Spending in the middle (NavBar.kt); the other pages are the More menu at the top right. Adding is the round + above the bar. */
 private val BAR = listOf(Place.Today, Place.Activity, Place.Spend, Place.Cards, Place.Plan)
 private val MORE = listOf(Place.Rewards, Place.Trips, Place.Settings)
-/** The bar's height above the phone's own buttons: its line, the handle and the row of five. */
-private val BAR_H = 77.dp
+/** The bar's height above the phone's own buttons, with its gap. */
+private val BAR_H = BAR_OPEN + BAR_GAP
 /** The sheets drawn natively; any other opens as the web page. */
 private val NATIVE_SHEETS = setOf("add", "explain", "card", "payments", "pay", "limit", "stmt", "goal", "move", "goalmonth", "sub", "subform", "rewcard", "pts",
     "tripcard", "tripincome", "tripspend", "rules", "balances", "tx", "addcard", "editcard", "salary", "fixed", "setup", "net", "bank")
@@ -150,12 +150,12 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
     }
     // a page is worked out when it's first opened (and kept up to date after that)
     LaunchedEffect(place, m.phase) { if (m.phase == Phase.Ready && place in MORE + Place.Plan + Place.Activity) m.open(place.route) }
-    // once: where the other pages went (they used to be behind the grid at the top)
+    // once: where the other pages went (they used to be a swipe up on the bar)
     LaunchedEffect(m.phase, locked) {
-        if (m.phase == Phase.Ready && !locked && !Prefs.hintedMore(host)) {
+        if (m.phase == Phase.Ready && !locked && !Prefs.hintedTop(host)) {
             kotlinx.coroutines.delay(1200)
-            Prefs.setHintedMore(host)
-            m.say("Swipe up on the bar for Rewards, Trips & Settings", "info")
+            Prefs.setHintedTop(host)
+            m.say("Rewards, Trips & Settings are under More, top right", "info")
         }
     }
     SideEffect {
@@ -172,14 +172,25 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
         when (m.phase) {
             Phase.Starting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp) }
             Phase.SignedOut -> SignInScreen(m)
-            Phase.Ready -> Column(Modifier.fillMaxSize()) {
+            Phase.Ready -> Box(Modifier.fillMaxSize()) {
                 // below the status bar, so scrolled content never slides under the clock
                 // each place opens at its top (not where the last one was scrolled to)
                 val scroll = rememberScrollState()
-                LaunchedEffect(place) { scroll.scrollTo(0) }
-                PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.weight(1f).windowInsetsPadding(WindowInsets.statusBars)) {
+                // the bar folds as you scroll down and opens as you scroll back up (or reach the top)
+                var folded by remember { mutableStateOf(false) }
+                LaunchedEffect(place) { scroll.scrollTo(0); folded = false }
+                LaunchedEffect(scroll) {
+                    var last = scroll.value
+                    androidx.compose.runtime.snapshotFlow { scroll.value }.collect { v ->
+                        if (v < 40) folded = false
+                        else if (v > last + 6) folded = true
+                        else if (v < last - 6) folded = false
+                        last = v
+                    }
+                }
+                PullToRefreshBox(isRefreshing = m.refreshing, onRefresh = { m.refresh() }, modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                        Header(m, place)
+                        Header(m, place) { pl -> go(pl.route) }
                         AnimatedContent(place, transitionSpec = { fadeIn(Springs.move()) togetherWith fadeOut(Springs.move()) }, label = "place") { pl ->
                             when (pl) {
                                 Place.Today -> {
@@ -217,11 +228,11 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                 }
                             }
                         }
-                        // room to scroll the last row clear of the round +
-                        Spacer(Modifier.height(80.dp))
+                        // room to scroll the last row clear of the floating bar and the round + above it
+                        Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars).height(BAR_H + 96.dp))
                     }
                 }
-                BottomBar(place, more = { sheet = "more" }) { pl -> if (pl == Place.Activity) go("activity") else if (pl.native) place = pl else host.openWeb(pl.route) }
+                FloatingBar(BAR, place, folded, Modifier.align(Alignment.BottomCenter)) { pl -> if (pl == Place.Activity) go("activity") else if (pl.native) place = pl else host.openWeb(pl.route) }
             }
         }
 
@@ -231,7 +242,6 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                 modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 containerColor = p.sheet, scrimColor = p.ink.copy(alpha = 0.32f)) {
                 when (sheet) {
-                    "more" -> MoreSheet(place) { pl -> sheet = null; go(pl.route) }
                     "explain" -> m.today?.let { ExplainSheet(it.hero) }
                     "add" -> {
                         var form by remember { mutableStateOf<AddForm?>(null) }
@@ -332,12 +342,16 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
 }
 
 @Composable
-private fun Header(m: MoneyModel, place: Place) {
+private fun Header(m: MoneyModel, place: Place, pick: (Place) -> Unit) {
     val p = P
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page, vertical = S.l)) {
-        Text(m.today?.date?.uppercase() ?: "", style = Type.eyebrow, color = p.ink3)
-        Text(place.label, style = Type.title, color = p.ink)
-        if (m.feed.isNotEmpty()) Text(m.feed, style = Type.small, color = toneColor(p, m.feedTone).let { if (m.feedTone.isEmpty()) p.ink3 else it })
+    Row(Modifier.fillMaxWidth().padding(horizontal = S.page, vertical = S.l), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(m.today?.date?.uppercase() ?: "", style = Type.eyebrow, color = p.ink3)
+            Text(place.label, style = Type.title, color = p.ink)
+            if (m.feed.isNotEmpty()) Text(m.feed, style = Type.small, color = toneColor(p, m.feedTone).let { if (m.feedTone.isEmpty()) p.ink3 else it })
+        }
+        Spacer(Modifier.width(S.m))
+        TopMenu(place, MORE, pick)
     }
 }
 
@@ -351,64 +365,6 @@ private fun Page(m: MoneyModel, name: String, content: @Composable (JSONObject) 
 @Composable
 private fun Problem(text: String) {
     Text(text, style = Type.body, color = P.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(S.xxl))
-}
-
-/** The bottom bar: Today, Activity, Spending (the middle), Cards, Plan, in thumb reach. The handle on top, or a swipe up
- *  anywhere on the bar, brings up the other pages (MORE); the handle turns green while you're on one of them. */
-@Composable
-private fun BottomBar(place: Place, more: () -> Unit, pick: (Place) -> Unit) {
-    val p = P
-    val view = LocalView.current
-    val reach = with(LocalDensity.current) { 24.dp.toPx() }
-    val openMore by rememberUpdatedState(more)
-    Column(Modifier.fillMaxWidth().background(p.page)
-        // a swipe up on the bar (a tap still picks a page: the swipe only takes over once the finger moves)
-        .pointerInput(Unit) {
-            var pulled = 0f; var done = false
-            detectVerticalDragGestures(onDragStart = { pulled = 0f; done = false }) { change, dy ->
-                change.consume()
-                pulled -= dy
-                if (!done && pulled > reach) { done = true; view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); openMore() }
-            }
-        }) {
-        HorizontalDivider(thickness = 1.dp, color = p.line)
-        val inMore = place in MORE
-        Box(Modifier.fillMaxWidth().height(16.dp).pressable(onClick = more).semantics { contentDescription = "More pages" }, contentAlignment = Alignment.Center) {
-            Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(50)).background(if (inMore) p.accent else p.line2))
-        }
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp).padding(horizontal = S.s),
-            verticalAlignment = Alignment.CenterVertically) {
-            BAR.forEach { pl ->
-                val on = pl == place
-                Column(Modifier.weight(1f).fillMaxSize().pressable { pick(pl) },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
-                    Icon(pl.icon, size = 23.dp, color = if (on) p.accent else p.ink2, stroke = if (on) 2f else 1.75f)
-                    Text(pl.label, style = Type.small.copy(fontSize = Type.eyebrow.fontSize), color = if (on) p.accent else p.ink3)
-                }
-            }
-        }
-    }
-}
-
-/** More: the other pages, three big squares at the bottom of the screen (where the thumb is). */
-@Composable
-private fun MoreSheet(place: Place, pick: (Place) -> Unit) {
-    val p = P
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xl)) {
-        Text("More", style = Type.title, color = p.ink)
-        Spacer(Modifier.height(S.l))
-        Row(horizontalArrangement = Arrangement.spacedBy(S.s)) {
-            MORE.forEach { pl ->
-                val on = pl == place
-                Column(Modifier.weight(1f).height(96.dp).pressable { pick(pl) }.clip(RoundedCornerShape(16.dp))
-                    .background(if (on) p.accentSoft else p.page).border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(16.dp)),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(S.s, Alignment.CenterVertically)) {
-                    Icon(pl.icon, size = 26.dp, color = if (on) p.accent else p.ink)
-                    Text(pl.label, style = Type.small.copy(fontWeight = Type.bodyStrong.fontWeight), color = if (on) p.accent else p.ink)
-                }
-            }
-        }
-    }
 }
 
 /** The lock screen over everything (the fingerprint lock, LockGate). */

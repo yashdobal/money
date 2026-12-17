@@ -43,7 +43,7 @@ adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
 # the bottom bar (Today, Activity, Spending in the middle, Cards, Plan), 70dp up from the bottom
 read -r W H < <(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')
 D=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
-BAR_Y=$(( H - 70 * D / 160 ))
+BAR_Y=$(( H - 84 * D / 160 ))
 adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-spend 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-spend-more 2
 # the round + at the bottom right, above the bar
@@ -54,9 +54,9 @@ adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE
 adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
 calm; adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-plan 4
-# the More panel: a swipe up on the bar; Back closes it
-adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160 )) 250; shot phone-native-more 3
-adb shell input keyevent KEYCODE_BACK; sleep 1
+# the More menu: the pill at the top right drops down Rewards, Trips and Settings; Back closes it
+XY=$(spot "More pages"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more 2; adb shell input keyevent KEYCODE_BACK; sleep 1
+else echo "::warning::no More menu at the top right"; fi
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more 2
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more2 2
 # a goal's amount for this month (the goals are further down Plan): the sheet, then Back
@@ -67,9 +67,10 @@ if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-goal-month 3
 else echo "::warning::no Set this month on Plan's goals"; fi
 # the slider: drag the first one a little (the plan works itself out again as it moves)
 adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; sleep 1
-# the More panel again, then Rewards in it; the handle on the bar turns green there
-adb shell input swipe $(( W / 2 )) $BAR_Y $(( W / 2 )) $(( BAR_Y - 260 * D / 160 )) 250; sleep 2
-XY=$(spot "Rewards"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more-rewards 4; else echo "::warning::the More panel didn't open from a swipe on the bar"; fi
+# the More menu again (the page scrolled to its top first), then Rewards in it; the pill then says Rewards
+adb shell input swipe 500 600 500 1800 200; adb shell input swipe 500 600 500 1800 200; sleep 1
+XY=$(spot "More pages"); [ -n "$XY" ] && adb shell input tap $XY; sleep 2
+XY=$(spot "Rewards"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more-rewards 4; else echo "::warning::the More menu didn't open"; fi
 # Activity, second on the bar
 calm; adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
 # a payment, as in Yash's recording: pick another category, scroll the sheet down to Done, close it with Back; the

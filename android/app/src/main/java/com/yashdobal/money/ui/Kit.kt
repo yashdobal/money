@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.sp
 /* ---------------- icons: the website's drawings (IconPaths.kt) ---------------- */
 
 private val parsed = HashMap<String, List<Pair<androidx.compose.ui.graphics.Path, Boolean>>>()
-private fun pathsOf(name: String) = parsed.getOrPut(name) {
+internal fun pathsOf(name: String) = parsed.getOrPut(name) {
     (ICON_PATHS[name] ?: ICON_PATHS["info"].orEmpty()).map { (d, fill) -> PathParser().parsePathString(d).toPath() to fill }
 }
 
