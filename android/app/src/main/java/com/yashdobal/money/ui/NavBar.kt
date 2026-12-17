@@ -43,7 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -148,7 +148,7 @@ private fun BarTab(pl: Place, on: Boolean, fold: Float, cut: Color, modifier: Mo
     LaunchedEffect(on) { if (on) { pop.snapTo(0.8f); pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f)) } }
     Column(modifier.fillMaxHeight().pressable(onClick = pick).semantics { contentDescription = pl.label; selected = on },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp * (1f - fold), Alignment.CenterVertically)) {
-        BarIcon(pl.icon, t, color = lerp(p.ink2, p.ink, t), cut = cut, modifier = Modifier.scale(pop.value))
+        BarIcon(pl.icon, t, color = lerp(p.ink2, p.ink, t), cut = cut, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value })
         if (fold < 0.98f) {
             Text(pl.label, maxLines = 1, color = lerp(p.ink3, p.ink, t),
                 style = Type.small.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = if (on) FontWeight(700) else FontWeight(500)),
@@ -183,7 +183,7 @@ private fun BarIcon(name: String, t: Float, color: Color, cut: Color, modifier: 
     Canvas(modifier.size(24.dp)) {
         val k = size.minDimension / 24f
         val round = { w: Float -> Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round) }
-        androidx.compose.ui.graphics.drawscope.scale(k, k, pivot = Offset.Zero) {
+        scale(k, k, pivot = Offset.Zero) {
             val a = if (solid == null) 1f else (1f - t)
             if (a > 0f) for ((path, fill) in outline) drawPath(path, color, alpha = a, style = if (fill) Fill else round(1.75f + 0.4f * t))
             if (solid != null && t > 0f) for ((path, m) in solid) when (m) {
