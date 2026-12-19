@@ -1,5 +1,5 @@
 /**
- * Money collector + dashboard — v4.2 (v4.1: syncs the Sheet to the new app after each run;
+ * Money collector + dashboard — v4.4 (v4.4: reads Axis credit card alerts; v4.1: syncs the Sheet to the new app after each run;
  *   v4.2: the app owns settings, planner, payments, goals and rules, and each run copies them back into App data;
  *   v4.3: App data also keeps your salary & fixed payments from the app, as 'cfg')
  * -----------------------------------------------------------------------------
@@ -20,7 +20,7 @@
 // ---------------------------------------------------------------------------
 
 var SENDERS = [
-  'alerts@axis.bank.in',
+  'axis.bank.in',                // every Axis address: the account alerts and the credit card ones
   'credit_cards@icici.bank.in',
   'onlinesbicard@sbicard.com',
   'emandates@sbicard.com',
@@ -48,7 +48,7 @@ var RULES = [
   ['Food & dining',         /\b(swiggy|zomato|eternal|district|dominos|domino'?s|kfc|mcdonald'?s?|burger king|pizza ?hut|starbucks|chaayos|haldiram'?s?|barbeque|eatclub|faasos|behrouz|box8|restaurant|cafe|dhaba|bakery|biryani|kitchen)\b/i],
   ['Travel',                /\b(cleartrip|irctc|air ?india|indigo|interglobe|akasa|spicejet|vistara|makemytrip|make my trip|goibibo|yatra|ixigo|redbus|abhibus|uber|ola ?cabs|olacabs|rapido|blusmart|namma yatri|petrol|fuel|iocl|indian ?oil|hpcl|bpcl|fastag|toll ?plaza|dmrc|metro ?rail|railways?|oyo|airbnb|agoda)\b/i],
   ['Entertainment',         /\b(bookmyshow|book my show|pvr|inox|cinepolis|paytm insider|steam|playstation|xbox)\b/i],
-  ['Bills & subscriptions', /\b(google ?play|netflix|spotify|hotstar|jiohotstar|prime ?video|youtube|apple\.com|icloud|jio|airtel|vodafone|bsnl|electricity|bescom|tata ?power|broadband|fibernet|insurance|ergo|lic|policy|premium|jobcopilot|openai|chatgpt|anthropic|claude|adobe|notion|github|linkedin|gst|card charges|annual fee|recharge|e-?mandate|rent|nobroker|maintenance)\b/i],
+  ['Bills & subscriptions', /\b(google ?play|netflix|spotify|hotstar|jiohotstar|prime ?video|youtube|apple\.com|icloud|jio|airtel|vodafone|bsnl|electricity|bescom|tata ?power|broadband|fibernet|tata ?play|tatasky|tata ?sky|dish ?tv|insurance|ergo|lic|policy|premium|jobcopilot|openai|chatgpt|anthropic|claude|adobe|notion|github|linkedin|gst|card charges|annual fee|recharge|e-?mandate|rent|nobroker|maintenance)\b/i],
   ['Health',                /\b(apollo|pharmacy|pharma|pharmeasy|1mg|netmeds|hospital|clinic|diagnostics?|medplus|practo|cult\.?fit|healthkart|dental)\b/i],
   ['Investments',           /\b(zerodha|groww|upstox|mutual ?fund|sip|indian clearing|iccl|nsccl|smallcase|angel ?one|paytm money|kuvera|motilal)\b/i],
   ['Shopping',              /\b(amazon|flipkart|myntra|ajio|nykaa|meesho|decathlon|body ?shop|croma|reliance ?(digital|trends)|lenskart|ikea|tata ?cliq|snapdeal|uniqlo|zara|westside|shoppers stop)\b/i]
@@ -428,8 +428,26 @@ function parseMessage_(c) {
 
   if (from.indexOf('axis') !== -1) {
     if (/pre-?debit|feedback|survey|application|apply now|offer|statement/i.test(subject)) return null;
-    m = subject.match(/INR\s([\d,]+\.?\d*)\swas\s(debited|credited)/i);
-    if (m) {
+    // Axis credit cards (since Dec 2026): "Here's the summary of your Axis Bank Credit Card Transaction: Transaction
+    // Amount: INR 5487 Merchant Name: TATA PLAY B Axis Bank Credit Card No. XX1234 Date & Time: 19-12-2026, 12:27:40 IST
+    // Available Limit*: INR … Total Credit Limit*: INR …". The fields are read one by one, so their order doesn't matter.
+    if (/Credit Card (No|Transaction)/i.test(body)) {
+      var ca = body.match(/Transaction Amount:?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+(?:\.\d+)?)/i);
+      var cn = body.match(/Credit Card No\.?:?\s*(?:XX|x+|\*+)?\s*(\d{4})/i);
+      var cm = body.match(/Merchant Name:?\s*(.+?)\s*(?:Axis Bank Credit Card|Date\s*&|Available Limit|Total Credit|$)/i);
+      var cd = body.match(/Date\s*&\s*Time:?\s*(\d{2})-(\d{2})-(\d{2,4}),?\s*(\d{1,2}):(\d{2})/i);
+      if (ca && cn) {
+        var who2 = cm ? cm[1].replace(/\[image:[^\]]*\]/gi, ' ').replace(/\s+/g, ' ').trim() : '';
+        if (!who2) who2 = 'Card transaction';
+        var refund2 = /refund|reversal|credited/i.test(subject) && !/spent|debited/i.test(subject);
+        hit = { account: 'Axis Credit Card XX' + cn[1], kind: 'card',
+                date: cd ? new Date(cd[3].length === 2 ? yy_(cd[3]) : +cd[3], +cd[2] - 1, +cd[1], +cd[4], +cd[5]) : fallback,
+                amount: num_(ca[1]), direction: refund2 ? 'in' : 'out', description: who2, raw: who2, refund: refund2 };
+      }
+    }
+    if (!hit) m = subject.match(/INR\s([\d,]+\.?\d*)\swas\s(debited|credited)/i);
+    if (hit) { /* a card alert, read above */ }
+    else if (m) {
       var d1 = body.match(/Date & Time:\s*(\d{2})-(\d{2})-(\d{2})[, ]+(\d{2}):(\d{2})/);
       var info = body.match(/Transaction Info:\s*(.*)/i);
       hit = {

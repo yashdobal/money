@@ -233,8 +233,20 @@ impl Engine {
     pub fn card_group(&self, account: &str) -> Option<&str> { self.card_cfg.get(account).map(|c| c.group.as_str()) }
 
     /* ---------------- transactions ---------------- */
+    #[doc(hidden)]
+    pub fn take_tx_for_test(&mut self, list: Vec<Tx>) -> Vec<Tx> { self.take_tx(list) }
     fn take_tx(&mut self, list: Vec<Tx>) -> Vec<Tx> {
         let now = self.now();
+        // a card's alert named a little differently from the card in Money ("Axis Credit Card XX1234" for "Axis Bank Credit
+        // Card XX1234"): the card whose last 4 digits it ends with
+        let by_last4: HashMap<String, String> = self.card_order.iter().filter_map(|a| self.card_cfg.get(a).map(|c| (c.last4.clone(), a.clone()))).collect();
+        let list: Vec<Tx> = list.into_iter().map(|mut t| {
+            if !self.card_cfg.contains_key(&t.account) && t.account.to_lowercase().contains("card") && t.account.len() >= 4 {
+                let tail: String = t.account.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                if tail.chars().all(|c| c.is_ascii_digit()) { if let Some(a) = by_last4.get(&tail) { t.account = a.clone(); } }
+            }
+            t
+        }).collect();
         // a charge you scheduled on a card that's closed before its date never happens
         let all: Vec<Tx> = list.into_iter().filter(|t| !(t.id.starts_with("manual-") && self.card_cfg.get(&t.account).map(|c| !self.is_open(&c.group, Some(t.ts))).unwrap_or(false))).collect();
         let mut sch: Vec<Tx> = all.iter().filter(|t| t.ts > now).cloned().collect();

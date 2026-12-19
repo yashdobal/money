@@ -896,3 +896,16 @@ fn a_card_edited() {
     bad.due_after = 18; bad.numbers = vec![]; assert!(e.edit_card("shopper", &bad).contains("at least one"));
     bad.numbers = vec!["12a4".into()]; assert!(e.edit_card("shopper", &bad).contains("4 digits"));
 }
+
+/// A card's alert named a little differently from the card in Money still lands on it, by its last 4 digits.
+#[test]
+fn a_card_alert_named_differently_lands_on_its_card() {
+    let mut e = make();
+    assert_eq!(e.add_card("Axis Horizon", "Axis Bank", "4218", "visa", 15, 20, "", true, None), "");
+    let mut t = e.raw.iter().find(|t| t.account.ends_with("3333")).cloned().unwrap();
+    t.id = "axis-alert-1".into(); t.account = "Axis Credit Card XX4218".into(); t.desc = "Tata Play B".into();
+    let all: Vec<money_core::shape::Tx> = e.raw.iter().cloned().chain([t]).collect();
+    e.raw = e.take_tx_for_test(all);
+    let x = e.raw.iter().find(|x| x.id == "axis-alert-1").unwrap();
+    assert_eq!(e.card_group(&x.account).map(|g| e.card_short(g)), Some("Axis Horizon".to_string()));
+}
