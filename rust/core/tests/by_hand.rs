@@ -457,6 +457,56 @@ fn spent_for_someone_else() {
     near(paid.spend_model(&ym).spend, other.spend_model(&ym).spend, 0.5, "spending unchanged by the payback");
 }
 
+/* ---------------- Plan's card bills: every card with a bill due in the salary shows, and a ₹0 says why ---------------- */
+#[test]
+fn plan_lists_every_card_and_says_why_one_is_zero() {
+    let f = fixture();
+    let base = make_with(&f, &[], &[], None);
+    let cards = base.all_cards();
+    // the first salary whose card bills include some card's next bill (the one being spent on now)
+    let mut cyc = base.pay_cycle();
+    let mut found = None;
+    for _ in 0..4 {
+        let mp = base.month_plan(&cyc);
+        if !mp.cards.is_empty() {
+            for c in cards.iter().filter(|c| !c.pre_first) {
+                let in_win = |d: i64| d >= cyc.p0 && d < cyc.p1;
+                if in_win(c.c.next_due) || in_win(c.c.due) {
+                    assert!(mp.cards.iter().any(|b| b.key == c.key), "{} has a bill due in this salary, so it's listed (even at ₹0)", c.key);
+                }
+            }
+            if let Some(c) = cards.iter().find(|c| !c.pre_first && c.unbilled_left >= 1.0 && cyc.p0 <= c.c.next_due && c.c.next_due < cyc.p1) { found = Some((cyc, c.clone())); break; }
+        }
+        cyc = base.next_cycle(&cyc);
+    }
+    let (cyc, card) = found.expect("a salary paying a card's bill that's still being spent on");
+    // everything on that card since its last statement was for someone else: the salary pays none of it, and says so
+    let notes: Vec<Value> = base.tx.iter().filter(|t| t.dir == "out" && card.members.contains(&t.account) && t.ts > card.c.stmt + time::DAY)
+        .map(|t| json!({ "txn_ref": t.id, "category": null, "for_someone_else": true, "paid_back": false, "note": "" })).collect();
+    let other = make_with(&f, &[], &notes, None);
+    let b = other.month_plan(&cyc).cards.into_iter().find(|b| b.key == card.key && !b.billed).expect("still listed");
+    assert!(b.amt < 0.5, "nothing from the salary: {}", b.amt);
+    let (line, of) = b.lines(false);
+    assert!(line.starts_with("Spent so far\u{a0}· bills\u{a0}") && line.contains("\u{a0}· due\u{a0}") && line.ends_with("is coming back from others"), "{line}");
+    assert_eq!(of, format!("of {}", money_core::fmt::money(b.total)));
+    assert_eq!(b.lines(true).1, "of ••••", "hidden amounts stay hidden");
+
+    // a card just added, with nothing on it yet (Axis Horizon before its first alert): listed at ₹0 in the salary its
+    // first bill is due in, not left out
+    let mut e = make();
+    assert_eq!(e.add_card("Test Wings", "Axis", "4218", "Visa", 15, 18, "axis-horizon", true, None), "");
+    let g = e.groups["test-wings"].clone();
+    let due = time::add_days(time::parse_iso(g.first_stmt.as_deref().unwrap()).unwrap(), g.due_after);
+    let mut cyc = e.pay_cycle();
+    while !(due >= cyc.p0 && due < cyc.p1) { cyc = e.next_cycle(&cyc); }
+    let mp = e.month_plan(&cyc);
+    let w = mp.cards.iter().find(|b| b.key == "test-wings").expect("the new card is listed");
+    assert!(w.amt < 0.5 && w.total < 0.5);
+    let (line, of) = w.lines(false);
+    assert!(line.starts_with("Nothing spent yet\u{a0}· bills\u{a0}15\u{a0}"), "{line}");
+    assert!(of.is_empty());
+}
+
 /* ---------------- a card bill paid through an app that doesn't say "card"; money sent to family ---------------- */
 #[test]
 fn bill_paid_by_upi_and_money_to_family() {

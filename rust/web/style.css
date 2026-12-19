@@ -118,6 +118,9 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .r-title { font-weight: 560; font-size: 14.5px; line-height: 19.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .row.soft .r-title { color: var(--ink2); }
 .r-detail { font-size: 12.5px; line-height: 17px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a row whose line has to be read whole (Plan's card bills): it wraps instead of trailing off */
+.row.wrap .r-detail { white-space: normal; text-wrap: pretty; }
+.row.wrap .r-right { align-self: flex-start; padding-top: 1px; }
 .r-right { display: flex; flex-direction: column; align-items: flex-end; max-width: 58%; }
 .r-val { font-weight: 620; font-size: 15px; white-space: nowrap; }
 .r-sub { font-size: 12px; line-height: 16px; color: var(--ink3); margin-top: 2px; white-space: nowrap; }

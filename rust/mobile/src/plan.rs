@@ -61,12 +61,9 @@ fn planner(e: &Engine) -> Value {
     let fixed: Vec<Value> = mp.fixed.iter().map(|p| json!({
         "title": p.name, "detail": format!("{} · comes off first", time::parse_iso(&p.due).map(time::fmt).unwrap_or_default()), "text": amt_s(p.amt, "out"),
     })).collect();
-    let cards: Vec<Value> = mp.cards.iter().map(|c| json!({
-        "title": c.name,
-        "detail": format!("{} · due {}{}{}", if c.billed { format!("bill of {}", time::fmt(c.stmt)) } else { format!("so far · bills {}", time::fmt(c.stmt)) }, time::fmt(c.due),
-            if c.paid { " · paid" } else { "" }, if c.back >= 0.5 { format!(" · {} back from others", money(c.back)) } else { String::new() }),
-        "text": amt_s(c.amt, "out"),
-    })).collect();
+    let cards: Vec<Value> = mp.cards.iter().map(|c| { let (line, of) = c.lines(false); json!({
+        "title": c.name, "detail": line, "text": amt_s(c.amt, "out"), "of": of, "soft": c.amt < 0.5,
+    }) }).collect();
     let yours_sub = if mp.spend < 0.0 { if mp.cards_total >= 1.0 { "card bills and the split are more than the salary".to_string() } else { "the split is more than the salary".into() } }
         else if a > 0.0 { format!("{} of the salary{}", pct_of(mp.spend, a), if mp.cards_total >= 1.0 { ", after card bills" } else { "" }) } else { String::new() };
     let parts: Vec<Value> = [("EMI".to_string(), mp.fixed_total, "emi"), (fam.clone(), mp.family, "family"), ("SIP".into(), mp.sip, "sip"),

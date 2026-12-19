@@ -83,8 +83,9 @@ pub fn Panel(#[props(default)] title: String, #[props(default = "tray".to_string
 #[component]
 pub fn Row(#[props(default)] icon: Option<Element>, title: String, #[props(default)] detail: String, #[props(default)] value: Option<String>,
     #[props(default)] sub: String, #[props(default)] tone: String, #[props(default)] soft: bool, #[props(default)] chevron: bool, #[props(default)] total: bool,
-    #[props(default)] uncounted: bool, #[props(default)] onclick: Option<EventHandler<MouseEvent>>) -> Element {
-    let cls = format!("row{}{}{}{}", if onclick.is_some() { " press" } else { "" }, if soft { " soft" } else { "" }, if total { " total" } else { "" }, if uncounted { " uncounted" } else { "" });
+    #[props(default)] uncounted: bool, #[props(default)] wrap: bool, #[props(default)] onclick: Option<EventHandler<MouseEvent>>) -> Element {
+    let cls = format!("row{}{}{}{}{}", if onclick.is_some() { " press" } else { "" }, if soft { " soft" } else { "" }, if total { " total" } else { "" }, if uncounted { " uncounted" } else { "" },
+        if wrap { " wrap" } else { "" });
     let vcls = format!("r-val {}", if soft && tone.is_empty() { "t-soft2" } else { tone_class(&tone) });
     let body = rsx! {
         {icon}

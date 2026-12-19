@@ -40,20 +40,20 @@ adb logcat -c
 # the native screens, opened as the launcher does (a cold start of HomeActivity): Today on the demo data
 adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-native-today 10
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
-# the bottom bar (Today, Activity, Spending in the middle, Cards, Plan), 70dp up from the bottom
+# the bottom bar (Today, Plan, Cards in the middle, Activity, Spending), 70dp up from the bottom
 read -r W H < <(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')
 D=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
 BAR_Y=$(( H - 84 * D / 160 ))
-adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-spend 3
+adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-spend 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-spend-more 2
 # the round + at the bottom right, above the bar
 XY=$(spot "Add a payment"); [ -n "$XY" ] || XY="$(( W - 48 * D / 160 )) $(( H - 145 * D / 160 ))"
 echo "the + is at $XY"
 adb shell input tap $XY;                      shot phone-native-add 3
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
-adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-cards 3
+adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
-calm; adb shell input tap $(( W * 9 / 10 )) $BAR_Y;  shot phone-native-plan 4
+calm; adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-plan 4
 # the More menu: the pill at the top right drops down Rewards, Trips and Settings; Back closes it
 XY=$(spot "More pages"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more 2; adb shell input keyevent KEYCODE_BACK; sleep 1
 else echo "::warning::no More menu at the top right"; fi
@@ -71,8 +71,8 @@ adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; s
 adb shell input swipe 500 600 500 1800 200; adb shell input swipe 500 600 500 1800 200; sleep 1
 XY=$(spot "More pages"); [ -n "$XY" ] && adb shell input tap $XY; sleep 2
 XY=$(spot "Rewards"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more-rewards 4; else echo "::warning::the More menu didn't open"; fi
-# Activity, second on the bar
-calm; adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
+# Activity, fourth on the bar
+calm; adb shell input tap $(( W * 7 / 10 )) $BAR_Y;  shot phone-native-activity-tab 4
 # a payment, as in Yash's recording: pick another category, scroll the sheet down to Done, close it with Back; the
 # list then shows the new category (the sheet saves as you tap, and on closing, not only on a button)
 adb shell input tap $(( W / 2 )) $(( 324 * D / 160 )); shot phone-native-tx-open 3

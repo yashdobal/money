@@ -80,8 +80,8 @@ enum class Place(val label: String, val icon: String, val route: String, val nat
     Trips("Trips", "trips", "trips", true),
     Settings("Settings", "settings", "settings", true),
 }
-/** The floating bottom bar, Spending in the middle (NavBar.kt); the other pages are the More menu at the top right. Adding is the round + above the bar. */
-private val BAR = listOf(Place.Today, Place.Activity, Place.Spend, Place.Cards, Place.Plan)
+/** The floating bottom bar, in the order Yash chose: Today, Plan, Cards, Activity, Spending (NavBar.kt); the other pages are the More menu at the top right. Adding is the round + above the bar. */
+private val BAR = listOf(Place.Today, Place.Plan, Place.Cards, Place.Activity, Place.Spend)
 private val MORE = listOf(Place.Rewards, Place.Trips, Place.Settings)
 /** The bar's height above the phone's own buttons, with its gap. */
 private val BAR_H = BAR_OPEN + BAR_GAP

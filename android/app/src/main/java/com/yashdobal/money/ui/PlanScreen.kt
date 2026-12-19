@@ -147,14 +147,19 @@ private fun Planner(pl: JSONObject, a: PlanActions) {
                 Text("Card bills · paid from this salary", style = Type.heading, color = p.ink, modifier = Modifier.weight(1f))
                 Text(pl.str("cardsTotal"), style = Type.amount, color = p.ink2)
             }
+            // each card's line wraps (it can be long: the bill, its due day, what's coming back from others), and under a
+            // part-paid amount sits the whole bill, "of ₹3,316"
             cards.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = S.s), verticalAlignment = Alignment.CenterVertically) {
-                    Swatch(partColor(p, "card"))
-                    Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = S.s), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.padding(top = 5.dp)) { Swatch(partColor(p, "card")) }
+                    Column(Modifier.weight(1f).padding(end = S.m)) {
                         Text(c.str("title"), style = Type.body, color = p.ink)
                         Text(c.str("detail"), style = Type.small, color = p.ink3)
                     }
-                    Text(c.str("text"), style = Type.amount, color = p.ink)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(c.str("text"), style = Type.amount, color = if (c.optBoolean("soft")) p.ink2 else p.ink)
+                        c.strOrNull("of")?.takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.small, color = p.ink3) }
+                    }
                 }
             }
         }

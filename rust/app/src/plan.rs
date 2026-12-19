@@ -119,10 +119,11 @@ fn Planner() -> Element {
                 div { class: "sub-h row-h", span { "Card bills · paid from this salary" } span { {shown(&amt(-mp.cards_total))} } }
                 div { class: "rows plain",
                     for (k, c) in mp.cards.iter().enumerate() {
-                        Row { key: "c{k}", icon: rsx! { div { class: "ic sw-ic", i { class: "sw", style: "background:var(--n-card)" } } }, title: c.name.clone(),
-                            detail: format!("{} · due {}{}{}", if c.billed { format!("bill of {}", time::fmt(c.stmt)) } else { format!("so far · bills {}", time::fmt(c.stmt)) }, time::fmt(c.due),
-                                if c.paid { " · paid" } else { "" }, if c.back >= 0.5 { format!(" · {} back from others", if hidden { "••••".into() } else { money(c.back) }) } else { String::new() }),
-                            value: amt_s(c.amt, "out") }
+                        {
+                            let (line, of) = c.lines(hidden);
+                            rsx! { Row { key: "c{k}", icon: rsx! { div { class: "ic sw-ic", i { class: "sw", style: "background:var(--n-card)" } } }, title: c.name.clone(),
+                                detail: line, wrap: true, value: amt_s(c.amt, "out"), sub: of, soft: c.amt < 0.5 } }
+                        }
                     }
                 }
             }

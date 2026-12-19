@@ -18,6 +18,24 @@ pub struct Split { pub amt: f64, pub savings: f64, pub ef: f64, pub family: f64,
     pub ef_rule: f64, pub ef_take: f64, pub sav_take: f64 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardBill { pub key: String, pub name: String, pub total: f64, pub left: f64, pub due: Ms, pub stmt: Ms, pub billed: bool, pub back: f64, pub amt: f64, pub paid: bool }
+impl CardBill {
+    /// Plan's line under the card's name, and (under its amount) the whole bill when this salary pays only part of it:
+    /// "Spent so far · bills 21 Dec · due 10 Jan · ₹3,316 is coming back from others" and "of ₹3,316" (the spaces in
+    /// "bills 21 Dec" and "due 10 Jan" don't break).
+    pub fn lines(&self, hide: bool) -> (String, String) {
+        let m = |n: f64| if hide { "••••".to_string() } else { crate::fmt::money(n) };
+        // a date and its word stay together ("due 31 Dec"), and a dot with what it follows, so a long line breaks after a dot
+        let f = |d: Ms| crate::time::fmt(d).replace(' ', "\u{a0}");
+        let what = if self.total < 0.5 {
+            if self.billed { format!("Nothing on the {}\u{a0}bill", f(self.stmt)) } else { format!("Nothing spent yet\u{a0}· bills\u{a0}{}", f(self.stmt)) }
+        } else if self.billed { format!("Bill\u{a0}of\u{a0}{}", f(self.stmt)) } else { format!("Spent so far\u{a0}· bills\u{a0}{}", f(self.stmt)) };
+        let mut line = format!("{}\u{a0}· due\u{a0}{}", what, f(self.due));
+        if self.paid && self.total >= 0.5 { line += "\u{a0}· paid"; }
+        if self.back >= 0.5 { line += &format!("\u{a0}· {} is coming back from others", m(self.back)); }
+        let of = if self.total >= 0.5 && (self.total - self.amt).abs() >= 0.5 { format!("of {}", m(self.total)) } else { String::new() };
+        (line, of)
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanDef { pub sal: f64, pub family: f64, pub sip: f64, pub ef: f64 }
 #[derive(Clone, Debug, PartialEq)]
@@ -259,12 +277,19 @@ impl Engine {
                 }
                 if amt >= 0.5 { mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: amt, left: (amt - st.to_unbilled).max(0.0), due: c.next_due, stmt: c.next_stmt, billed: false, ..Default::default() }); }
             }
+            // nothing spent on it yet (or its alerts haven't come in): the card still shows, at ₹0, with the bill it's on
+            if mine.is_empty() {
+                let first = cfg_g.first_stmt.as_deref().and_then(parse_iso).filter(|f| *f > c.next_stmt);
+                let (stmt, due) = match first { Some(f) => (f, add_days(f, cfg_g.due_after)), None => (c.next_stmt, c.next_due) };
+                if in_win(due) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due, stmt, ..Default::default() }); }
+                else if !st.pre_first && in_win(c.due) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due: c.due, stmt: c.stmt, billed: true, ..Default::default() }); }
+            }
             let mut paid: f64 = self.eff_payments.iter().filter(|x| x.group == *g && x.ts >= lo && x.ts < hi).map(|x| x.amt).sum();
             for mut b in mine {
                 let take = (b.total - b.left).max(0.0).min(paid); paid -= take;
                 b.back = b.left.min(back_of(g, b.billed));
-                b.amt = b.left - b.back + take; b.paid = b.left < 0.5;
-                if b.amt >= 0.5 || b.back >= 0.5 { out.push(b); }
+                b.amt = b.left - b.back + take; b.paid = b.total >= 0.5 && b.left < 0.5;
+                out.push(b);   // every open card with a bill due in this salary, even at ₹0 (paid already, or all coming back)
             }
         }
         out.sort_by_key(|b| b.due);
