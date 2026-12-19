@@ -416,6 +416,15 @@ mod tests {
         if let Some(p) = b["parts"].as_array().and_then(|p| p.first()) {
             let r = doit("setBalances", json!({ "values": { p["key"].as_str().unwrap(): "45000" } }));
             assert!(r["toast"].as_str().unwrap().ends_with("balance set"), "{}", r);
+            let b = get("balances", json!({}));
+            let p0 = &b["parts"][0];
+            assert_eq!(p0["set"], true, "{}", b);
+            assert_eq!(p0["now"], "₹45,000", "{}", b);
+            assert_eq!(p0["checkedToday"], true, "{}", b);
+            assert!(p0["from"].as_str().unwrap().starts_with("You entered ₹45,000"), "{}", b);
+            let r = doit("confirmBalance", json!({ "key": p["key"] }));
+            assert!(r["toast"].as_str().unwrap().ends_with("balance checked"), "{}", r);
+            assert!(doit("confirmBalance", json!({ "key": "nope" })).get("error").is_some());
         }
         assert!(doit("setBalances", json!({ "values": {} })).get("error").is_some());
         assert!(get("csv", json!({}))["text"].as_str().unwrap().lines().count() > 10);

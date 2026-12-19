@@ -1,5 +1,7 @@
 package com.yashdobal.money.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -146,21 +149,42 @@ fun RulesSheet(d: JSONObject, act: (String, JSONObject) -> Unit) {
     }
 }
 
-/** Your bank balances: what each bank app shows right now. */
+/** Your bank balances: each bank's balance now (what you entered, plus the alerts since), "That's right" to say it
+ *  matches the bank's app without typing it again, and a box for a new number when it doesn't. */
 @Composable
-fun BalancesSheet(d: JSONObject, save: Save) {
+fun BalancesSheet(d: JSONObject, save: Save, keep: Save) {
+    val p = P
     val parts = d.objs("parts")
     val vals = remember { mutableStateOf(mapOf<String, String>()) }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     SheetBody("Your bank balances") {
-        Note("Enter what each bank app shows right now. Leave one empty to keep it as it is. After that, alerts keep them up to date.")
+        Note("Open each bank's app. If the balance here matches, tap That's right. If not, enter what the app shows.")
         parts.forEach { x ->
-            InputField(x.str("label"), vals.value[x.str("key")].orEmpty(), x.str("hint"), numeric = true) { vals.value = vals.value + (x.str("key") to it); err = null }
+            val key = x.str("key")
+            Spacer(Modifier.height(S.m))
+            Column(Modifier.fillMaxWidth().clip(Round).background(p.sheet).border(1.dp, p.line, Round).padding(S.l)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(x.str("name"), style = Type.heading, color = p.ink, modifier = Modifier.weight(1f))
+                    if (x.optBoolean("set")) {
+                        if (x.optBoolean("checkedToday")) Text("Checked today", style = Type.small, color = p.accent)
+                        else Chip("That's right", false, small = true) {
+                            err = null
+                            keep("confirmBalance", JSONObject().put("key", key)) { r -> err = r.error }
+                        }
+                    }
+                }
+                Text(x.str("now"), style = Type.figure, color = if (x.optBoolean("set")) p.ink else p.ink3, modifier = Modifier.padding(top = S.xs))
+                Text(x.str("from"), style = Type.small, color = p.ink3, modifier = Modifier.padding(top = S.xs))
+                if (x.str("moved").isNotEmpty()) Text(x.str("moved"), style = Type.small, color = p.ink3)
+                if (x.str("warn").isNotEmpty()) Note(x.str("warn"), "warn", Modifier.padding(top = S.s))
+                Spacer(Modifier.height(S.s))
+                InputField(x.str("label"), vals.value[key].orEmpty(), x.str("hint"), numeric = true) { vals.value = vals.value + (key to it); err = null }
+            }
         }
         err?.let { FieldError(it) }
         Spacer(Modifier.height(S.xl))
-        Primary("Set balance", busy) {
+        Primary(if (parts.size > 1) "Save new balances" else "Save new balance", busy) {
             busy = true
             save("setBalances", JSONObject().put("values", JSONObject(vals.value as Map<*, *>))) { busy = false; err = it.error }
         }

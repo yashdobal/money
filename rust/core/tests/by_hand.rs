@@ -959,3 +959,32 @@ fn a_card_alert_named_differently_lands_on_its_card() {
     let x = e.raw.iter().find(|x| x.id == "axis-alert-1").unwrap();
     assert_eq!(e.card_group(&x.account).map(|g| e.card_short(g)), Some("Axis Horizon".to_string()));
 }
+
+#[test]
+fn a_bank_balance_can_be_checked_without_typing_it_again() {
+    let mut e = make();
+    let k = e.banks[0].key.clone();
+    let name = e.banks[0].name.clone();
+    assert_eq!(e.set_balance("50000", &k), "");
+    let c = e.balance_checks().into_iter().find(|c| c.key == k).unwrap();
+    assert!(c.set && c.checked_today && c.warn.is_empty(), "{:?}", c);
+    assert_eq!(c.now, "₹50,000");
+    assert_eq!(c.moved, "No alerts since");
+    // three weeks on with no alert from that bank: a warning, and the nudge on Today
+    e.clock = Some(e.now() + 21 * 86_400_000);
+    let c = e.balance_checks().into_iter().find(|c| c.key == k).unwrap();
+    assert!(c.warn.starts_with(&format!("No {} alerts read in 21 days", name)), "{:?}", c);
+    assert!(!c.checked_today);
+    // "That's right": the same amount, set now; the warning goes
+    assert_eq!(e.confirm_balance(&k), "");
+    let a = e.account_balance(&k);
+    assert_eq!(a.bal, 50000.0);
+    assert_eq!(a.since, e.now() as f64);
+    let c = e.balance_checks().into_iter().find(|c| c.key == k).unwrap();
+    assert!(c.checked_today && c.warn.is_empty(), "{:?}", c);
+    assert_ne!(e.confirm_balance("nope"), "");
+    // a bank never set can't be confirmed
+    if let Some(b2) = e.banks.get(1).map(|b| b.key.clone()) {
+        if !e.account_balance(&b2).set { assert_ne!(e.confirm_balance(&b2), ""); }
+    }
+}

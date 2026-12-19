@@ -30,6 +30,7 @@ import com.yashdobal.money.ui.EditCardSheet
 import com.yashdobal.money.ui.NetSheet
 import com.yashdobal.money.ui.SalarySheet
 import com.yashdobal.money.ui.SetupSheet
+import com.yashdobal.money.ui.BalancesSheet
 import com.yashdobal.money.ui.TxSheet
 import com.yashdobal.money.ui.GoalMonthSheet
 import com.yashdobal.money.ui.MoveSheet
@@ -406,4 +407,8 @@ class NativeScreensTest {
 
     @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     @Test fun bank() = page("native-bank", sheet = true, dark = true, figures = { Engine.get("bank") }) { BankSheet(it) }
+
+    // the demo has its first bank set and its second not: one with "That's right", one waiting for a number
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun balances() = page("native-balances", sheet = true, figures = { Engine.get("balances") }) { BalancesSheet(it, { _, _, _ -> }) { _, _, _ -> } }
 }

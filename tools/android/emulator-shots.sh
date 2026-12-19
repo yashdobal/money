@@ -88,7 +88,7 @@ for pg in activity rewards trips settings; do
   adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2
 done
 # the forms, opened as links do: salary, banks and cards, adding a card, where you stand
-for f in "plan?sheet=salary:salary" "settings?sheet=setup:setup" "cards?sheet=addcard:addcard" "today?sheet=net:net"; do
+for f in "plan?sheet=salary:salary" "settings?sheet=setup:setup" "cards?sheet=addcard:addcard" "today?sheet=net:net" "today?sheet=balance:balances"; do
   native "${f%:*}";                           shot phone-native-sheet-${f##*:} 4
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done

@@ -523,9 +523,10 @@ pub fn rules(e: &Engine) -> Value {
     json!({ "rules": e.cat_rules.iter().map(|(k, v)| json!({ "pattern": k, "cat": v })).collect::<Vec<_>>() })
 }
 pub fn balances(e: &Engine) -> Value {
-    let parts = match e.bank_balance() { Some(b) => b.parts, None => e.banks.iter().map(|b| e.account_balance(&b.key)).collect() };
-    json!({ "parts": parts.iter().map(|p| json!({ "key": p.key, "label": format!("Balance in the {} app (₹)", p.name), "name": p.name,
-        "hint": if p.set { format!("Now {} from alerts{}", exact_s(p.bal, ""), if p.since != 0.0 { format!(" · set {}", time::fmt(p.since as i64)) } else { String::new() }) } else { "Not set yet".to_string() } })).collect::<Vec<_>>() })
+    json!({ "parts": e.balance_checks().iter().map(|c| json!({ "key": c.key, "name": c.name, "set": c.set, "now": c.now, "from": c.from,
+        "moved": if c.set { c.moved.clone() } else { String::new() }, "warn": c.warn, "checkedToday": c.checked_today,
+        "label": if c.set { "New balance, if it's different (₹)".to_string() } else { format!("Balance in the {} app (₹)", c.name) },
+        "hint": format!("What the {} app shows", c.name) })).collect::<Vec<_>>() })
 }
 pub fn csv(e: &Engine) -> Value { json!({ "name": format!("money-{}.csv", time::iso(e.today())), "text": e.csv_text() }) }
 
@@ -570,6 +571,13 @@ pub fn act(e: &mut Engine, name: &str, a: &Value) -> Option<Value> {
             json!({ "toast": "Saved" })
         }
         "delRule" => { e.del_rule(&s(a, "pattern")); json!({ "toast": "Rule removed" }) }
+        "confirmBalance" => {
+            let k = s(a, "key");
+            let m = e.confirm_balance(&k);
+            if !m.is_empty() { return err(m, &k); }
+            let name = e.banks.iter().find(|b| b.key == k).map(|b| b.name.clone()).unwrap_or_default();
+            json!({ "toast": format!("{} balance checked", name) })
+        }
         "setBalances" => {
             let vals = a.get("values").and_then(|v| v.as_object()).cloned().unwrap_or_default();
             let filled: Vec<(String, String)> = vals.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").trim().to_string())).filter(|x| !x.1.is_empty()).collect();

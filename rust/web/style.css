@@ -1093,3 +1093,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 /* a newer version of the website is live (host.js) */
 .update-bar { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 60; padding: 10px 16px; border-radius: 22px;
   background: var(--ink); color: var(--ground); font: inherit; font-size: 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+
+/* Your bank balances: one box per bank, its balance on top, the box for a new number under it */
+.balbox { background: var(--surface); border: 1px solid var(--edge); border-radius: 18px; padding: 14px 16px 4px; margin: 12px 0; }
+.balbox-head { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.balbox-head h3 { flex: 1; margin: 0; font-weight: 650; font-size: 17px; line-height: 22px; letter-spacing: -0.3px; }
+.balbox-ok { font-size: 13px; font-weight: 600; color: var(--accent); }
+.balbox .fig { margin: 2px 0 4px; }
+.balbox .fig.soft { color: var(--ink3); }
+.balbox-line { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink3); }
+.balbox .note.warn, .balbox .note.t-warn { margin-top: 8px; }
+.balbox .field { margin-top: 10px; }

@@ -140,6 +140,16 @@ impl Engine {
         String::new()
     }
 
+    /// "That's right": the balance shown for a bank is what its app shows, so it counts as set now, at that amount
+    /// (clears the "Check your bank balances" nudge without typing it again).
+    pub fn confirm_balance(&mut self, k: &str) -> String {
+        let Some(b) = self.bank_by_key(k) else { return "This bank isn't here any more.".into() };
+        let p = self.account_balance(&b.key.clone());
+        if !p.set { return format!("Enter the {} balance first.", p.name); }
+        let v = (p.bal * 100.0).round() / 100.0;
+        self.set_balance(&format!("{}", v.max(0.0)), k)
+    }
+
     /* ---------------- goals ---------------- */
     pub fn add_goal(&mut self, name: &str, target: &str, start: &str, date: &str, prio: &str) -> String {
         let name = name.trim();

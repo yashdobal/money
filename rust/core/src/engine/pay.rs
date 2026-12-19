@@ -12,7 +12,13 @@ pub struct PayDetail { pub confirmed: bool, pub other: Option<String>, pub srcs:
 pub struct PayInfo { pub by_tx: HashMap<String, Option<String>>, pub unresolved: Vec<Tx>, pub detail: HashMap<String, PayDetail>, pub candidates: HashSet<String> }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct AccountBalance { pub key: String, pub name: String, pub full: String, pub set: bool, pub bal: f64, pub ob: f64, pub since: f64, pub inn: f64, pub out: f64 }
+pub struct AccountBalance { pub key: String, pub name: String, pub full: String, pub set: bool, pub bal: f64, pub ob: f64, pub since: f64, pub inn: f64, pub out: f64,
+    /// alerts counted since `since`, and the newest alert from this bank at any time (0 when none)
+    pub n: usize, pub last: f64 }
+/// One bank on "Your bank balances", in words: the balance, where it comes from, and a warning when alerts look missing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BalanceCheck { pub key: String, pub name: String, pub set: bool, pub now: String, pub from: String, pub moved: String,
+    pub warn: String, pub checked_today: bool }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BankBalance { pub bal: f64, pub inn: f64, pub out: f64, pub since: f64, pub parts: Vec<AccountBalance>, pub missing: Vec<String> }
 
@@ -107,12 +113,41 @@ impl Engine {
             return AccountBalance { key: b.key.clone(), name: b.name.clone(), full: b.full.clone(), ..Default::default() };
         };
         let from = self.settings.get(b.at).unwrap_or(0.0);
-        let (mut inn, mut out) = (0.0, 0.0);
+        let (mut inn, mut out, mut n, mut last) = (0.0, 0.0, 0, 0.0f64);
         for t in self.bank_tx() {
-            if self.bank_of(&t.t.account).map(|x| x.key != b.key).unwrap_or(true) || (t.t.ts as f64) <= from { continue; }
+            if self.bank_of(&t.t.account).map(|x| x.key != b.key).unwrap_or(true) { continue; }
+            last = last.max(t.t.ts as f64);
+            if (t.t.ts as f64) <= from { continue; }
+            n += 1;
             if t.t.dir == "in" { inn += t.t.amt } else { out += t.t.amt }
         }
-        AccountBalance { key: b.key.clone(), name: b.name.clone(), full: b.full.clone(), set: true, bal: ob + inn - out, ob, since: from, inn, out }
+        AccountBalance { key: b.key.clone(), name: b.name.clone(), full: b.full.clone(), set: true, bal: ob + inn - out, ob, since: from, inn, out, n, last }
+    }
+    /// Each bank for "Your bank balances": what it is now, what you entered and when, what alerts added since, and a
+    /// warning when a bank has had no alerts for a while (its emails may not be reaching Money).
+    pub fn balance_checks(&self) -> Vec<BalanceCheck> {
+        let today = self.today();
+        self.banks.iter().map(|b| {
+            let p = self.account_balance(&b.key);
+            if !p.set {
+                return BalanceCheck { key: p.key, name: p.name, now: "Not set".into(), from: "Counts as ₹0 until you enter it".into(), ..Default::default() };
+            }
+            let when = |ms: f64| if ms == 0.0 { String::new() } else if sod(ms as Ms) == today { "today".to_string() } else { crate::time::fmt(ms as Ms) };
+            let from = if p.since == 0.0 { format!("You entered {}", crate::fmt::exact_s(p.ob, "")) } else { format!("You entered {} {}{}", crate::fmt::exact_s(p.ob, ""), if sod(p.since as Ms) == today { "" } else { "on " }, when(p.since)) };
+            let moved = if p.n == 0 { "No alerts since".to_string() } else {
+                let mut v = vec![];
+                if p.inn >= 0.005 { v.push(format!("+{} in", crate::fmt::exact_s(p.inn, ""))); }
+                if p.out >= 0.005 { v.push(format!("−{} out", crate::fmt::exact_s(p.out, ""))); }
+                format!("Since then {} · {} alert{}", v.join(", "), p.n, if p.n == 1 { "" } else { "s" })
+            };
+            let quiet = if p.n == 0 && p.since != 0.0 { ((self.now() as f64 - p.since) / D as f64).floor() as i64 } else { 0 };
+            let warn = if quiet >= 10 {
+                format!("No {} alerts read in {} days{}. If money came in or went out, its emails aren't reaching Money: enter what the {} app shows.",
+                    p.name, quiet, if p.last != 0.0 && p.last < p.since { format!(" (the last was {})", when(p.last)) } else { String::new() }, p.name)
+            } else { String::new() };
+            BalanceCheck { key: p.key.clone(), name: p.name.clone(), set: true, now: crate::fmt::exact_s(p.bal, ""), from, moved, warn,
+                checked_today: p.since != 0.0 && sod(p.since as Ms) == today }
+        }).collect()
     }
     pub fn bank_balance(&self) -> Option<BankBalance> {
         let parts: Vec<AccountBalance> = self.banks.iter().map(|b| self.account_balance(&b.key)).collect();

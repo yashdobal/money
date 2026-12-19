@@ -294,7 +294,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                             kind == "tripincome" -> TripIncomeSheet(dd, save)
                             kind == "tripspend" -> TripSpendSheet(dd, save)
                             kind == "rules" -> RulesSheet(dd, act)
-                            kind == "balances" -> BalancesSheet(dd, save)
+                            kind == "balances" -> BalancesSheet(dd, save, keep)
                             kind == "tx" -> TxSheet(dd, keep, actClose, close = { sheet = null }) { url -> host.openUrl(url) }
                             kind == "addcard" -> AddCardSheet(dd, save)
                             kind == "editcard" -> EditCardSheet(dd, save) { st, du -> m.screen("nextBill", JSONObject().put("stmt", st).put("due", du)) }

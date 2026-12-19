@@ -440,6 +440,23 @@ await ok("an address opens a place: the widget's + and an alert's Cards", async 
   await healthy(phone, "addresses");
 });
 
+await ok("your bank balances: each bank's balance on top, That's right to confirm it, a box only for a new number", async () => {
+  await open(phone, "?demo&at=2026-12-08#/today?sheet=balance");
+  await sheet(phone).waitFor();
+  const box = sheet(phone).locator(".balbox").first();
+  assert.match(await box.innerText(), /You entered ₹[\d,]+ on \d+ \w+/);
+  assert.match(await box.innerText(), /alerts?/);
+  assert.strictEqual(await box.locator("input").inputValue(), "", "the box is empty: the balance isn't a placeholder");
+  await shot(phone, "phone-balances");
+  const now = (await box.locator(".fig").innerText()).trim();
+  await box.getByRole("button", { name: "That's right", exact: true }).click(); await phone.waitForTimeout(400);
+  assert.match(await box.innerText(), /Checked today/);
+  assert.strictEqual((await box.locator(".fig").innerText()).trim(), now, "the balance stays as it was");
+  assert.match(await box.innerText(), /You entered .* today/);
+  await healthy(phone, "bank balances");
+  await phone.evaluate(() => window.UI.back()); await phone.waitForTimeout(300);
+});
+
 /* ---------------- inside the Android app (a stand-in bridge) ---------------- */
 await ok("inside the Android app: the phone's bars, its settings rows, and a payment from a bank SMS", async () => {
   const app = await page({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

@@ -194,28 +194,47 @@ pub fn RulesSheet() -> Element {
     }
 }
 
-/// Your bank balances: what each bank app shows right now.
+/// Your bank balances: each bank's balance now (what you entered, plus the alerts since), "That's right" when it
+/// matches the bank's app, and a box for a new number when it doesn't.
 #[component]
 pub fn BalanceSheet() -> Element {
-    let parts = eng(|e| match e.bank_balance() { Some(b) => b.parts, None => e.banks.iter().map(|b| e.account_balance(&b.key)).collect() });
+    let _ = VER();
+    let checks = eng(|e| e.balance_checks());
     let mut vals = use_signal(|| std::collections::HashMap::<String, String>::new());
-    let ps = parts.clone();
+    let cs = checks.clone();
+    let many = checks.len() > 1;
     rsx! {
         h2 { class: "sheet-t", "Your bank balances" }
-        Note { "Enter what each bank app shows right now. Leave one empty to keep it as it is. After that, alerts keep them up to date." }
-        for p in parts.into_iter() {
-            Field { key: "{p.key}", label: format!("Balance in the {} app (₹)", p.name), numeric: true, value: vals().get(&p.key).cloned().unwrap_or_default(),
-                placeholder: if p.set { format!("Now {} from alerts · set {}", shown(&exact_s(p.bal, "")), if p.since != 0.0 { time::fmt(p.since as i64) } else { String::new() }) } else { "Not set yet".to_string() },
-                oninput: { let k = p.key.clone(); move |t: String| { vals.write().insert(k.clone(), t); } } }
+        Note { "Open each bank's app. If the balance here matches, tap That's right. If not, enter what the app shows." }
+        for c in checks.into_iter() {
+            div { key: "{c.key}", class: "balbox",
+                div { class: "balbox-head",
+                    h3 { "{c.name}" }
+                    if c.set {
+                        if c.checked_today { span { class: "balbox-ok", "Checked today" } }
+                        else { button { class: "chip small", onclick: { let k = c.key.clone(); let n = c.name.clone(); move |_| {
+                            let m = act(|e| e.confirm_balance(&k));
+                            if m.is_empty() { toast(format!("{} balance checked", n), ""); } else { toast(m, "alert"); }
+                        } }, "That's right" } }
+                    }
+                }
+                div { class: if c.set { "fig" } else { "fig soft" }, {shown(&c.now)} }
+                p { class: "balbox-line", "{c.from}" }
+                if c.set { p { class: "balbox-line", "{c.moved}" } }
+                if !c.warn.is_empty() { Note { tone: "warn", "{c.warn}" } }
+                Field { label: if c.set { "New balance, if it's different (₹)".to_string() } else { format!("Balance in the {} app (₹)", c.name) }, numeric: true,
+                    value: vals().get(&c.key).cloned().unwrap_or_default(), placeholder: format!("What the {} app shows", c.name),
+                    oninput: { let k = c.key.clone(); move |t: String| { vals.write().insert(k.clone(), t); } } }
+            }
         }
         div { class: "actions", button { class: "btn b-solid big", onclick: move |_| {
             let v = vals();
-            let filled: Vec<_> = ps.iter().filter(|p| !v.get(&p.key).map(|x| x.trim().is_empty()).unwrap_or(true)).cloned().collect();
-            if filled.is_empty() { return toast("Enter at least one balance.", "alert"); }
-            for p in &filled { let m = act(|e| e.set_balance(&v[&p.key], &p.key)); if !m.is_empty() { return toast(m, "alert"); } }
+            let filled: Vec<_> = cs.iter().filter(|c| !v.get(&c.key).map(|x| x.trim().is_empty()).unwrap_or(true)).cloned().collect();
+            if filled.is_empty() { return toast("Enter a new balance, or tap That's right.", "alert"); }
+            for c in &filled { let m = act(|e| e.set_balance(&v[&c.key], &c.key)); if !m.is_empty() { return toast(m, "alert"); } }
             close();
             toast(if filled.len() > 1 { "Balances set".to_string() } else { format!("{} balance set", filled[0].name) }, "");
-        }, "Set balance" } }
+        }, if many { "Save new balances" } else { "Save new balance" } } }
     }
 }
 
