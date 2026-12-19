@@ -1,0 +1,8 @@
+
+com.yashdobal.money.Shots:..
+
+Time: 0.819
+
+OK (2 tests)
+
+
