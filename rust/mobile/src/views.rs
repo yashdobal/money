@@ -84,9 +84,31 @@ pub fn today(e: &mut Engine) -> Value {
             None => json!({ "value": "—", "tone": "", "sub": "set your bank balance" }),
         },
         "spent": { "value": amt(spent), "sub": if n_today > 0 { plural(n_today as i64, "payment") } else { "nothing yet".to_string() } },
+        "bank": bank_panel(e),
         "comingUp": days.iter().map(|g| json!({
             "left": day_name(td, g.d), "right": if g.n == 0 { time::fmt(g.d) } else { in_days(g.n) },
             "items": g.items.iter().map(|x| cal(g, x)).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+    })
+}
+
+/// Today's bank panel: the total in your bank accounts and each bank with when it was last checked; it opens "Your
+/// bank balances". Empty when no bank is set up.
+fn bank_panel(e: &Engine) -> Value {
+    if e.banks.is_empty() { return json!(null); }
+    let checks = e.balance_checks();
+    let total = e.bank_balance().map(|b| b.bal);
+    json!({
+        "total": total.map(amt).unwrap_or_else(|| "—".to_string()),
+        "rows": checks.iter().map(|c| {
+            let a = e.account_balance(&c.key);
+            let days = if a.since != 0.0 { ((e.now() as f64 - a.since) / 86_400_000.0).floor() as i64 } else { 0 };
+            let detail = if !c.set { "not set · counts as ₹0".to_string() }
+                else if c.checked_today { "checked today".to_string() }
+                else if a.since == 0.0 { "from your alerts".to_string() }
+                else { format!("checked {} ago{}", plural(days.max(1), "day"), if a.n == 0 { " · no alerts since" } else { "" }) };
+            json!({ "key": c.key, "name": c.name, "value": c.now, "detail": detail,
+                "tone": if !c.warn.is_empty() || days >= 30 { "warn" } else { "" } })
+        }).collect::<Vec<_>>(),
     })
 }
 

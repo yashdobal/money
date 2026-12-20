@@ -174,6 +174,11 @@ mod tests {
         let _t = turn();
         assert_eq!(load_fixture(&fixture(), AT), r#"{"ok":true}"#);
         let t: Value = serde_json::from_str(&screen("today", "{}")).unwrap();
+        // the bank panel: every bank, set or not, one tap from "Your bank balances"
+        let bank = t["bank"]["rows"].as_array().expect("a bank panel on Today");
+        assert!(bank.len() >= 2, "{}", t["bank"]);
+        assert!(bank.iter().any(|r| r["detail"] == "not set · counts as ₹0"), "{}", t["bank"]);
+        assert!(t["bank"]["total"].as_str().unwrap().contains('₹'), "{}", t["bank"]);
         assert!(t.get("error").is_none(), "{}", t);
         let h = &t["hero"];
         assert_eq!(h["state"], "ok");

@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,7 +53,10 @@ data class Attn(val tone: String, val icon: String, val title: String, val detai
 data class Figure(val value: String, val sub: String, val tone: String)
 data class DayItem(val dot: String, val title: String, val detail: String, val amt: String?, val tone: String, val soft: Boolean, val card: String?)
 data class Day(val left: String, val right: String, val items: List<DayItem>)
-data class Today(val date: String, val hero: Hero, val attention: List<Attn>, val stand: Figure, val spent: Figure, val comingUp: List<Day>)
+data class BankLine(val name: String, val value: String, val detail: String, val tone: String)
+data class BankPanel(val total: String, val rows: List<BankLine>)
+data class Today(val date: String, val hero: Hero, val attention: List<Attn>, val stand: Figure, val spent: Figure, val comingUp: List<Day>,
+                 val bank: BankPanel? = null)
 
 private fun JSONObject.s(k: String) = if (isNull(k)) "" else optString(k)
 private fun JSONObject.sn(k: String): String? = if (isNull(k) || !has(k)) null else optString(k)
@@ -80,6 +84,7 @@ fun parseToday(o: JSONObject): Today {
         comingUp = o.optJSONArray("comingUp").map { d ->
             Day(d.s("left"), d.s("right"), d.optJSONArray("items").map { DayItem(it.s("dot"), it.s("title"), it.s("detail"), it.sn("amt"), it.s("tone"), it.optBoolean("soft"), it.sn("card")) })
         },
+        bank = o.optJSONObject("bank")?.let { b -> BankPanel(b.s("total"), b.optJSONArray("rows").map { BankLine(it.s("name"), it.s("value"), it.s("detail"), it.s("tone")) }) },
     )
 }
 
@@ -107,8 +112,31 @@ fun TodayScreen(t: Today, go: (String) -> Unit, explain: () -> Unit) {
                 StatTile("Spent today", t.spent.value, t.spent.sub, "", Modifier.weight(1f)) { go("activity") }
             }
         }
-        if (t.comingUp.isNotEmpty()) Rise(3, "today-coming") { ComingUp(t.comingUp, go) }
+        // your bank accounts: always here, so the balances are one tap away (not only when Today asks you to check them)
+        t.bank?.let { b -> Rise(3, "today-bank") { BankBlock(b, go) } }
+        if (t.comingUp.isNotEmpty()) Rise(4, "today-coming") { ComingUp(t.comingUp, go) }
         Spacer(Modifier.height(S.s))
+    }
+}
+
+/** Your bank accounts: the total, each bank with when you last checked it, "Check balances" and the history. */
+@Composable
+private fun BankBlock(b: BankPanel, go: (String) -> Unit) {
+    val p = P
+    Panel("Bank balance", trailing = { Text(b.total, style = Type.amount, color = p.ink) }) {
+        b.rows.forEach { r ->
+            ListRow(r.name, r.detail, value = r.value, tone = r.tone, soft = r.detail.startsWith("not set"), lead = { ToneIcon("bank", r.tone) },
+                onClick = { go("sheet:balance") })
+            Divider()
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Box(Modifier.weight(1f).pressable { go("sheet:balance") }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                Text("Check balances", style = Type.bodyStrong, color = p.accent)
+            }
+            Box(Modifier.weight(1f).pressable { go("sheet:bank") }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                Text("History", style = Type.bodyStrong, color = p.ink2)
+            }
+        }
     }
 }
 
