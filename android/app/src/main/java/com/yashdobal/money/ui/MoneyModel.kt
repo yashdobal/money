@@ -198,12 +198,22 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
             screens()
             withContext(Dispatchers.Default) { pushWidget() }
             r.optString("toast").let { if (it.isNotEmpty()) say(it) }
-            send(r)
+            send(r) {
+                // saved from somewhere else a moment before (the website, another phone): take that copy and make this
+                // change again on it, rather than dropping it (a goal you removed would come back)
+                val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: return@send
+                val rows = withContext(Dispatchers.IO) { Store.load(c, s) }
+                work { Engine.load(rows) }
+                val again = runCatching { withContext(Dispatchers.Default) { Engine.change(name, a) } }.getOrNull()
+                screens()
+                if (again == null || again.has("error")) { say("Changed on another device, so this shows the latest.", "warn"); return@send }
+                send(again)
+            }
         }
     }
 
     /** Sends a change to your account: the notes and payee rules it wrote, then your saved settings. */
-    private suspend fun send(r: JSONObject, reload: Boolean = true) {
+    private suspend fun send(r: JSONObject, reload: Boolean = true, conflict: (suspend () -> Unit)? = null) {
         if (Store.isDemo) { Engine.change("saved"); say("The demo doesn't save changes"); return }
         try {
             val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: run { signedOut("Your sign-in ran out. Sign in again with a code."); return }
@@ -231,6 +241,7 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
                     // keep the copy on the phone in step, so the app opens with this change next time
                     if (reload) refresh(quiet = true)
                 }
+                res.status == 409 && conflict != null -> { unsent = false; conflict() }
                 res.status == 409 -> {
                     unsent = false
                     say("Changed on another device, so this shows the latest.", "warn")

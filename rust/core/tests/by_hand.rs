@@ -988,3 +988,26 @@ fn a_bank_balance_can_be_checked_without_typing_it_again() {
         if !e.account_balance(&b2).set { assert_ne!(e.confirm_balance(&b2), ""); }
     }
 }
+
+#[test]
+fn removing_a_goal_gives_its_amount_back() {
+    // goals out of what's free (no SIP-share rule): adding one takes this month's amount, removing it gives it back,
+    // money moved into it included
+    let mut e = make();
+    e.set_cfg_field("rule.from", serde_json::Value::from(""));
+    let snap = |e: &mut Engine| { let c = e.all_cards(); let h = e.hero_model(&c); let n = e.net_model(&c); let a = e.attention(&c, &h, n.as_ref());
+        (h.tiles.rest.total, n.map(|n| n.now), a.iter().map(|x| format!("{}{:?}", x.title, x.amt)).collect::<Vec<_>>()) };
+    let before = snap(&mut e);
+    assert_eq!(e.add_goal("Probe", "60000", "0", "2027-06-30", "1"), "");
+    assert_ne!(snap(&mut e), before, "a new goal takes this month's amount");
+    let id = e.goals.iter().find(|g| g.name == "Probe").unwrap().id.clone();
+    assert_eq!(e.add_contrib(&id, "3000", &time::iso(e.today())), "");
+    assert_eq!(e.set_goal_month(&id, "8000"), "");
+    e.del_goal(&id);
+    assert_eq!(snap(&mut e), before, "removing it puts everything back");
+    // a fixed payment the same way
+    assert_eq!(e.add_planned("Probe fee", "5000", &time::iso(e.today() + 5 * 86_400_000), "1", "pay"), "");
+    let i = e.planned.iter().position(|p| p.name == "Probe fee").unwrap();
+    e.del_planned(i);
+    assert_eq!(snap(&mut e), before);
+}
