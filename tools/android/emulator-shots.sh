@@ -87,6 +87,13 @@ for pg in activity rewards trips settings; do
   native $pg;                                 shot phone-native-$pg 4
   adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2
 done
+# a colour theme: tap Indigo in Settings; it's chosen, and still is after the app is closed and opened again
+native settings; sleep 3
+XY=$(spot "Indigo colour"); [ -n "$XY" ] && adb shell input tap $XY; shot phone-native-indigo 2
+adb shell am force-stop $PKG; native settings; sleep 5
+if [ -n "$(spot "Indigo colour, chosen")" ]; then echo "::notice::PASS a colour theme is kept after a restart"; else echo "::error::FAIL the colour theme wasn't kept"; fail=1; fi
+shot phone-native-indigo-restart 1
+XY=$(spot "Moss colour"); [ -n "$XY" ] && adb shell input tap $XY; sleep 1
 # the forms, opened as links do: salary, banks and cards, adding a card, where you stand
 for f in "plan?sheet=salary:salary" "settings?sheet=setup:setup" "cards?sheet=addcard:addcard" "today?sheet=net:net" "today?sheet=balance:balances"; do
   native "${f%:*}";                           shot phone-native-sheet-${f##*:} 4

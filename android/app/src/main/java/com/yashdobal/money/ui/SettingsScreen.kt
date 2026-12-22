@@ -2,8 +2,6 @@ package com.yashdobal.money.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -65,7 +61,7 @@ fun SettingsScreen(d: JSONObject, h: SettingsHost, email: String, demo: Boolean,
             Panel("Appearance") {
                 SetRow("palette", "Theme", below = { Seg(listOf(Opt("auto", "Auto"), Opt("light", "Light"), Opt("dark", "Dark")), h.look) { h.setLook(it) } })
                 Divider()
-                SetRow("palette", "Colour", if (h.accent == "phone") "your phone's colours, from the wallpaper" else "buttons, chosen things and the safe-to-spend figure",
+                SetRow("palette", "Colour", if (h.accent == "phone") "your phone's colours, from the wallpaper" else "buttons, links, switches and charts",
                     below = { Swatches(h.accent) { h.setAccent(it) } })
             }
         }
@@ -202,26 +198,28 @@ fun BalancesSheet(d: JSONObject, save: Save, keep: Save) {
     }
 }
 
-/** The colour themes as round swatches, each with its name; the chosen one has a ring and a tick. */
+/** The colour themes as round swatches, four to a line so every one is in sight; the chosen one has a ring and a tick. */
 @Composable
 private fun Swatches(value: String, onPick: (String) -> Unit) {
     val p = P
-    val dynamic = if (phoneColours) {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        (if (p.dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)).primary
-    } else null
-    val all = Accents.map { Triple(it.key, it.label, if (p.dark) it.dark.accent else it.light.accent) } +
-        (if (dynamic != null) listOf(Triple("phone", "Phone", dynamic)) else emptyList())
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = S.m), horizontalArrangement = Arrangement.spacedBy(S.m)) {
-        all.forEach { (k, label, c) ->
-            val on = value == k || (k == "moss" && all.none { it.first == value })
-            Column(Modifier.width(52.dp).pressable { if (!on) onPick(k) }.semantics { contentDescription = "$label colour" + if (on) ", chosen" else "" },
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(40.dp).border(if (on) 2.dp else 1.dp, if (on) p.ink else p.line, CircleShape).padding(if (on) 4.dp else 0.dp)
-                    .clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
-                    if (on) Icon("tick", size = 16.dp, color = if (k == "ink" && !p.dark) p.sheet else if (k == "ink") p.page else Color.White)
+    val all = Accents.map { Triple(it.key, it.label, if (p.dark) it.dark else it.light) } +
+        (if (phoneColours) listOf(Triple("phone", "Phone", phoneTone(p.dark))) else emptyList())
+    val chosen = if (all.any { it.first == value }) value else "moss"
+    Column(Modifier.fillMaxWidth().padding(top = S.m), verticalArrangement = Arrangement.spacedBy(S.m)) {
+        all.chunked(4).forEach { line ->
+            Row(Modifier.fillMaxWidth()) {
+                line.forEach { (k, label, tone) ->
+                    val on = k == chosen
+                    Column(Modifier.weight(1f).pressable { if (!on) onPick(k) }.semantics { contentDescription = "$label colour" + if (on) ", chosen" else "" },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(40.dp).border(if (on) 2.dp else 1.dp, if (on) p.ink else p.line, CircleShape).padding(if (on) 4.dp else 0.dp)
+                            .clip(CircleShape).background(tone.accent), contentAlignment = Alignment.Center) {
+                            if (on) Icon("tick", size = 16.dp, color = tone.ink)
+                        }
+                        Text(label, style = Type.small, color = if (on) p.ink else p.ink3, modifier = Modifier.padding(top = S.xs))
+                    }
                 }
-                Text(label, style = Type.small, color = if (on) p.ink else p.ink3, modifier = Modifier.padding(top = S.xs))
+                repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

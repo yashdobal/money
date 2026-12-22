@@ -74,6 +74,7 @@ val Accents = listOf(
     Accent("sand", "Sand", Tone(Color(0xFF8A5A2B), Color(0xFFFBF8F3), Color(0xFFEFE2D2)), Tone(Color(0xFFDDB088), Color(0xFF24180B), Color(0xFF33271B))),
 )
 /** Material You is there (Android 12+). */
+@get:androidx.annotation.ChecksSdkIntAtLeast(api = 31)
 val phoneColours: Boolean get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
 
 val LocalPalette = staticCompositionLocalOf { Light }
@@ -108,14 +109,20 @@ object Springs {
     fun <T> roll() = spring<T>(dampingRatio = 1f, stiffness = 120f)
 }
 
+/** The wallpaper's colour as a tone (ask phoneColours first). */
+@androidx.annotation.RequiresApi(31)
+@Composable
+fun phoneTone(dark: Boolean): Tone {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val m = if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
+    return Tone(m.primary, m.onPrimary, m.primaryContainer.copy(alpha = if (dark) 0.55f else 0.7f))
+}
+
 @Composable
 fun MoneyTheme(dark: Boolean = isSystemInDarkTheme(), accent: String = "moss", content: @Composable () -> Unit) {
     val base = if (dark) Dark else Light
-    val tone: Tone = if (accent == "phone" && phoneColours) {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        val m = if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
-        Tone(m.primary, m.onPrimary, m.primaryContainer.copy(alpha = if (dark) 0.55f else 0.7f))
-    } else (Accents.firstOrNull { it.key == accent } ?: Accents[0]).let { if (dark) it.dark else it.light }
+    val tone = if (accent == "phone" && phoneColours) phoneTone(dark)
+        else (Accents.firstOrNull { it.key == accent } ?: Accents[0]).let { if (dark) it.dark else it.light }
     val p = base.copy(accent = tone.accent, accentInk = tone.ink, accentSoft = tone.soft)
     val scheme = if (dark) darkColorScheme(primary = p.accent, onPrimary = p.accentInk, background = p.page, surface = p.sheet,
         onSurface = p.ink, onBackground = p.ink, outline = p.line, error = p.alert, surfaceContainerLow = p.sheet, surfaceContainer = p.sheet)
