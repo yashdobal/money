@@ -22,6 +22,9 @@ object Prefs {
     /* the look: "auto" (follows the phone), "light" or "dark" */
     fun theme(c: Context): String = p(c).getString("theme", "auto") ?: "auto"
     fun setTheme(c: Context, t: String) = p(c).edit().putString("theme", t).apply()
+    /* the colour theme: "moss" (the default), "ink", "indigo", "ocean", "rose", "sand" or "phone" (Material You) */
+    fun accent(c: Context): String = p(c).getString("accent", "moss") ?: "moss"
+    fun setAccent(c: Context, a: String) = p(c).edit().putString("accent", a).apply()
 
     /* the device key for background work (see supabase/functions/device) */
     fun deviceKey(c: Context): String? = p(c).getString("deviceKey", null)

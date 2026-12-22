@@ -276,14 +276,14 @@ class NativeScreensTest {
     /* ---------------- Plan, Activity, Rewards, Trips, Settings ---------------- */
 
     /** A page drawn on the demo after its figures are worked out (`figures`), on the page colour. */
-    private fun page(name: String, dark: Boolean = false, sheet: Boolean = false, wait: Long = 2_500, figures: () -> JSONObject, draw: @Composable (JSONObject) -> Unit) {
+    private fun page(name: String, dark: Boolean = false, sheet: Boolean = false, wait: Long = 2_500, accent: String = "moss", figures: () -> JSONObject, draw: @Composable (JSONObject) -> Unit) {
         assumeTrue("the engine for this computer wasn't built", Engine.ready)
         Engine.loadDemo(demo(), demoAt)
         val d = figures()
         assertTrue(d.toString().take(300), !d.has("error"))
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            MoneyTheme(dark = dark) {
+            MoneyTheme(dark = dark, accent = accent) {
                 Box(Modifier.fillMaxSize().background(if (sheet) P.sheet else P.page).padding(top = if (sheet) 24.dp else 16.dp)) { draw(d) }
             }
         }
@@ -362,6 +362,15 @@ class NativeScreensTest {
     @Test fun settingsDark() = page("native-settings-dark", dark = true, figures = { Engine.get("settings") }) {
         SettingsScreen(it, FakeHost, "you@example.com", false, {}, {}, {}, {}, {}) { _, _ -> }
     }
+
+    // the colour themes: Settings in Indigo (its swatch chosen), and in dark with Rose
+    @Config(qualifiers = "w411dp-h1200dp-xxhdpi")
+    @Test fun settingsIndigo() = page("native-settings-indigo", accent = "indigo", figures = { Engine.get("settings") }) {
+        SettingsScreen(it, IndigoHost, "you@example.com", true, {}, {}, {}, {}, {}) { _, _ -> }
+    }
+    @Config(qualifiers = "w411dp-h1200dp-xxhdpi")
+    @Test fun plansRose() = page("native-plan-rose-dark", dark = true, accent = "rose", figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+    private object IndigoHost : SettingsHost by FakeHost { override val accent = "indigo" }
 
     private object FakeHost : SettingsHost {
         override val look = "auto"

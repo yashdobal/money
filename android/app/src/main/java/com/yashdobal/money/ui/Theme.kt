@@ -58,6 +58,24 @@ val Dark = Palette(
     info = Color(0xFFAEB6BC), infoSoft = Color(0xFF24272A), dark = true,
 )
 
+/**
+ * Colour themes (Settings → Appearance → Colour): the accent only, so the warm paper, the ink and the red and amber
+ * warnings stay as they are. Each has a light and a dark tone (accent, what's written on it, its soft fill). "phone"
+ * is Android's Material You colour, from the wallpaper (Android 12 and up; Moss before that).
+ */
+data class Tone(val accent: Color, val ink: Color, val soft: Color)
+data class Accent(val key: String, val label: String, val light: Tone, val dark: Tone)
+val Accents = listOf(
+    Accent("moss", "Moss", Tone(Color(0xFF2F6B4F), Color(0xFFFBF8F3), Color(0xFFDDE8DF)), Tone(Color(0xFF86C4A0), Color(0xFF10140F), Color(0xFF1C2B22))),
+    Accent("ink", "Ink", Tone(Color(0xFF1C1A17), Color(0xFFFBF8F3), Color(0xFFE6DFD3)), Tone(Color(0xFFF2EDE4), Color(0xFF15130F), Color(0xFF2F2B25))),
+    Accent("indigo", "Indigo", Tone(Color(0xFF4B44C8), Color(0xFFFBF8F3), Color(0xFFE3E1F6)), Tone(Color(0xFFAAA5F2), Color(0xFF12112A), Color(0xFF25233F))),
+    Accent("ocean", "Ocean", Tone(Color(0xFF1F5F8B), Color(0xFFFBF8F3), Color(0xFFDCE8F1)), Tone(Color(0xFF86BCE0), Color(0xFF0E1A24), Color(0xFF1A2833))),
+    Accent("rose", "Rose", Tone(Color(0xFFA23E62), Color(0xFFFBF8F3), Color(0xFFF4DFE6)), Tone(Color(0xFFEE9BB8), Color(0xFF2A0F19), Color(0xFF36202A))),
+    Accent("sand", "Sand", Tone(Color(0xFF8A5A2B), Color(0xFFFBF8F3), Color(0xFFEFE2D2)), Tone(Color(0xFFDDB088), Color(0xFF24180B), Color(0xFF33271B))),
+)
+/** Material You is there (Android 12+). */
+val phoneColours: Boolean get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+
 val LocalPalette = staticCompositionLocalOf { Light }
 val P: Palette @Composable get() = LocalPalette.current
 
@@ -91,8 +109,14 @@ object Springs {
 }
 
 @Composable
-fun MoneyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val p = if (dark) Dark else Light
+fun MoneyTheme(dark: Boolean = isSystemInDarkTheme(), accent: String = "moss", content: @Composable () -> Unit) {
+    val base = if (dark) Dark else Light
+    val tone: Tone = if (accent == "phone" && phoneColours) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val m = if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
+        Tone(m.primary, m.onPrimary, m.primaryContainer.copy(alpha = if (dark) 0.55f else 0.7f))
+    } else (Accents.firstOrNull { it.key == accent } ?: Accents[0]).let { if (dark) it.dark else it.light }
+    val p = base.copy(accent = tone.accent, accentInk = tone.ink, accentSoft = tone.soft)
     val scheme = if (dark) darkColorScheme(primary = p.accent, onPrimary = p.accentInk, background = p.page, surface = p.sheet,
         onSurface = p.ink, onBackground = p.ink, outline = p.line, error = p.alert, surfaceContainerLow = p.sheet, surfaceContainer = p.sheet)
     else lightColorScheme(primary = p.accent, onPrimary = p.accentInk, background = p.page, surface = p.sheet,

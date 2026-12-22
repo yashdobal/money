@@ -2,6 +2,9 @@ package com.yashdobal.money.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -30,6 +35,9 @@ import org.json.JSONObject
 interface SettingsHost {
     val look: String
     fun setLook(t: String)
+    /** The colour theme (Theme.kt Accents, or "phone"). */
+    val accent: String get() = "moss"
+    fun setAccent(a: String) {}
     fun lockAvailable(): Boolean
     fun lockOn(): Boolean
     fun setLock(on: Boolean, done: (Boolean, String?) -> Unit)
@@ -56,6 +64,9 @@ fun SettingsScreen(d: JSONObject, h: SettingsHost, email: String, demo: Boolean,
         Rise(0, "set-look") {
             Panel("Appearance") {
                 SetRow("palette", "Theme", below = { Seg(listOf(Opt("auto", "Auto"), Opt("light", "Light"), Opt("dark", "Dark")), h.look) { h.setLook(it) } })
+                Divider()
+                SetRow("palette", "Colour", if (h.accent == "phone") "your phone's colours, from the wallpaper" else "buttons, chosen things and the safe-to-spend figure",
+                    below = { Swatches(h.accent) { h.setAccent(it) } })
             }
         }
         Rise(1, "set-lock") {
@@ -187,6 +198,31 @@ fun BalancesSheet(d: JSONObject, save: Save, keep: Save) {
         Primary(if (parts.size > 1) "Save new balances" else "Save new balance", busy) {
             busy = true
             save("setBalances", JSONObject().put("values", JSONObject(vals.value as Map<*, *>))) { busy = false; err = it.error }
+        }
+    }
+}
+
+/** The colour themes as round swatches, each with its name; the chosen one has a ring and a tick. */
+@Composable
+private fun Swatches(value: String, onPick: (String) -> Unit) {
+    val p = P
+    val dynamic = if (phoneColours) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        (if (p.dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)).primary
+    } else null
+    val all = Accents.map { Triple(it.key, it.label, if (p.dark) it.dark.accent else it.light.accent) } +
+        (if (dynamic != null) listOf(Triple("phone", "Phone", dynamic)) else emptyList())
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = S.m), horizontalArrangement = Arrangement.spacedBy(S.m)) {
+        all.forEach { (k, label, c) ->
+            val on = value == k || (k == "moss" && all.none { it.first == value })
+            Column(Modifier.width(52.dp).pressable { if (!on) onPick(k) }.semantics { contentDescription = "$label colour" + if (on) ", chosen" else "" },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(40.dp).border(if (on) 2.dp else 1.dp, if (on) p.ink else p.line, CircleShape).padding(if (on) 4.dp else 0.dp)
+                    .clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+                    if (on) Icon("tick", size = 16.dp, color = if (k == "ink" && !p.dark) p.sheet else if (k == "ink") p.page else Color.White)
+                }
+                Text(label, style = Type.small, color = if (on) p.ink else p.ink3, modifier = Modifier.padding(top = S.xs))
+            }
         }
     }
 }

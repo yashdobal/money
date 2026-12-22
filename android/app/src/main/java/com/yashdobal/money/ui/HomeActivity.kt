@@ -59,6 +59,7 @@ class HomeActivity : FragmentActivity(), SettingsHost {
         super.onCreate(saved)
         if (Prefs.hideRecents(this)) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         themeNow = Prefs.theme(this)
+        accentNow = Prefs.accent(this)
         lock = LockGate(this, lockUi) {}
         val restored = saved != null && alive
         lock.onCreate(coldStart = !restored || saved!!.getBoolean("locked"))
@@ -74,7 +75,7 @@ class HomeActivity : FragmentActivity(), SettingsHost {
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
             }
-            MoneyTheme(dark = dark) {
+            MoneyTheme(dark = dark, accent = accentNow) {
                 App(model, lockUi.shown, lockUi.message, lockUi.onUnlock, this)
             }
         }
@@ -122,6 +123,9 @@ class HomeActivity : FragmentActivity(), SettingsHost {
     private var themeNow by mutableStateOf("auto")
     override val look: String get() = themeNow
     override fun setLook(t: String) { Prefs.setTheme(this, t); themeNow = t }
+    private var accentNow by mutableStateOf("moss")
+    override val accent: String get() = accentNow
+    override fun setAccent(a: String) { Prefs.setAccent(this, a); accentNow = a }
     override fun lockAvailable() = lock.available()
     override fun lockOn() = lock.enabled()
     override fun setLock(on: Boolean, done: (Boolean, String?) -> Unit) = lock.requestToggle(on, done)
