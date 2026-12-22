@@ -88,8 +88,10 @@ for pg in activity rewards trips settings; do
   adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2
 done
 # a colour theme: tap Indigo in Settings; it's chosen, and still is after the app is closed and opened again
-native settings; sleep 3
-XY=$(spot "Indigo colour"); [ -n "$XY" ] && adb shell input tap $XY; shot phone-native-indigo 2
+# (a fresh start: the page would still be scrolled down from the pictures above, with the colours out of sight)
+adb shell am force-stop $PKG; native settings; sleep 5
+XY=$(spot "Indigo colour"); if [ -n "$XY" ]; then adb shell input tap $XY; else echo "::error::FAIL no Indigo colour in Settings"; fail=1; fi
+shot phone-native-indigo 2
 adb shell am force-stop $PKG; native settings; sleep 5
 if [ -n "$(spot "Indigo colour, chosen")" ]; then echo "::notice::PASS a colour theme is kept after a restart"; else echo "::error::FAIL the colour theme wasn't kept"; fail=1; fi
 shot phone-native-indigo-restart 1
