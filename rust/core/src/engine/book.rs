@@ -108,7 +108,7 @@ impl Engine {
             let mut steps = vec![if w.route == "card" { if site.is_empty() { if flight { "Book with the airline or any travel site.".into() } else { "Book with the hotel or any travel site.".to_string() } } else { format!("Book on {} or another travel site.", site) } } else { format!("{}.", w.how) }];
             steps.push(format!("Pay with {}.", c.short));
             ways.push(BookWay { kind: "card", id: format!("card:{}", c.g.clone().unwrap_or_else(|| c.card.id.clone())), title: format!("Pay with {}", c.short),
-                line: if w.route == "card" { format!("about {} back", money(back)) } else { format!("{} · about {} back", portal(&w.route), money(back)) },
+                line: if w.route == "card" { format!("about {} back", money(back)) } else if extra > 0.0 { format!("{} · about {} back, after {} in extra charges", portal(&w.route), money(back + extra), money(extra)) } else { format!("{} · about {} back", portal(&w.route), money(back)) },
                 pay: price + extra, back: back + extra, used: 0.0, save: back, pts: None, code: None, steps, notes: w.notes.iter().filter(|x| flight || !x.contains("flight")).cloned().collect() });
         }
         // 2. a code on a card
@@ -257,7 +257,7 @@ pub fn worth_words(v: f64) -> String { format!("{} a point", rs2(v)) }
 impl BookWay {
     pub fn icon(&self, what: &str) -> &'static str { match self.kind { "points" => if what == "flight" { "trips" } else { "bed" }, "code" => "spark", _ => "cards" } }
     /// "saves ₹3,170", or what a plain card payment gives back.
-    pub fn save_words(&self) -> String { if self.kind == "card" { format!("{} back", money(self.save)) } else { format!("saves {}", money(self.save)) } }
+    pub fn save_words(&self) -> String { if self.kind == "card" && self.back <= self.save { format!("{} back", money(self.save)) } else { format!("saves {}", money(self.save)) } }
     /// The sum behind the saving, line by line: (what, how much, a word on it).
     pub fn sums(&self, price: f64) -> Vec<(String, String, String)> {
         let mut v = vec![("The usual price".to_string(), money(price), String::new()), ("You pay".into(), money(self.pay), if self.kind == "points" && self.pay > 0.0 { "taxes, roughly".into() } else { String::new() })];

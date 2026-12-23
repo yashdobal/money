@@ -98,15 +98,21 @@ private fun Ticket(t: JSONObject, set: (String, Any?) -> Unit, open: (String) ->
         }
     }
 }
+/** The city as large as its longest word fits beside the other one. */
+private fun fitted(name: String): androidx.compose.ui.text.TextStyle {
+    val size = (220f / (name.split(" ", "\u00AD").maxOfOrNull { it.length } ?: 1)).coerceIn(15f, Type.title.fontSize.value)
+    return Type.title.copy(fontSize = size.sp, lineHeight = (size * 1.15f).sp)
+}
 @Composable
 private fun End(label: String, x: JSONObject?, right: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = P
     val name = x?.str("name").orEmpty()
+    val shown = name.replace("nanthapuram", "nantha\u00ADpuram") // where a long name may break
     val side = if (right) TextAlign.End else TextAlign.Start
     Column(modifier.clip(RoundedCornerShape(14.dp)).pressable(onClick = onClick).padding(S.s).semantics { contentDescription = "$label $name. Change it" },
         horizontalAlignment = if (right) Alignment.End else Alignment.Start) {
         Text(label, style = Type.small, color = p.ink3)
-        Text(name, style = if (name.length > 9) Type.title.copy(fontSize = 23.sp, lineHeight = 26.sp) else Type.title, color = p.ink, textAlign = side)
+        Text(shown, style = fitted(shown), color = p.ink, textAlign = side)
         Text(x?.str("sub").orEmpty(), style = Type.small, color = p.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = side)
     }
 }

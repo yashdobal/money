@@ -70,12 +70,15 @@ pub fn Trips() -> Element {
     rsx! { div { class: "page", Trip { m: m.clone() } BestWay { m: m.clone(), books } Systems { m: m.clone(), sys } Best { m: m.clone() } Get { m: m.clone() } Foot { m } } }
 }
 
+/// How long the longest word of a name is: the ticket sets the city as large as that word fits.
+fn longest(name: &str) -> usize { name.split([' ', '\u{ad}']).map(|w| w.chars().count()).max().unwrap_or(1) }
 /// One end of the ticket: the city, large; tapping it opens the search.
 #[component]
 fn End(k: &'static str, label: &'static str, name: String, sub: String) -> Element {
+    let shown = name.replace("nanthapuram", "nantha\u{ad}puram"); // where a long name may break
     rsx! {
         button { class: "tk-end", aria_label: "{label} {name}. Change it", onclick: move |_| open(format!("trip-place:{}", k)),
-            span { class: "tk-l", "{label}" } span { class: if name.len() > 11 { "tk-n long" } else { "tk-n" }, "{name}" } span { class: "tk-s", "{sub}" }
+            span { class: "tk-l", "{label}" } span { class: "tk-n", style: "--w:{longest(&shown)}", "{shown}" } span { class: "tk-s", "{sub}" }
         }
     }
 }
@@ -105,19 +108,19 @@ fn Trip(m: TripModel) -> Element {
                 Line { label: "Fare for one, there and back", sub: if n.fare_typed { format!("your price · we guessed {}", money(n.fare_usual)) } else { "our rough guess · type yours".to_string() },
                     Amount { plain: true, value: p.fare, placeholder: money(n.fare_usual), label: "Round-trip fare for one person in rupees",
                         ondone: move |v: Option<f64>| set_trip("fare", v.map(Value::from).unwrap_or(Value::Null)) } }
-                a { class: "btn b-link see", href: "{flink}", target: "_blank", rel: "noopener", "See today's fares" Icon { name: "out".to_string(), size: 15.0 } }
+                a { class: "btn b-link see", href: "{flink}", target: "_blank", rel: "noopener", "See today's fares" Icon { name: "chev".to_string(), size: 15.0 } }
             }
             Q { text: "Hotel" }
             Line { label: "I need a hotel", sub: "off: only the flight is worked out",
                 Switch { on: p.stay, label: "I need a hotel", onchange: move |v: bool| set_trip("stay", if v { Value::Null } else { Value::Bool(false) }) } }
             if p.stay {
-                Line { label: "Budget",
+                Line { label: "Type",
                     Seg { value: p.hotel.to_string(), onchange: move |v: String| set_trip("hotel", Value::from(v.parse::<i64>().unwrap_or(1))),
                         options: rb.hotel_tier.iter().enumerate().map(|(i, t)| opt(&i.to_string(), &cap(t))).collect::<Vec<_>>() } }
                 Line { label: "A room for a night", sub: if n.typed { format!("your price · usually {}", money(n.usual)) } else if n.rough { "our rough guess · type yours".to_string() } else { format!("the usual {} price in {}", rb.hotel_tier[n.tier], n.to.country()) },
                     Amount { plain: true, value: if n.typed { p.night } else { None }, placeholder: money(n.usual), label: "A room for a night in rupees",
                         ondone: move |v: Option<f64>| set_trip("night", v.map(Value::from).unwrap_or(Value::Null)) } }
-                a { class: "btn b-link see", href: "{hlink}", target: "_blank", rel: "noopener", "See today's hotel prices" Icon { name: "out".to_string(), size: 15.0 } }
+                a { class: "btn b-link see", href: "{hlink}", target: "_blank", rel: "noopener", "See today's hotel prices" Icon { name: "chev".to_string(), size: 15.0 } }
             }
             label { class: "fwrap", span { class: "f-label", "When you want to go (if you know)" }
                 div { class: "fld", select { onchange: move |e| { let v = e.value(); set_trip("when", if v.is_empty() { Value::Null } else { Value::from(v) }); },
@@ -206,9 +209,9 @@ fn Systems(m: TripModel, sys: Vec<System>) -> Element {
                                     div { class: "r-title", "{x.name}" if !x.sure { "  " {badge("Check first", "warn")} } }
                                     div { class: "sys-p", "{x.price}" }
                                     div { class: "r-detail", "{x.line}" }
+                                    if let Some(w) = x.worth { div { class: "sys-w", b { "{worth_words(w)}" } " · " span { class: if x.rate == "Good value" { "t-pos" } else { "" }, "{x.rate}" } } }
                                     { feeds(x) }
                                 }
-                                if let Some(w) = x.worth { div { class: "r-right", div { class: "r-val", "{worth_words(w)}" } div { class: if x.rate == "Good value" { "r-sub t-pos" } else { "r-sub" }, "{x.rate}" } } }
                             }
                         }
                     }

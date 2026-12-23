@@ -750,13 +750,12 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 
 /* ---------- Trips and Rewards ---------- */
 /* the ticket: two cities either side of a swap button, torn along the bottom */
-.ticket { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; gap: 8px; margin: 4px 0 16px; padding: 4px 0 20px; border-bottom: 2px dashed var(--line2); }
-.tk-end { display: flex; flex-direction: column; min-width: 0; min-height: 88px; justify-content: center; padding: 8px 12px; border-radius: 16px; transition: transform .16s var(--spring), background .2s; }
+.ticket { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; gap: 8px; margin: 4px -8px 16px; padding: 4px 0 20px; border-bottom: 2px dashed var(--line2); }
+.tk-end { display: flex; flex-direction: column; min-width: 0; min-height: 88px; justify-content: center; padding: 8px; border-radius: 16px; transition: transform .16s var(--spring), background .2s; }
 .tk-end:last-child { text-align: right; align-items: flex-end; }
 .tk-end:hover { background: var(--inset); } .tk-end:active { transform: scale(0.98); }
 .tk-l { font-weight: 600; font-size: 12px; line-height: 16px; color: var(--ink3); }
-.tk-n { max-width: 100%; margin-top: 2px; font-weight: 720; font-size: 28px; line-height: 32px; letter-spacing: -1px; overflow-wrap: anywhere; }
-.tk-n.long { font-size: 20px; line-height: 24px; letter-spacing: -0.5px; }
+.tk-n { max-width: 100%; margin-top: 2px; font-weight: 720; font-size: clamp(15px, calc(204px / var(--w, 1)), 28px); line-height: 1.15; letter-spacing: -0.035em; overflow-wrap: anywhere; }
 .tk-s { max-width: 100%; font-size: 13px; line-height: 18px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tk-swap { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); transition: transform .16s var(--spring); }
 .tk-swap:hover { background: var(--accent2); } .tk-swap:active { transform: scale(0.92); }
@@ -772,10 +771,12 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .bk-best .d-p { margin-top: 2px; } .bk-best .best-fig { margin-top: 4px; align-items: center; }
 .bk-more { min-height: 36px; margin-top: 4px; }
 .bk .d-inset { animation: rise 420ms var(--spring) both; margin-top: 4px; }
+.bk .row .r-title, .bk .row .r-detail { white-space: normal; overflow: visible; }
 .bk-later { padding: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink3); }
 /* a points programme: its price is the thing to read, so nothing here is cut short */
 .row.sys { align-items: flex-start; } .row.sys .r-title, .row.sys .r-detail { white-space: normal; overflow: visible; display: block; -webkit-line-clamp: none; }
 .sys-p { margin-top: 2px; font-weight: 540; font-size: 14px; line-height: 20px; color: var(--ink2); }
+.sys-w { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--ink2); } .sys-w b { font-weight: 650; color: var(--ink); }
 .sys-y { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--accent); }
 .code { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 56px; margin-top: 16px; padding: 0 16px; border-radius: 16px; border: 2px dashed var(--line2); transition: transform .16s var(--spring), background .2s; }
 .code:hover { background: var(--inset); } .code:active { transform: scale(0.98); }
