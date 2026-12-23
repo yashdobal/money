@@ -356,6 +356,13 @@ await ok("Cards: edit a card — bill day, days to pay, limit, another card numb
   await phone.locator(".stack .face", { hasText: "Axis Horizon" }).first().click({ position: { x: 60, y: 20 } }); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
   await sheet(phone).locator(".cs-acts .btn", { hasText: "Edit card" }).click(); await phone.waitForTimeout(400);
   assert.match(await sheet(phone).locator("h2").innerText(), /Edit card/);
+  // a bill due just after payday can be paid from the salary before; one due mid-month doesn't ask
+  const due = sheet(phone).locator(".row2 input").nth(1), days = await due.inputValue(), bill = sheet(phone).locator(".row2 input").nth(0), on = await bill.inputValue();
+  await bill.fill("11"); await due.fill("20"); await phone.waitForTimeout(200);
+  assert.match(await sheet(phone).innerText(), /Paid from the salary before/); await shot(phone, "phone-light-editcard-payday");
+  await bill.fill("21"); await phone.waitForTimeout(200);
+  assert.ok(!/Paid from the salary before/.test(await sheet(phone).innerText()), "due on the 10th: no choice to make");
+  await bill.fill(on); await due.fill(days);
   const field = (label) => sheet(phone).locator("label.fwrap", { hasText: label }).locator("input");
   assert.strictEqual(await field("Bill day").inputValue(), "15");
   assert.match(await sheet(phone).locator(".ec-preview").innerText(), /Next bill on 15 Dec, due 4 Jan/);

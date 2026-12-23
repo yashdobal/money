@@ -460,6 +460,15 @@ class NativeScreensTest {
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun addCard() = page("native-addcard", sheet = true, figures = { Engine.get("addCardForm") }) { AddCardSheet(it) { _, _, _ -> } }
 
+    /** A bill due just after payday: the switch for which salary pays it. */
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun editCardNearPayday() {
+        page("native-editcard-payday", sheet = true, figures = { Engine.get("editCard", JSONObject().put("key", "miles")) }) {
+            EditCardSheet(it, { _, _, _ -> }) { st, du -> Engine.get("nextBill", JSONObject().put("stmt", st).put("due", du)) }
+        }
+        rule.onAllNodesWithText("Paid from the salary before").assertCountEquals(1)
+    }
+
     @Config(qualifiers = "w411dp-h2400dp-xxhdpi")
     @Test fun editCard() = page("native-editcard", sheet = true, figures = { Engine.get("editCard", JSONObject().put("key", "orbit")) }) { EditCardSheet(it, { _, _, _ -> }) { _, _ -> null } }
 
