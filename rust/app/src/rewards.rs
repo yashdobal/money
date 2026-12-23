@@ -50,6 +50,8 @@ pub fn way_text(w: Option<&Way>) -> String {
     format!("{}{}", w.how, if w.at.is_some() && !w.route.contains("voucher") && w.route != "amazonpay" { format!(" ({})", shop_name(&w.at)) } else { String::new() })
 }
 
+fn folds() -> Vec<money_core::engine::Fold> { memo("rewards_folds", |e| { let m = e.rewards_model(); e.rewards_folds(&m) }) }
+
 #[component]
 pub fn Rewards() -> Element {
     let _ = VER();
@@ -62,7 +64,8 @@ pub fn Rewards() -> Element {
             div { class: "col c6", SearchBox {} NextCard { m: m.clone() } Prefs { m } }
         } } };
     }
-    rsx! { div { class: "page", ThisMonth { m: m.clone() } Wallet {} SearchBox {} Missed { m: m.clone() } NextCard { m: m.clone() } Goals { m: m.clone() } Prefs { m } } }
+    // the search is what you come here for: it stays open at the top, the rest is a line each
+    rsx! { div { class: "page", SearchBox {} ThisMonth { m: m.clone() } Wallet {} Missed { m: m.clone() } NextCard { m: m.clone() } Goals { m: m.clone() } Prefs { m } } }
 }
 
 /* ---------------- the search ---------------- */
@@ -310,7 +313,7 @@ fn ThisMonth(m: RewardsModel) -> Element {
     let spends: usize = rows.iter().map(|h| h.n).sum();
     let month = eng(|e| time::MONFULL[time::month(e.now()) as usize]);
     rsx! {
-        Panel { title: "Earned this month · {month}", i: 0,
+        Fold { id: "month", title: "Earned this month · {month}", folds: folds(), i: 1,
             Note { if spends > 0 { {format!("From {} the app has seen, worth about {} in all. Tap a card to see every spend and how it earned.", plural(spends as i64, "card spend"), rs(total))} } else { "No card spending yet this month." } }
             div { class: "rows",
                 for h in rows.into_iter() {
@@ -403,7 +406,7 @@ fn Wallet() -> Element {
     let w = eng(|e| e.wallet_model());
     if w.cards.is_empty() && w.cashback.is_empty() { return rsx! {} }
     rsx! {
-        Panel { title: "Points and miles", i: 1,
+        Fold { id: "wallet", title: "Points and miles", folds: folds(), i: 2,
             if !w.cards.is_empty() {
                 div { class: "subs-sum",
                     div { class: "ss-m", b { {rs(w.worth)} } span { "worth in all" } }
@@ -492,7 +495,7 @@ fn Missed(m: RewardsModel) -> Element {
     if x.n == 0 || x.cards == 0 { return rsx! {} }
     let share = if x.could > 0.0 { (x.got / x.could * 100.0).min(100.0) } else { 100.0 };
     rsx! {
-        Panel { title: "Left on the table this month", i: 5,
+        Fold { id: "missed", title: "Left on the table this month", folds: folds(), i: 3,
             div { class: "mi-h", if x.gap >= 1.0 { "{rs(x.gap)} more was possible" } else { "You used your best card every time" } }
             p { class: "line2", if x.gap >= 1.0 { "with the cards you already have, paying the way shown below." } else { {format!("on all {} this month.", plural(x.n as i64, "spend"))} } }
             div { style: "margin-top:12px",
@@ -529,7 +532,7 @@ fn NextCard(m: RewardsModel) -> Element {
     let rows: Vec<_> = x.rows.iter().filter(|r| r.net > 0.0).take(4).cloned().collect();
     let basis = if x.basis == "months" { format!("your last {}", plural(x.n as i64, "full month")) } else { "this month so far".into() };
     rsx! {
-        Panel { title: "Your next card", i: 6,
+        Fold { id: "next", title: "Your next card", folds: folds(), i: 4,
             Note { "What each card open to you would earn in a year on {basis} of spending, counting only the spends where it beats your cards. The ₹ under it is that extra, after the card's yearly fee." }
             if rows.is_empty() { Note { "None of the cards open to you would beat yours after the fee." } } else {
                 div { class: "rows",
@@ -550,7 +553,7 @@ fn NextCard(m: RewardsModel) -> Element {
 fn Goals(m: RewardsModel) -> Element {
     if m.goals.is_empty() { return rsx! {} }
     rsx! {
-        Panel { title: "Milestones and fee waivers", kind: "w", i: 8,
+        Fold { id: "milestones", title: "Milestones and fee waivers", folds: folds(), kind: "w", i: 5,
             for (i, g) in m.goals.iter().enumerate() {
                 { let p = (g.done / g.target * 100.0).min(100.0); let left = (g.target - g.done).max(0.0); rsx! {
                     div { key: "{g.g}{g.what}", class: "capbar", style: if i > 0 { "margin-top:14px" } else { "margin-top:2px" },
@@ -587,7 +590,7 @@ fn Prefs(m: RewardsModel) -> Element {
     let srcs: Vec<(String, String)> = rb.rew_sources.values().map(|v| (v["name"].as_str().unwrap_or("").to_string(), v["at"].as_str().unwrap_or("").to_string())).collect();
     let set = |k: &'static str, v: Option<Value>| act(|e| e.set_rew(k, v));
     rsx! {
-        Panel { title: "How it counts", kind: "w", i: 9,
+        Fold { id: "prefs", title: "How it counts", folds: folds(), kind: "w", i: 6,
             Line { label: "I have Amazon Prime", sub: "Amazon Pay ICICI pays 5% on Amazon with Prime, 3% without",
                 Switch { on: p.prime, label: "I have Amazon Prime", onchange: move |v: bool| set("prime", if v { None } else { Some(Value::Bool(false)) }) } }
             Line { label: "An Air India point is worth", sub: "in rupees, for one Maharaja Club point",

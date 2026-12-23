@@ -59,7 +59,9 @@ XY=$(spot "More pages"); if [ -n "$XY" ]; then adb shell input tap $XY; shot pho
 else echo "::warning::no More menu at the top right"; fi
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more 2
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more2 2
-# a goal's amount for this month (the goals are further down Plan): the sheet, then Back
+# a goal's amount for this month (Goals is folded to a line on Plan: tap it open): the sheet, then Back
+for i in 1 2 3 4; do XY=$(spot 'Goals[^"]*'); [ -n "$XY" ] && break; adb shell input swipe 500 1800 500 900 300; sleep 1; done
+[ -n "$XY" ] && adb shell input tap $XY; shot phone-native-plan-goals 2
 for i in 1 2 3 4 5 6 7; do XY=$(spot "Set this month"); [ -n "$XY" ] && break; adb shell input swipe 500 1800 500 600 300; sleep 1; done
 # (the amount box opens the keyboard: the first Back closes it, the second the sheet)
 if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-goal-month 3

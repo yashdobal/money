@@ -79,18 +79,19 @@ class PlanActions(
 )
 
 /**
- * Plan: the salary planner (split each salary with sliders), where it goes, the next five weeks, goals, EMIs and
- * subscriptions. Every figure and sentence is the engine's ("plan").
+ * Plan: the salary planner (split each salary with sliders), then where it goes, the next five weeks, goals, EMIs and
+ * subscriptions, each folded to one line until you tap it. Every figure and sentence is the engine's ("plan").
  */
 @Composable
 fun PlanScreen(d: JSONObject, a: PlanActions) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl), verticalArrangement = Arrangement.spacedBy(S.xl)) {
+    val f = d.optJSONObject("folds")
+    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl), verticalArrangement = Arrangement.spacedBy(S.m)) {
         d.optJSONObject("planner")?.let { Rise(0, "plan-planner") { Planner(it, a) } }
-        d.optJSONObject("flow")?.let { Rise(1, "plan-flow") { Flow(it) } }
-        d.optJSONObject("calendar")?.let { Rise(2, "plan-cal") { Calendar(it) } }
-        d.optJSONObject("goals")?.let { Rise(3, "plan-goals") { Goals(it, a) } }
-        Rise(4, "plan-emis") { Emis(d.optJSONArray("emis")?.objList().orEmpty()) }
-        d.optJSONObject("subs")?.let { Rise(5, "plan-subs") { Subs(it, a) } }
+        d.optJSONObject("flow")?.let { Rise(1, "plan-flow") { Fold("flow", "Where it goes", f) { Flow(it) } } }
+        d.optJSONObject("calendar")?.let { Rise(2, "plan-cal") { Fold("cal", "Calendar", f) { Calendar(it) } } }
+        d.optJSONObject("goals")?.let { Rise(3, "plan-goals") { Fold("goals", "Goals", f, loose = true) { Goals(it, a) } } }
+        Rise(4, "plan-emis") { Fold("emis", "EMIs", f) { Emis(d.optJSONArray("emis")?.objList().orEmpty()) } }
+        d.optJSONObject("subs")?.let { Rise(5, "plan-subs") { Fold("subs", "Subscriptions", f, loose = true) { Subs(it, a) } } }
     }
 }
 
@@ -294,7 +295,7 @@ private fun Flow(f: JSONObject) {
     val hDp = maxOf(200f, n * rowH)
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, Springs.roll()) }
-    Panel("Where it goes") {
+    Column(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(S.l)) {
             Text(f.str("lead"), style = Type.small, color = p.ink3)
             Spacer(Modifier.height(S.m))
@@ -366,7 +367,7 @@ private fun Calendar(c: JSONObject) {
     if (days.size < 35) return
     var sel by rememberSaveable { mutableStateOf(c.str("today")) }
     val si = days.indexOfFirst { it.str("iso") == sel }.coerceAtLeast(0)
-    Panel("Calendar") {
+    Column(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(S.l)) {
             Row(horizontalArrangement = Arrangement.spacedBy(S.m)) {
                 Legend(p.accent, "Money in"); Legend(p.alert, "Card bill"); Legend(p.ink2, "Transfers")
@@ -438,7 +439,6 @@ private fun Goals(g: JSONObject, a: PlanActions) {
     var armed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(armed) { if (armed != null) { kotlinx.coroutines.delay(4000); armed = null } }
     Column(verticalArrangement = Arrangement.spacedBy(S.m)) {
-        Text("Goals", style = Type.heading, color = p.ink, modifier = Modifier.padding(start = 4.dp))
         if (list.isEmpty()) Note("No goals yet. Add one and Safe to spend makes room for it.")
         list.forEach { x ->
             val id = x.str("id")
@@ -524,7 +524,7 @@ private val EMI_HUES = listOf(0xFF4A78A8, 0xFF3C8AA0, 0xFF7D62A8, 0xFF5A6FB8, 0x
 @Composable
 private fun Emis(list: List<JSONObject>) {
     val p = P
-    Panel("EMIs") {
+    Column(Modifier.fillMaxWidth()) {
         if (list.isEmpty()) Note("No EMIs. Card EMIs show up here from the bank's \"EMI 1 of 3\" alerts, and fixed payments named \"… 1 of 3\" from Salary settings.", modifier = Modifier.padding(S.l))
         list.forEachIndexed { i, x ->
             if (i > 0) Divider()
@@ -559,10 +559,6 @@ private fun Subs(s: JSONObject, a: PlanActions) {
     val list = s.objs("list"); val hidden = s.objs("hidden")
     var showHidden by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(S.m)) {
-        Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Subscriptions", style = Type.heading, color = p.ink, modifier = Modifier.weight(1f))
-            if (list.isNotEmpty()) Text(s.str("count"), style = Type.small, color = p.ink3)
-        }
         if (list.isEmpty()) Note("None found yet. Money spots a subscription on its own once the same charge comes back on a schedule: every month, 28 days, 3 months or a year. Or add one yourself.")
         else {
             Row(horizontalArrangement = Arrangement.spacedBy(S.m)) {

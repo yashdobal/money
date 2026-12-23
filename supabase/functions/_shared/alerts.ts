@@ -7,6 +7,7 @@
  *     only one a statement email gave; recording a payment ("Paid already?") stops them
  *     (without the engine's bills, from the latest statement emails: due in 3 days · tomorrow · today · overdue)
  *   a fixed payment due tomorrow (an EMI paid from your own money, say), from your plan
+ *   a category at 80% of the monthly limit you set for it, and over it (from the app's own figures, passed in)
  *   salary landed
  *   collector quiet for 3+ hours
  *
@@ -14,7 +15,7 @@
  */
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import type { Note } from "./push.ts";
-import type { Bill } from "./engine.ts";
+import type { Bill, Limit } from "./engine.ts";
 
 export type Plan = { key: string; note: Note };
 
@@ -28,7 +29,7 @@ const nice = (iso: string) => { const [, m, d] = iso.split("-"); return `${+d} $
 export const istHour = (ms: number) => new Date(ms + IST_MS).getUTCHours();
 export const istToday = (ms: number) => new Date(ms + IST_MS).toISOString().slice(0, 10);
 
-export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: number, bills?: Bill[]): Promise<{ due: Plan[]; why: string[] }> {
+export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: number, bills?: Bill[], limits?: Limit[]): Promise<{ due: Plan[]; why: string[] }> {
   const due: Plan[] = [], why: string[] = [];
   const hour = istHour(nowMs), today = istToday(nowMs);
   if (hour < 8 || hour >= 22) return { due, why: [`quiet hours (${hour}:00 IST)`] };
@@ -107,6 +108,9 @@ export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: numbe
       body: `${rs(Math.round(p.amt * 100))} on ${nice(p.due)}. It's already set aside in your plan.`, url: "/#/plan", tag: `fixed-${p.due}` } });
   }
 
+  // ---- a category close to its monthly limit, or over it
+  for (const l of limitAlerts(limits ?? [], today)) (l.note ? due.push(l as Plan) : why.push(l.why!));
+
   // ---- salary landed (your employer's credit, in the last day)
   const since = new Date(nowMs - DAY).toISOString();
   const { data: credits } = await db.from("transactions").select("id,amount,description,snippet,occurred_at,accounts!inner(kind)")
@@ -130,6 +134,19 @@ export async function planAlerts(db: SupabaseClient, OWNER: string, nowMs: numbe
   } else why.push(`collector synced ${Math.round(quietH * 60)} min ago`);
 
   return { due, why };
+}
+
+/** A category at 80% of its limit, then once more over it. Each goes out once a month; a new limit starts afresh. */
+export function limitAlerts(limits: Limit[], today: string): { key: string; note?: Note; why?: string }[] {
+  const r = (n: number) => rs(Math.round(n * 100));
+  const [y, m, d] = today.split("-").map(Number), left = new Date(Date.UTC(y, m, 0)).getUTCDate() - d;
+  const days = left === 0 ? "today is the last day of the month" : left === 1 ? "1 day left in the month" : `${left} days left in the month`;
+  return limits.filter((l) => l.limit > 0 && l.ym === today.slice(0, 7)).map((l) => {
+    const id = `${l.cat}|${l.ym}|${l.limit}`, tag = `limit-${l.cat}`, url = "/#/spend", p = l.spent / l.limit * 100;
+    if (l.spent > l.limit) return { key: `limit-over|${id}`, note: { title: `${l.cat}: over your limit`, body: `${r(l.spent)} spent of ${r(l.limit)} this month, ${r(l.spent - l.limit)} over.`, url, tag } };
+    if (p >= 80) return { key: `limit-80|${id}`, note: { title: `${l.cat}: ${Math.floor(p)}% of your limit used`, body: `${r(l.spent)} of ${r(l.limit)} spent this month. ${r(l.limit - l.spent)} left, ${days}.`, url, tag } };
+    return { key: id, why: `${l.cat}: ${Math.floor(p)}% of its limit` };
+  });
 }
 
 /** Which bill reminders are due today: 5 days before, the day before, on the day, the day after (overdue) and a week

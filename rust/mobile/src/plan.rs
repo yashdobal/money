@@ -24,9 +24,12 @@ pub fn view(e: &mut Engine, a: &Value) {
 pub fn plan(e: &mut Engine, a: &Value) -> Value {
     view(e, a);
     json!({
-        "planner": planner(e), "flow": flow(e), "calendar": calendar(e), "goals": goals(e), "emis": emis(e), "subs": subs(e),
+        "planner": planner(e), "flow": flow(e), "calendar": calendar(e), "goals": goals(e), "emis": emis(e), "subs": subs(e), "folds": folds(&e.plan_folds()),
     })
 }
+
+/// Each folded section's one line, by section.
+pub fn folds(v: &[money_core::engine::Fold]) -> Value { Value::Object(v.iter().map(|f| (f.id.to_string(), json!({ "line": f.line, "tone": f.tone }))).collect()) }
 
 /// The salary planner: the salary and its split, fixed payments, card bills this salary pays, and what's yours to spend.
 fn planner(e: &Engine) -> Value {

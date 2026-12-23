@@ -18,9 +18,15 @@ impl LimitRow {
         if self.tone() == "alert" { format!("{} over {}", crate::fmt::money(self.spent - self.limit), crate::fmt::money(self.limit)) } else { format!("{}% of {}", self.pct().floor() as i64, crate::fmt::money(self.limit)) }
     }
 }
+/// What the sheet where limits are set says first.
+pub const ABOUT_LIMITS: &str = "Set the most you want to spend on something in a month. You get an alert at 80% of it, and one more if you go over. Leave a box empty for no limit.";
 /// A row of the sheet where limits are set: what went on it this month, and in a usual month.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LimitChoice { pub cat: String, pub limit: Option<f64>, pub spent: f64, pub usual: Option<f64> }
+impl LimitChoice {
+    /// "₹4,200 this month · usually ₹6,000"
+    pub fn words(&self) -> String { format!("{} this month{}", crate::fmt::money(self.spent), self.usual.map(|u| format!(" · usually {}", crate::fmt::money(u))).unwrap_or_default()) }
+}
 
 impl Engine {
     pub fn limit_of(&self, cat: &str) -> Option<f64> {
@@ -36,6 +42,18 @@ impl Engine {
         if v < 1.0 { o.remove(cat); } else { o.insert(cat.into(), jnum(crate::fmt::round(v))); }
         if o.is_empty() { self.overrides.remove("limits"); } else { self.overrides.insert("limits".into(), Value::Object(o)); }
         self.changed();
+        String::new()
+    }
+    /// The limits sheet: every amount at once, saved only when they're all right.
+    pub fn set_limits(&mut self, all: &[(String, String)]) -> String {
+        let was = self.overrides.get("limits").cloned();
+        for (c, a) in all {
+            let e = self.set_limit(c, a);
+            if !e.is_empty() {
+                match was { Some(w) => { self.overrides.insert("limits".into(), w); } None => { self.overrides.remove("limits"); } }
+                return format!("{}: {}", c, e);
+            }
+        }
         String::new()
     }
     /// What counts towards each category in a month: the same figures as Spending's categories.

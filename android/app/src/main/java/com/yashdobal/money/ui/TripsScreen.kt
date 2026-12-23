@@ -59,11 +59,11 @@ import org.json.JSONObject
  * "setTrip"); `web` opens a page to look up today's prices.
  */
 @Composable
-fun TripsScreen(d: JSONObject, set: (String, Any?) -> Unit, open: (String) -> Unit, web: (String) -> Unit = {}, act: (String, JSONObject) -> Unit) {
+fun TripsScreen(d: JSONObject, set: (String, Any?) -> Unit, open: (String) -> Unit, web: (String) -> Unit = {}, go: (String) -> Unit = {}, act: (String, JSONObject) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl), verticalArrangement = Arrangement.spacedBy(S.xl)) {
         d.optJSONObject("trip")?.let { t ->
             Rise(0, "trip-trip") { Ticket(t, set, open, act) }
-            Rise(1, "trip-book") { BestWay(d, open) }
+            Rise(1, "trip-book") { BestWay(d, open, go, act) }
             Rise(2, "trip-how") { Details(t, set, web) }
         }
         d.optJSONObject("systems")?.let { x -> Rise(3, "trip-pts") { Systems(x, d.optJSONObject("trip")?.optJSONObject("to")?.str("name").orEmpty()) } }
@@ -119,7 +119,7 @@ private fun End(label: String, x: JSONObject?, right: Boolean, modifier: Modifie
 
 /** The answer, on the dark card: for the flight and for the hotel, the cheapest way open to you, then the others. */
 @Composable
-private fun BestWay(d: JSONObject, open: (String) -> Unit) {
+private fun BestWay(d: JSONObject, open: (String) -> Unit, go: (String) -> Unit, act: (String, JSONObject) -> Unit) {
     val p = P
     val ink = p.page
     var about by rememberSaveable { mutableStateOf(false) }
@@ -137,6 +137,23 @@ private fun BestWay(d: JSONObject, open: (String) -> Unit) {
         books.forEachIndexed { i, b ->
             if (i > 0) Box(Modifier.padding(horizontal = S.l, vertical = S.l).fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.16f)))
             OneBook(b, ink, open)
+        }
+        // the cost as a goal on Plan, in one tap
+        d.optJSONObject("goal")?.let { g ->
+            Column(Modifier.padding(horizontal = S.l)) {
+                Box(Modifier.padding(vertical = S.l).fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.16f)))
+                Text(g.str("title"), style = Type.bodyStrong, color = ink)
+                Text(g.str("line"), style = Type.small, color = ink.copy(alpha = 0.75f), modifier = Modifier.padding(top = 2.dp))
+                Row(Modifier.padding(top = S.m), verticalAlignment = Alignment.CenterVertically) {
+                    if (g.str("button").isNotEmpty()) {
+                        Box(Modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(ink).pressable { act("tripGoal", JSONObject()) }.padding(horizontal = S.l), contentAlignment = Alignment.Center) {
+                            Text(g.str("button"), style = Type.bodyStrong, color = p.ink)
+                        }
+                        Spacer(Modifier.width(S.l))
+                    }
+                    if (g.optBoolean("on")) Box(Modifier.height(44.dp).pressable { go("plan:goals") }, contentAlignment = Alignment.Center) { Text("See it on Plan", style = Type.bodyStrong, color = ink) }
+                }
+            }
         }
     }
 }

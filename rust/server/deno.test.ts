@@ -55,3 +55,16 @@ Deno.test("bill reminders come from the app's bills, estimated ones included, un
   const k1 = billReminders([b], at(1))[0].key, k2 = billReminders([{ ...b, due: at(-30) }], at(-29))[0].key;
   if (k1 === k2) throw new Error("the next month's bill needs its own key");
 });
+
+Deno.test("a category limit alerts at 80%, and once more over it", async () => {
+  const { limitAlerts } = await import("../../supabase/functions/_shared/alerts.ts");
+  const l = { cat: "Food & dining", ym: "2026-12", limit: 10000, spent: 0 };
+  const at = (spent: number, day = "2026-12-20", limit = 10000) => limitAlerts([{ ...l, spent, limit }], day)[0];
+  for (const [n, k] of [[7999, ""], [8000, "limit-80"], [10000, "limit-80"], [10001, "limit-over"]] as [number, string][]) {
+    const a = at(n); if ((a.note ? a.key.split("|")[0] : "") !== k) throw new Error(`${n}: ${a.key}`);
+  }
+  if (!/₹8,200 of ₹10,000 spent this month\. ₹1,800 left, 11 days left in the month/.test(at(8200).note!.body)) throw new Error(at(8200).note!.body);
+  if (at(8200).key !== at(9100).key) throw new Error("the same alert goes out once");
+  if (at(8200).key === at(9700, "2026-12-20", 12000).key) throw new Error("a new limit starts afresh");
+  if (limitAlerts([{ ...l, spent: 9000 }], "2027-01-01").length) throw new Error("last month's figures don't alert in the new month");
+});

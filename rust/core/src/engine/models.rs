@@ -442,7 +442,7 @@ impl Engine {
                 let moves: Vec<String> = self.still_to_set_aside(&mpc).into_iter().map(|r| r.name).chain(unmoved.iter().map(|p| p.g.name.clone())).collect();
                 if cyc.day_of <= 3 && !moves.is_empty() { out.push(a("info", "plan", "Payday: set money aside first".into(), and_list(&moves), None, "plan")); }
                 let goals_short: f64 = plan.iter().filter(|p| !p.by_rule).map(|p| p.short).sum();
-                if goals_short >= 1.0 { out.push(a("warn", "goal", format!("Goals need more than {}", if mpc.rule { "your SIP share" } else { "is free" }), "push a date back or trim a target".into(), Some(goals_short), "plan")); }
+                if goals_short >= 1.0 { out.push(a("warn", "goal", format!("Goals need more than {}", if mpc.rule { "your SIP share" } else { "is free" }), "push a date back or trim a target".into(), Some(goals_short), "plan:goals")); }
             }
         }
         if let Some(n) = net {

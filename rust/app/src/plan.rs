@@ -15,8 +15,12 @@ pub fn Plan() -> Element {
     if WIDE() {
         return rsx! { div { class: "page wide-plan", div { class: "cols", div { class: "col c5", Planner {} Emis {} crate::subs::Subscriptions {} } div { class: "col c7", Flow {} Calendar {} Goals {} } } } };
     }
+    // the planner first, then everything else folded to a line each
     rsx! { div { class: "page", Planner {} Flow {} Calendar {} Goals {} Emis {} crate::subs::Subscriptions {} } }
 }
+
+/// The one line each folded section shows.
+pub fn folds() -> Vec<money_core::engine::Fold> { memo("plan_folds", |e| e.plan_folds()) }
 
 fn pct_of(v: f64, a: f64) -> String { if a > 0.0 { format!("{}%", round(v / a * 100.0) as i64) } else { String::new() } }
 
@@ -194,7 +198,7 @@ fn Flow() -> Element {
     if lab[n - 1] > h - ROW / 2.0 { lab[n - 1] = h - ROW / 2.0; for i in (0..n - 1).rev() { lab[i] = lab[i].min(lab[i + 1] - ROW); } }
     let pct = |v: f64| format!("{}%", round(v / total * 100.0) as i64);
     rsx! {
-        Panel { title: "Where it goes", kind: "w", i: 1,
+        Fold { id: "flow", title: "Where it goes", folds: folds(), kind: "w", i: 1,
             p { class: "pl-note", style: "margin:0 0 12px", "Your {time::fmt(mp.cyc.p0)} salary, stream by stream. Tap one to pick it out." }
             div { class: "flow", style: "height:{h}px",
                 svg { width: "100%", height: "{h}", view_box: "0 0 {W} {h}", preserve_aspect_ratio: "none",
@@ -238,7 +242,7 @@ fn Calendar() -> Element {
     let si = time::days(start, sd).clamp(0, 34);
     let items: Vec<_> = ev.iter().filter(|e| time::iso(e.d) == sel()).cloned().collect();
     rsx! {
-        Panel { title: "Calendar", kind: "w", i: 2,
+        Fold { id: "cal", title: "Calendar", folds: folds(), kind: "w", i: 2,
             div { class: "legend small", style: "margin-bottom:10px",
                 span { i { style: "background:var(--pos)" } "Money in" } span { i { style: "background:var(--alert)" } "Card bill" } span { i { style: "background:var(--ink2)" } "Transfers" } }
             div { class: "cal-dow", for (k, d) in ["M", "T", "W", "T", "F", "S", "S"].iter().enumerate() { span { key: "{k}", "{d}" } } }
@@ -295,7 +299,7 @@ fn Goals() -> Element {
     let empty = list.is_empty();
     if empty && goals_off() { return rsx! {}; }
     rsx! {
-        Panel { title: "Goals", info: "about-goals", i: 3,
+        Fold { id: "goals", title: "Goals", folds: folds(), info: "about-goals", i: 3,
             if list.is_empty() { Note { "No goals yet. Add one and Safe to spend makes room for it." } }
             for p in list.into_iter() {
                 {
@@ -403,7 +407,7 @@ fn Emis() -> Element {
         ("#2B2B30", "#0F0F11"), ("#EC4899", "#BE185D"), ("#16A34A", "#0F7A37")];
     let n = list.len();
     rsx! {
-        Panel { title: "EMIs", i: 4,
+        Fold { id: "emis", title: "EMIs", folds: folds(), i: 4,
             if list.is_empty() { Note { "No EMIs. Card EMIs show up here from the bank's \"EMI 1 of 3\" alerts, and fixed payments named \"… 1 of 3\" from Salary settings." } }
             div { class: "bills",
                 for (i, x) in list.into_iter().enumerate() {

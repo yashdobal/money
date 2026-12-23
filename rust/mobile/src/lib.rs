@@ -420,6 +420,24 @@ mod tests {
                 }
             }
         }
+        // the trip as a goal on Plan, once
+        let g = get("trips", json!({}))["goal"].clone();
+        assert_eq!((g["on"].as_bool(), g["button"].as_str()), (Some(false), Some("Make it a goal")), "{}", g);
+        assert!(doit("tripGoal", json!({}))["toast"].as_str().unwrap().starts_with("On Plan: ₹"));
+        assert_eq!(get("trips", json!({}))["goal"]["on"], true);
+        let p = get("plan", json!({}));
+        assert!(p["goals"]["list"].as_array().unwrap().iter().any(|g| g["name"] == "Trip to Agra"), "{}", p["goals"]);
+        for (page, ids) in [("plan", vec!["flow", "cal", "goals", "emis", "subs"]), ("rewards", vec!["month", "wallet", "missed", "next", "prefs"])] {
+            let f = get(page, json!({}))["folds"].clone();
+            for id in ids { assert!(f[id]["line"].as_str().unwrap_or("").len() > 3, "{} {}: {}", page, id, f); }
+        }
+        // limits: all saved together, or none if one is wrong
+        assert_eq!(doit("setLimits", json!({ "all": { "Food & dining": "100", "Shopping": "" } }))["toast"], "Limits saved");
+        let sp = get("spend", json!({}));
+        assert_eq!(sp["cats"].as_array().unwrap().iter().find(|c| c["name"] == "Food & dining").unwrap()["limit"]["tone"], "alert", "{}", sp["cats"]);
+        assert!(doit("setLimits", json!({ "all": { "Food & dining": "500", "Investments": "5" } })).get("error").is_some());
+        let l = get("limits", json!({}));
+        assert_eq!(l["rows"].as_array().unwrap().iter().find(|c| c["cat"] == "Food & dining").unwrap()["limit"], "100", "{}", l);
         doit("setTrip", json!({ "k": "swap", "v": true }));
         assert_eq!(get("trips", json!({}))["trip"]["from"]["id"], "agra-in");
         doit("resetTrip", json!({}));

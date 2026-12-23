@@ -36,8 +36,7 @@ pub fn Subscriptions() -> Element {
     let mut show_hidden = use_signal(|| false);
     let n = s.list.len();
     rsx! {
-        Panel { title: "Subscriptions", i: 5,
-            right: if n > 0 { Some(rsx! { span { class: "panel-count", {plural(n as i64, "subscription")} } }) } else { None },
+        Fold { id: "subs", title: "Subscriptions", folds: crate::plan::folds(), i: 5,
             if s.list.is_empty() {
                 Note { "None found yet. Money spots a subscription on its own once the same charge comes back on a schedule: every month, 28 days, 3 months or a year. Or add one yourself." }
             } else {

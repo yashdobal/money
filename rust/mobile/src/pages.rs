@@ -225,7 +225,7 @@ pub fn rewards(e: &Engine) -> Value {
     let rb = rulebook();
     let p = &m.prefs;
     json!({
-        "month": month, "wallet": wallet, "missed": missed, "next": next, "goals": goals,
+        "folds": crate::plan::folds(&e.rewards_folds(&m)), "month": month, "wallet": wallet, "missed": missed, "next": next, "goals": goals,
         "examples": ["Flight to Tokyo 40k", "Swiggy order 600", "New iPhone 80,000", "Myntra 4,000", "Electricity bill 2,500", "Dinner in Dubai 5,000"],
         "prefs": {
             "prime": p.prime, "ai": round(p.ai * 100.0) / 100.0, "kf": round(p.kf * 100.0) / 100.0,
@@ -400,6 +400,7 @@ pub fn trip_way(e: &Engine, key: &str) -> Value {
 pub fn trips(e: &Engine) -> Value {
     let rb = rulebook();
     let m = e.trip_model();
+    let books = e.trip_book(&m);
     let (p, n) = (&m.plan, &m.need);
     let now = e.now();
     let (lname, lunit) = lead_words(n);
@@ -429,7 +430,8 @@ pub fn trips(e: &Engine) -> Value {
             "months": std::iter::once(opt("", "No date yet")).chain((0..48).map(|i| { let d = add_months(now, 1 + i); opt(&time::ym_of(d), &month_name(d)) })).collect::<Vec<_>>(),
             "when": p.when,
         },
-        "book": e.trip_book(&m).iter().map(|b| json!({
+        "goal": e.trip_goal(&m, &books).map(|t| json!({ "title": t.title(), "line": t.words(), "button": t.button(), "on": t.on.is_some() })),
+        "book": books.iter().map(|b| json!({
             "what": b.what, "title": b.title(), "price": money(b.price), "priceSub": b.price_words(n), "typed": b.typed,
             "best": b.ways.first().map(|w| way_row(w, b.what)), "ways": b.ways.iter().skip(1).map(|w| way_row(w, b.what)).collect::<Vec<_>>(),
             "later": b.later.iter().map(|w| way_row(w, b.what)).collect::<Vec<_>>(), "soon": b.soon.iter().map(|w| way_row(w, b.what)).collect::<Vec<_>>(), "tip": b.tip,
@@ -570,6 +572,12 @@ pub fn act(e: &mut Engine, name: &str, a: &Value) -> Option<Value> {
             }
         }
         "setTrip" => { e.set_trip(&s(a, "k"), a.get("v").cloned().unwrap_or(Value::Null)); json!({ "toast": "" }) }
+        "tripGoal" => match e.save_trip_goal() { Ok(t) => json!({ "toast": t }), Err(m) => json!({ "error": m }) },
+        "setLimits" => {
+            let all: Vec<(String, String)> = a.get("all").and_then(|v| v.as_object()).map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
+            let m = e.set_limits(&all);
+            if m.is_empty() { json!({ "toast": "Limits saved" }) } else { json!({ "error": m }) }
+        }
         "resetTrip" => { e.reset_trip(); json!({ "toast": "Started again" }) }
         "tripCard" => {
             let id = s(a, "id");

@@ -133,6 +133,8 @@ fn Trip(m: TripModel) -> Element {
 #[component]
 fn BestWay(m: TripModel, books: Vec<Book>) -> Element {
     let n = &m.need;
+    let _ = VER();
+    let goal = eng(|e| e.trip_goal(&m, &books));
     rsx! {
         section { class: "panel k-d rise", style: "--i:1",
             div { class: "panel-head", h2 { "Best way to book" } button { class: "ib on-dark", aria_label: "About Best way to book", onclick: move |_| open("about-trips".into()), Icon { name: "info".to_string(), size: 18.0 } } }
@@ -140,6 +142,21 @@ fn BestWay(m: TripModel, books: Vec<Book>) -> Element {
             if n.no_business { div { class: "warnbox", "There's no business-class price in points for this route, so everything here is worked out in economy." } }
             if books.is_empty() { div { class: "d-soft", "{n.from.name} and {n.to.name} are too close to fly between. Turn on “I need a hotel” to compare ways to book one." } }
             for b in books.into_iter() { OneBook { key: "{b.what}{n.from.id}{n.to.id}", price_sub: b.price_words(n), b } }
+            if let Some(t) = goal { SaveUp { t } }
+        }
+    }
+}
+/// The trip's cost as a goal on Plan, in one tap.
+#[component]
+fn SaveUp(t: money_core::engine::TripGoal) -> Element {
+    rsx! {
+        div { class: "bk saveup",
+            div { class: "bk-h", span { class: "bk-k", "{t.title()}" } }
+            p { class: "d-p", {masked(&t.words())} }
+            div { class: "su-b",
+                if !t.button().is_empty() { button { class: "btn b-solid small", onclick: move |_| match act(|e| e.save_trip_goal()) { Ok(m) => { haptic("ok"); toast(m, "pos") }, Err(m) => toast(m, "alert") }, "{t.button()}" } }
+                if t.on.is_some() { button { class: "btn b-link", onclick: move |_| { FOLDS.write().insert("goals", true); *TAB.write() = 1; }, "See it on Plan" } }
+            }
         }
     }
 }

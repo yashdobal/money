@@ -317,7 +317,7 @@ pub struct TripGoal { pub name: String, pub target: f64, pub date: String,
 impl TripGoal {
     pub fn by(&self) -> String { crate::time::parse_iso(&self.date).map(crate::time::fmt_y).unwrap_or_default() }
     /// "₹52,300 by 31 May 2027: ₹10,460 a month."
-    pub fn words(&self) -> String { format!("{} by {}: {} a month.{}", money(self.target), self.by(), money(self.month), if self.guess && self.on.is_none() { " Pick when you want to go for a closer date." } else { "" }) }
+    pub fn words(&self) -> String { format!("{} by {}: {} a month.{}", money(self.target), self.by(), money(self.month), if self.guess && self.on.is_none() { " You haven't picked a month to go, so this is about half a year from now." } else { "" }) }
     pub fn title(&self) -> &'static str { if self.on.is_some() { "On your plan" } else { "Save up for it" } }
     pub fn button(&self) -> &'static str { if self.on.is_none() { "Make it a goal" } else if self.same { "" } else { "Update the goal" } }
 }

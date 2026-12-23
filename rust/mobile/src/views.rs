@@ -148,12 +148,14 @@ pub fn spend(e: &mut Engine, want: &str) -> Value {
     let pieces = ring(&s.cats.iter().map(|c| (c.name.clone(), c.amt)).collect::<Vec<_>>());
     let tot = pieces.iter().map(|p| p.1).sum::<f64>().max(1.0);
     let max_cat = s.cats.first().map(|c| c.amt).unwrap_or(1.0).max(1.0);
+    // limits are for the month you're in
+    let limits = if s.is_cur { e.limit_rows(&ym) } else { vec![] };
     let counted: Vec<&Row> = s.tx.iter().filter(|x| x.t.out() && x.t.counted).collect();
     let cats: Vec<Value> = s.cats.iter().map(|c| {
         let mut items: Vec<&&Row> = counted.iter().filter(|x| x.t.cat == c.name).collect();
         items.sort_by(|a, b| b.t.amt.partial_cmp(&a.t.amt).unwrap_or(std::cmp::Ordering::Equal));
         let n = items.len();
-        json!({ "name": c.name, "text": amt(c.amt), "pct": format!("{}%", round(c.pct) as i64), "bar": c.amt / max_cat,
+        json!({ "name": c.name, "text": amt(c.amt), "pct": format!("{}%", round(c.pct) as i64), "bar": c.amt / max_cat, "limit": limits.iter().find(|l| l.cat == c.name).map(|l| json!({ "text": l.words(), "tone": l.tone(), "share": (l.pct() / 100.0).min(1.0) })),
             "n": plural(n as i64, "payment"), "items": items.iter().take(5).map(|x| pay_row(e, x)).collect::<Vec<_>>(),
             "more": if n > 5 { format!("{} more", n - 5) } else { String::new() } })
     }).collect();
@@ -175,7 +177,7 @@ pub fn spend(e: &mut Engine, want: &str) -> Value {
         "perDay": { "text": amt(s.per_day), "sub": if s.is_cur { format!("over {}", plural(s.up_to as i64, "day")) } else { format!("in {}", name) } },
         "biggest": s.biggest.as_ref().map(|b| json!({ "id": b.t.id, "text": amt(b.t.amt), "sub": nice(&b.t.desc).0 })),
         "vs": { "label": format!("vs {}", take(&prev, 3)), "pill": vs, "sub": if s.is_cur { format!("by the {}", time::ordinal(s.up_to)) } else { "whole month".to_string() } },
-        "cats": cats, "back": back,
+        "cats": cats, "back": back, "canLimit": s.is_cur, "limits": limits.len(),
         "payees": s.payees.iter().map(|p| json!({ "name": nice(&p.name).0, "cat": p.cat, "detail": format!("{} · {}", plural(p.n as i64, "payment"), p.cat), "text": amt(p.amt) })).collect::<Vec<_>>(),
         "six": { "bars": win.iter().map(|b| json!({ "ym": b.ym, "label": ym_short(&b.ym), "amt": round(b.amt), "text": compact(b.amt), "cur": b.cur })).collect::<Vec<_>>(),
                  "avg": win_avg.map(round), "avgText": win_avg.map(amt) },
@@ -240,6 +242,8 @@ pub fn screen(e: &mut Engine, name: &str, args: &Value) -> Value {
         "today" => today(e),
         "spend" => spend(e, args.get("ym").and_then(|v| v.as_str()).unwrap_or("")),
         "addForm" => add_form(e),
+        "limits" => json!({ "about": money_core::engine::ABOUT_LIMITS, "rows": e.limit_choices().iter().map(|c| json!({ "cat": c.cat, "detail": c.words(),
+            "limit": c.limit.map(|l| format!("{}", round(l) as i64)).unwrap_or_default(), "hint": c.usual.filter(|u| *u >= 1.0).map(|u| group_in(round(u) as u64)).unwrap_or_default() })).collect::<Vec<_>>() }),
         "cards" => crate::cards::cards(e),
         "card" => crate::cards::card(e, &key(args)),
         "payments" => crate::cards::payments(e, &key(args)),

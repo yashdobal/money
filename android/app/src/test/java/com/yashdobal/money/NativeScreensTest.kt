@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -294,11 +295,46 @@ class NativeScreensTest {
     }
     private val noPlan = PlanActions({ _, _ -> }, { _, _ -> }, {}, { _, _ -> }, {}, {})
 
-    @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
-    @Test fun planLight() = page("native-plan", figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+    /** Every folded section open (they keep how you left them while the app is open, so each test sets its own). */
+    private fun folds(vararg open: String) { com.yashdobal.money.ui.Folds.open.clear(); open.forEach { com.yashdobal.money.ui.Folds.open[it] = true } }
+    @org.junit.Before fun folded() = folds()
+
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun planFolded() = page("native-plan-folded", figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+
+    /** A tap opens a section, and another folds it again. */
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Test fun planUnfold() {
+        page("native-plan-unfold", figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+        rule.onAllNodesWithText("Add a goal").assertCountEquals(0)
+        rule.onAllNodesWithText("Goals").onLast().performClick(); rule.mainClock.advanceTimeBy(1_500)
+        rule.onAllNodesWithText("Add a goal").assertCountEquals(1)
+        shot("native-plan-unfold")
+        rule.onAllNodesWithText("Goals").onLast().performClick(); rule.mainClock.advanceTimeBy(1_500)
+        rule.onAllNodesWithText("Add a goal").assertCountEquals(0)
+    }
+
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun rewardsFolded() = page("native-rewards-folded", dark = true, figures = { Engine.get("rewards") }) { RewardsScreen(it, null, {}, {}) { _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun limitsSheet() = page("native-limits", sheet = true, figures = {
+        Engine.change("setLimits", JSONObject().put("all", JSONObject().put("Food & dining", "10000")))
+        Engine.get("limits")
+    }) { com.yashdobal.money.ui.LimitsSheet(it) { _, _, _ -> } }
+
+    /** Categories against their limits: one over, one with room. */
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Test fun spendLimits() = page("native-spend-limits", figures = {
+        Engine.change("setLimits", JSONObject().put("all", JSONObject().put("Food & dining", "100").put("Shopping", "900000")))
+        Engine.get("spend", JSONObject().put("ym", ""))
+    }) { SpendScreen(parseSpend(it), pick = {}, openPay = {}) }
 
     @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
-    @Test fun planDark() = page("native-plan-dark", dark = true, figures = { Engine.get("plan") }) { PlanScreen(it, noPlan) }
+    @Test fun planLight() = page("native-plan", figures = { folds("flow", "cal", "goals", "emis", "subs"); Engine.get("plan") }) { PlanScreen(it, noPlan) }
+
+    @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
+    @Test fun planDark() = page("native-plan-dark", dark = true, figures = { folds("flow", "cal", "goals", "emis", "subs"); Engine.get("plan") }) { PlanScreen(it, noPlan) }
 
     /** A slider moved through the engine changes what's left for you, and Reset puts it back. */
     @Test fun planSliders() {
@@ -348,6 +384,7 @@ class NativeScreensTest {
         page("native-rewards", figures = {
             val a = JSONObject().put("q", "Swiggy order 600")
             search = Engine.get("rewSearch", a).put("q", "Swiggy order 600").put("args", a)
+            folds("month", "wallet", "missed", "next", "milestones", "prefs")
             Engine.get("rewards")
         }) { RewardsScreen(it, search, {}, {}) { _, _ -> } }
     }

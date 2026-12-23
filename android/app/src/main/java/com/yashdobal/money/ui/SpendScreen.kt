@@ -58,7 +58,9 @@ import org.json.JSONObject
 
 data class Piece(val name: String, val share: Double, val short: String)
 data class Pay(val id: String, val title: String, val detail: String, val text: String)
-data class CatRow(val name: String, val text: String, val pct: String, val bar: Double, val n: String, val items: List<Pay>, val more: String)
+data class CatRow(val name: String, val text: String, val pct: String, val bar: Double, val n: String, val items: List<Pay>, val more: String, val limit: Limit?)
+/** A category's monthly limit: "82% of ₹10,000", how much of it is used (0 to 1) and its colour. */
+data class Limit(val text: String, val share: Double, val tone: String)
 data class BackRow(val icon: String, val title: String, val detail: String, val text: String)
 data class Payee(val name: String, val cat: String, val detail: String, val text: String)
 data class Bar(val ym: String, val label: String, val amt: Double, val text: String, val cur: Boolean)
@@ -67,6 +69,7 @@ data class Spend(
     val ring: List<Piece>, val perDay: Pair<String, String>, val biggest: Triple<String, String, String>?,
     val vsLabel: String, val vsPct: String?, val vsUp: Boolean, val vsDown: Boolean, val vsSub: String,
     val cats: List<CatRow>, val back: List<BackRow>, val payees: List<Payee>, val bars: List<Bar>, val avg: Double?, val avgText: String?,
+    val canLimit: Boolean = false, val limits: Int = 0,
 )
 
 private fun JSONObject.s(k: String) = if (isNull(k)) "" else optString(k)
@@ -86,12 +89,14 @@ fun parseSpend(o: JSONObject): Spend {
         vsLabel = vs.s("label"), vsPct = pill?.s("pct"), vsUp = pill?.optBoolean("up") ?: false, vsDown = pill?.optBoolean("down") ?: false, vsSub = vs.s("sub"),
         cats = o.optJSONArray("cats").map { c ->
             CatRow(c.s("name"), c.s("text"), c.s("pct"), c.optDouble("bar"), c.s("n"),
-                c.optJSONArray("items").map { Pay(it.s("id"), it.s("title"), it.s("detail"), it.s("text")) }, c.s("more"))
+                c.optJSONArray("items").map { Pay(it.s("id"), it.s("title"), it.s("detail"), it.s("text")) }, c.s("more"),
+                c.optJSONObject("limit")?.let { Limit(it.s("text"), it.optDouble("share"), it.s("tone")) })
         },
         back = o.optJSONArray("back").map { BackRow(it.s("icon"), it.s("title"), it.s("detail"), it.s("text")) },
         payees = o.optJSONArray("payees").map { Payee(it.s("name"), it.s("cat"), it.s("detail"), it.s("text")) },
         bars = six.optJSONArray("bars").map { Bar(it.s("ym"), it.s("label"), it.optDouble("amt"), it.s("text"), it.optBoolean("cur")) },
         avg = if (six.isNull("avg")) null else six.optDouble("avg"), avgText = if (six.isNull("avgText")) null else six.s("avgText"),
+        canLimit = o.optBoolean("canLimit"), limits = o.optInt("limits"),
     )
 }
 
@@ -104,7 +109,7 @@ fun parseSpend(o: JSONObject): Spend {
  * unfolds again and the bars grow to their new lengths.
  */
 @Composable
-fun SpendScreen(s: Spend, pick: (String) -> Unit, openPay: (String) -> Unit) {
+fun SpendScreen(s: Spend, pick: (String) -> Unit, limits: () -> Unit = {}, openPay: (String) -> Unit) {
     val p = P
     Column(Modifier.fillMaxWidth().padding(bottom = S.xxl)) {
         Rise(0, "spend-months") { ChipLine(s.months, s.ym) { pick(it) } }
@@ -114,7 +119,7 @@ fun SpendScreen(s: Spend, pick: (String) -> Unit, openPay: (String) -> Unit) {
             Rise(2, "spend-stats") { Stats(s, openPay) }
             Rise(3, "spend-cats") {
                 if (s.empty) Panel("Categories") { Text("Nothing spent in ${s.name} yet.", style = Type.body, color = p.ink2, modifier = Modifier.padding(S.l)) }
-                else Categories(s, openPay)
+                else Categories(s, limits, openPay)
             }
             if (s.payees.isNotEmpty()) Rise(4, "spend-payees") {
                 Panel("Where it went") {
@@ -235,10 +240,10 @@ private fun SmallStat(label: String, value: String, sub: String, modifier: Modif
 
 /** The categories, biggest first; tap one to see its payments. */
 @Composable
-private fun Categories(s: Spend, openPay: (String) -> Unit) {
+private fun Categories(s: Spend, limits: () -> Unit, openPay: (String) -> Unit) {
     val p = P
     var open by rememberSaveable(s.ym) { mutableStateOf<String?>(null) }
-    Panel("Categories") {
+    Panel("Categories", trailing = if (s.canLimit) { { LinkButton(if (s.limits > 0) "Limits" else "Set limits", onClick = limits) } } else null) {
         s.cats.forEachIndexed { i, c ->
             if (i > 0) Divider()
             Column(Modifier.fillMaxWidth().animateContentSize(Springs.move())) {
@@ -249,7 +254,13 @@ private fun Categories(s: Spend, openPay: (String) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(c.name, style = Type.body, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
-                        GrowBar(c.bar.toFloat(), catHue(p, c.name), "${s.ym}-${c.name}", i)
+                        // with a limit, the bar is how much of it is used
+                        val l = c.limit
+                        if (l == null) GrowBar(c.bar.toFloat(), catHue(p, c.name), "${s.ym}-${c.name}", i)
+                        else {
+                            GrowBar(l.share.toFloat(), if (l.tone.isEmpty()) catHue(p, c.name) else toneColor(p, l.tone), "${s.ym}-${c.name}-limit", i)
+                            Text(l.text, style = Type.small, color = if (l.tone.isEmpty()) p.ink3 else toneColor(p, l.tone), modifier = Modifier.padding(top = 4.dp))
+                        }
                     }
                     Spacer(Modifier.width(S.m))
                     Column(horizontalAlignment = Alignment.End) {
@@ -336,6 +347,50 @@ private fun SixMonths(s: Spend, pick: (String) -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** A monthly limit for each kind of spending: all in one list, saved together. An empty box is no limit. */
+@Composable
+fun LimitsSheet(d: JSONObject, save: Save) {
+    val p = P
+    val rows = d.objs("rows")
+    val vals = remember { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { rows.forEach { put(it.str("cat"), it.str("limit")) } } }
+    var err by remember { mutableStateOf<String?>(null) }
+    val shape = RoundedCornerShape(12.dp)
+    SheetBody("Monthly limits") {
+        Note(d.str("about"))
+        Spacer(Modifier.height(S.s))
+        rows.forEach { r ->
+            val cat = r.str("cat")
+            Row(Modifier.fillMaxWidth().padding(vertical = S.s), verticalAlignment = Alignment.CenterVertically) {
+                CatIcon(cat)
+                Spacer(Modifier.width(S.m))
+                Column(Modifier.weight(1f)) {
+                    Text(cat, style = Type.body, color = p.ink)
+                    Text(r.str("detail"), style = Type.small, color = p.ink3)
+                }
+                Spacer(Modifier.width(S.s))
+                Row(Modifier.width(112.dp).height(44.dp).clip(shape).border(1.dp, p.line2, shape).padding(horizontal = S.m), verticalAlignment = Alignment.CenterVertically) {
+                    Text("₹", style = Type.amount, color = p.ink3)
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.weight(1f)) {
+                        val v = vals[cat].orEmpty()
+                        if (v.isEmpty()) Text("none", style = Type.amount, color = p.ink3)
+                        androidx.compose.foundation.text.BasicTextField(v, { t -> vals[cat] = t.filter { it.isDigit() }.take(8); err = null }, singleLine = true,
+                            textStyle = Type.amount.copy(color = p.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Limit for $cat" })
+                    }
+                }
+            }
+        }
+        err?.let { Text(it, style = Type.small, color = p.alert, modifier = Modifier.padding(top = S.s)) }
+        Spacer(Modifier.height(S.l))
+        Primary("Save limits") {
+            val all = JSONObject().apply { vals.forEach { (k, v) -> put(k, v) } }
+            save("setLimits", JSONObject().put("all", all)) { r -> err = r.error }
         }
     }
 }

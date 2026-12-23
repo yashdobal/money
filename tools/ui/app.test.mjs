@@ -165,6 +165,73 @@ await ok("hide amounts, then show them again", async () => {
   assert.ok(/₹/.test(await phone.locator(".hero").first().innerText()));
 });
 
+// a folded section of Plan or Rewards, opened
+const fold = (p, title) => p.locator(".fold").filter({ has: p.locator("h2", { hasText: title }) });
+async function unfold(p, title) {
+  const b = fold(p, title).locator(".fold-b");
+  if (await b.getAttribute("aria-expanded") !== "true") { await b.click(); await p.waitForTimeout(500); }
+}
+await ok("Plan and Rewards: each section is one line until it's tapped, and stays as you left it", async () => {
+  for (const [t, n, title, inside] of [["Plan", 5, /^Goals$/, ".card"], ["Rewards", 5, /^Earned this month/, ".row"]]) {
+    await tab(phone, t); await phone.waitForTimeout(500);
+    const all = phone.locator(".page .fold");
+    assert.ok(await all.count() >= n, `${t}: ${await all.count()} folded sections`);
+    assert.strictEqual(await phone.locator(".page .fold.on").count(), 0, t + ": all folded to start with");
+    for (const x of await all.all()) assert.ok((await x.locator(".fold-l").innerText()).trim().length > 3, "says what's inside: " + await x.innerText());
+    await phone.screenshot({ path: path.join(OUT, `phone-light-${t.toLowerCase()}-folded.png`), fullPage: true });
+    const f = fold(phone, title);
+    assert.strictEqual(await f.locator(inside).count(), 0);
+    await f.locator(".fold-b").click(); await phone.waitForTimeout(500);
+    assert.ok(await f.locator(inside).count() > 0, "opens");
+    await tab(phone, "Today"); await phone.waitForTimeout(300); await tab(phone, t); await phone.waitForTimeout(500);
+    assert.ok(await f.locator(inside).count() > 0, "still open after going away and back");
+    await f.locator(".fold-b").click(); await phone.waitForTimeout(400);
+    assert.strictEqual(await f.locator(inside).count(), 0, "closes");
+    await healthy(phone, t + " folded");
+  }
+  // hiding amounts covers the one-liners too
+  await tab(phone, "Today"); await phone.waitForTimeout(400); await phone.getByLabel("Hide amounts").click();
+  await tab(phone, "Plan"); await phone.waitForTimeout(500);
+  for (const x of await phone.locator(".fold-l").allInnerTexts()) assert.ok(!/₹\d/.test(x), x);
+  await tab(phone, "Today"); await phone.waitForTimeout(400); await phone.getByLabel("Show amounts").click();
+});
+
+await ok("Trips: the trip becomes a goal on Plan in one tap", async () => {
+  await tab(phone, "Trips"); await phone.waitForTimeout(500);
+  const s = phone.locator(".saveup");
+  assert.match(await s.innerText(), /Save up for it[\s\S]*₹[\d,]+ by \d+ \w+ \d{4}: ₹[\d,]+ a month/);
+  await s.scrollIntoViewIfNeeded(); await shot(phone, "phone-light-trips-saveup");
+  await s.locator(".btn", { hasText: "Make it a goal" }).click(); await phone.waitForTimeout(500);
+  assert.match(await phone.locator(".toast").first().textContent(), /On Plan: ₹[\d,]+ a month/);
+  assert.match(await s.innerText(), /On your plan/); assert.strictEqual(await s.locator(".btn", { hasText: "Make it a goal" }).count(), 0);
+  await s.locator(".btn", { hasText: "See it on Plan" }).click(); await phone.waitForTimeout(700);
+  const g = phone.locator(".card", { hasText: "Trip to " });
+  assert.strictEqual(await g.count(), 1); await g.scrollIntoViewIfNeeded(); await shot(phone, "phone-light-plan-trip-goal");
+  const del = g.getByRole("button", { name: /remove|delete/i }).first();
+  await del.click(); await phone.waitForTimeout(300); await del.click(); await phone.waitForTimeout(500);
+  assert.strictEqual(await g.count(), 0, "removed again");
+  await healthy(phone, "trip goal");
+});
+
+await ok("Spending: a category's monthly limit", async () => {
+  await tab(phone, "Spending"); await phone.waitForTimeout(600);
+  const box = phone.locator(".cats");
+  await box.locator(".btn", { hasText: "Set limits" }).click(); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
+  await sheet(phone).getByLabel("Limit for Food & dining").fill("100");
+  await sheet(phone).getByLabel("Limit for Shopping").fill("900000");
+  await shot(phone, "phone-light-limits");
+  await sheet(phone).locator(".btn", { hasText: "Save limits" }).click(); await phone.waitForTimeout(600);
+  assert.strictEqual(await sheet(phone).count(), 0, "saved and closed");
+  assert.match(await box.locator(".row", { hasText: "Food & dining" }).innerText(), /₹[\d,]+ over ₹100/);
+  assert.match(await box.locator(".row", { hasText: "Shopping" }).innerText(), /\d+% of ₹9,00,000/);
+  await box.scrollIntoViewIfNeeded(); await shot(phone, "phone-light-spending-limits");
+  await box.locator(".btn", { hasText: /^Limits$/ }).click(); await sheet(phone).waitFor(); await phone.waitForTimeout(300);
+  for (const c of ["Food & dining", "Shopping"]) await sheet(phone).getByLabel("Limit for " + c).fill("");
+  await sheet(phone).locator(".btn", { hasText: "Save limits" }).click(); await phone.waitForTimeout(600);
+  assert.strictEqual(await box.locator(".lim").count(), 0, "taken off again");
+  await healthy(phone, "limits");
+});
+
 await ok("the sheets behind Plan, Cards, Trips and Rewards open and close", async () => {
   for (const [t, name, pick] of [["Plan", "goal", (p) => p.locator(".addrow").filter({ hasText: "Add a goal" })],
     ["Plan", "salary", (p) => p.locator("button").filter({ hasText: "Salary settings" })],
@@ -174,6 +241,7 @@ await ok("the sheets behind Plan, Cards, Trips and Rewards open and close", asyn
     ["Trips", "way", (p) => p.locator(".bk-best")],
     ["Rewards", "card", (p) => p.locator(".page .rows .press, .page .rows button")]]) {
     await tab(phone, t); await phone.waitForTimeout(500);
+    if (t === "Plan") await unfold(phone, /^Goals$/); if (t === "Rewards") await unfold(phone, /^Earned this month/);
     const b = pick(phone).first();
     await b.scrollIntoViewIfNeeded(); await b.click();
     await sheet(phone).waitFor().catch(async (e) => { await shot(phone, "fail-" + t + "-" + name); throw new Error(t + " " + name + ": no sheet opened (" + (await b.textContent()) + ")"); });
@@ -339,7 +407,7 @@ await ok("Cards: an overdue bill says why, and \"Paid already?\" clears it", asy
 await ok("Plan: subscriptions found from the pattern; one taken off the list and put back", async () => {
   await tab(phone, "Plan"); await phone.waitForTimeout(500);
   const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Subscriptions$/ }) });
-  await box.scrollIntoViewIfNeeded();
+  await unfold(phone, /^Subscriptions$/); await box.scrollIntoViewIfNeeded();
   const rows = box.locator(".subs-sum + .rows .row");
   assert.strictEqual(await rows.count(), 3, "music, phone plan, streaming");
   const t = await box.innerText();
@@ -361,6 +429,7 @@ await ok("Plan: subscriptions found from the pattern; one taken off the list and
 await ok("Plan: add a subscription yourself, change it, remove it", async () => {
   await tab(phone, "Plan"); await phone.waitForTimeout(500);
   const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Subscriptions$/ }) });
+  await unfold(phone, /^Subscriptions$/);
   await box.locator(".addrow", { hasText: "Add a subscription" }).click(); await sheet(phone).waitFor(); await phone.waitForTimeout(300);
   await sheet(phone).locator(".actions .btn", { hasText: "Add subscription" }).click(); await phone.waitForTimeout(200);
   assert.match(await sheet(phone).innerText(), /Give it a name/, "what to fix");
@@ -388,6 +457,7 @@ await ok("Plan: add a subscription yourself, change it, remove it", async () => 
 
 await ok("Plan: a goal says what next month asks for, catching up on its own", async () => {
   await tab(phone, "Plan"); await phone.waitForTimeout(500);
+  await unfold(phone, /^Goals$/);
   const goal = phone.locator(".card", { hasText: "Laptop" });
   await goal.scrollIntoViewIfNeeded();
   assert.match(await goal.locator(".goal-next").innerText(), /^Next month ₹[\d,]+, or ₹[\d,]+ if this month's ₹[\d,]+ isn't moved\.$/);
@@ -412,6 +482,7 @@ await ok("Spending: the ring's pieces fit in one turn, six at most", async () =>
 await ok("Rewards: points and miles, with a balance typed in", async () => {
   await tab(phone, "Rewards"); await phone.waitForTimeout(500);
   const box = phone.locator(".panel").filter({ has: phone.locator("h2", { hasText: /^Points and miles$/ }) });
+  await unfold(phone, /^Points and miles$/);
   assert.match(await box.innerText(), /Harbour Miles[\s\S]*Travel Credits since 14 Nov[\s\S]*as Accor points/);
   await box.locator(".row").first().click(); await sheet(phone).waitFor(); await phone.waitForTimeout(400);
   const t = await sheet(phone).innerText();

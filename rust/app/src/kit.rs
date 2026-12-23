@@ -27,6 +27,16 @@ pub fn amt_s(n: f64, sign: &str) -> String {
 pub fn amt(n: f64) -> String { amt_s(n, "") }
 /// What's shown: the amount, or dots when amounts are hidden.
 pub fn shown(t: &str) -> String { if *HIDDEN.read() && t.chars().any(|c| c.is_ascii_digit()) { "₹••••".into() } else { t.to_string() } }
+/// A sentence with its amounts hidden when the eye button is on: "₹4,200 a month" → "₹•••• a month".
+pub fn masked(t: &str) -> String {
+    if !*HIDDEN.read() { return t.to_string(); }
+    let mut out = String::new(); let mut skip = false;
+    for c in t.chars() {
+        if skip && (c.is_ascii_digit() || c == ',') { continue; }
+        skip = c == '₹'; out.push(c); if skip { out.push_str("••••"); }
+    }
+    out
+}
 pub fn plural(n: i64, one: &str) -> String { format!("{} {}{}", n, one, if n == 1 { "" } else { "s" }) }
 pub fn in_days(n: i32) -> String { match n { 0 => "today".into(), 1 => "tomorrow".into(), n if n < 0 => format!("{} ago", plural(-n as i64, "day")), n => format!("in {}", plural(n as i64, "day")) } }
 pub fn day_name(today: Ms, d: Ms) -> String { match time::days(today, d) { 0 => "Today".into(), 1 => "Tomorrow".into(), -1 => "Yesterday".into(), _ => time::fmt_d(d) } }
@@ -76,6 +86,29 @@ pub fn Panel(#[props(default)] title: String, #[props(default = "tray".to_string
                 }
             }
             {children}
+        }
+    }
+}
+/// A panel folded to its title and one line; tapping it opens it. On a laptop, where there's room, it starts open.
+#[component]
+pub fn Fold(id: &'static str, title: String, folds: Vec<money_core::engine::Fold>, #[props(default = "tray".to_string())] kind: String, #[props(default)] info: Option<String>,
+    #[props(default)] i: usize, children: Element) -> Element {
+    let on = crate::state::FOLDS.read().get(id).copied().unwrap_or_else(|| crate::state::WIDE());
+    let f = folds.iter().find(|f| f.id == id).cloned();
+    let (line, tone) = f.map(|f| (masked(&f.line), f.tone)).unwrap_or_default();
+    rsx! {
+        section { class: if on { "panel k-{kind} rise fold on" } else { "panel k-{kind} rise fold" }, style: "--i:{i}",
+            div { class: "fold-h",
+                button { class: "fold-b", aria_expanded: "{on}", onclick: move |_| { haptic("tick"); crate::state::FOLDS.write().insert(id, !on); },
+                    span { class: "grow",
+                        h2 { "{title}" }
+                        if !line.is_empty() { span { class: if tone == "warn" { "fold-l t-warn" } else { "fold-l" }, "{line}" } }
+                    }
+                    span { class: "fold-c", Icon { name: "down".to_string(), size: 18.0, sw: 2.2 } }
+                }
+                if let Some(sheet) = info.filter(|_| on) { button { class: "ib", aria_label: "About {title}", onclick: move |_| *SHEET.write() = Some(sheet.clone()), Icon { name: "info".to_string(), size: 18.0 } } }
+            }
+            if on { div { class: "fold-in", {children} } }
         }
     }
 }

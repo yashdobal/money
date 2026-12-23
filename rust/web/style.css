@@ -718,6 +718,24 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .bill-p { height: 22px; padding: 0 9px; border-radius: 11px; display: inline-flex; align-items: center; background: rgba(0,0,0,0.38); font-weight: 620; font-size: 12px; white-space: nowrap; }
 .screen.seen .bill { animation: none; }
 /* Subscriptions: what they come to a month and a year, then one row each with a letter in its own colour */
+/* a section folded to its title and one line */
+.fold-h { display: flex; align-items: center; gap: 4px; }
+.fold-b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; text-align: left; }
+.fold-b h2 { margin: 0; font-weight: 650; font-size: 17px; line-height: 22px; letter-spacing: -0.3px; }
+.fold-l { display: block; margin-top: 2px; font-size: 13.5px; line-height: 18px; color: var(--ink3); }
+.fold-l.t-warn { color: var(--warn); }
+.fold-c { flex: none; color: var(--ink3); transition: transform .3s var(--spring); }
+.fold.on .fold-c { transform: rotate(180deg); }
+.fold-in { padding-top: 8px; animation: rise 420ms var(--spring) both; }
+@media (prefers-reduced-motion: reduce) { .fold-in { animation: none; } .fold-c { transition: none; } }
+/* category limits */
+.lim-b { min-height: 28px; }
+.r-detail.lim { margin-top: 4px; } .r-detail.lim.t-warn { color: var(--warn); } .r-detail.lim.t-alert { color: var(--alert); }
+.lim-rows .r-detail { white-space: normal; overflow: visible; }
+.lim-rows .amtf.small { width: 76px; }
+/* a trip's cost as a goal */
+.saveup .d-p { margin-top: 2px; }
+.su-b { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
 .panel-count { font-size: 13px; color: var(--ink3); font-weight: 520; }
 .subs-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0 10px; }
 .subs-sum b { font-weight: 760; letter-spacing: -0.8px; }

@@ -41,26 +41,29 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 /**
- * Rewards: which card to pay with. What each card earned this month, points and miles, the search ("Which card
- * for…?") and its answer, what was left on the table, your next card, milestones and how it counts.
+ * Rewards: which card to pay with. The search ("Which card for…?") and its answer first, then a line each, opening on a
+ * tap: what each card earned this month, points and miles, what was left on the table, your next card, milestones and
+ * how it counts.
  */
 @Composable
 fun RewardsScreen(d: JSONObject, search: JSONObject?, ask: (JSONObject?) -> Unit, open: (String) -> Unit, act: (String, JSONObject) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl), verticalArrangement = Arrangement.spacedBy(S.xl)) {
-        d.optJSONObject("month")?.let { m -> Rise(0, "rew-month") { ThisMonth(m, open) } }
-        d.optJSONObject("wallet")?.let { w -> Rise(1, "rew-wallet") { PointsPanel(w, open) } }
-        Rise(2, "rew-search") { SearchPanel(d, search, ask, open) }
-        d.optJSONObject("missed")?.let { m -> Rise(3, "rew-missed") { Missed(m) } }
-        d.optJSONObject("next")?.let { n -> Rise(4, "rew-next") { NextCard(n) } }
+    val f = d.optJSONObject("folds")
+    Column(Modifier.fillMaxWidth().padding(horizontal = S.page).padding(bottom = S.xxl), verticalArrangement = Arrangement.spacedBy(S.m)) {
+        // the search is what you come here for: it stays open at the top
+        Rise(0, "rew-search") { SearchPanel(d, search, ask, open) }
+        d.optJSONObject("month")?.let { m -> Rise(1, "rew-month") { Fold("month", m.str("title"), f) { ThisMonth(m, open) } } }
+        d.optJSONObject("wallet")?.let { w -> Rise(2, "rew-wallet") { Fold("wallet", "Points and miles", f) { PointsPanel(w, open) } } }
+        d.optJSONObject("missed")?.let { m -> Rise(3, "rew-missed") { Fold("missed", "Left on the table this month", f) { Missed(m) } } }
+        d.optJSONObject("next")?.let { n -> Rise(4, "rew-next") { Fold("next", "Your next card", f) { NextCard(n) } } }
         val goals = d.optJSONArray("goals")?.objList().orEmpty()
-        if (goals.isNotEmpty()) Rise(5, "rew-goals") { Milestones(goals) }
-        d.optJSONObject("prefs")?.let { pr -> Rise(6, "rew-prefs") { Prefs(pr, act) } }
+        if (goals.isNotEmpty()) Rise(5, "rew-goals") { Fold("milestones", "Milestones and fee waivers", f) { Milestones(goals) } }
+        d.optJSONObject("prefs")?.let { pr -> Rise(6, "rew-prefs") { Fold("prefs", "How it counts", f) { Prefs(pr, act) } } }
     }
 }
 
 @Composable
 private fun ThisMonth(m: JSONObject, open: (String) -> Unit) {
-    Panel(m.str("title")) {
+    Column(Modifier.fillMaxWidth()) {
         Note(m.str("note"), modifier = Modifier.padding(start = S.l, end = S.l, top = S.m))
         m.objs("rows").forEach { r ->
             Divider()
@@ -92,7 +95,7 @@ fun RewRow(title: String, detail: String, value: String, sub: String, soft: Bool
 @Composable
 private fun PointsPanel(w: JSONObject, open: (String) -> Unit) {
     val p = P
-    Panel("Points and miles") {
+    Column(Modifier.fillMaxWidth()) {
         w.strOrNull("worth")?.let {
             Row(Modifier.padding(S.l), verticalAlignment = Alignment.Bottom) {
                 SerifAmount(it, Type.figure); Spacer(Modifier.width(S.s)); Text("worth in all", style = Type.small, color = p.ink3, modifier = Modifier.padding(bottom = 4.dp))
@@ -255,7 +258,7 @@ private fun Answer(a: JSONObject) {
 @Composable
 private fun Missed(m: JSONObject) {
     val p = P
-    Panel("Left on the table this month") {
+    Column(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(S.l)) {
             Text(m.str("head"), style = Type.heading, color = p.ink)
             Text(m.str("line"), style = Type.small, color = p.ink2)
@@ -284,7 +287,7 @@ private fun Missed(m: JSONObject) {
 
 @Composable
 private fun NextCard(n: JSONObject) {
-    Panel("Your next card") {
+    Column(Modifier.fillMaxWidth()) {
         Note(n.str("note"), modifier = Modifier.padding(start = S.l, end = S.l, top = S.m))
         val rows = n.objs("rows")
         if (rows.isEmpty()) Note("None of the cards open to you would beat yours after the fee.", modifier = Modifier.padding(S.l))
@@ -295,7 +298,7 @@ private fun NextCard(n: JSONObject) {
 @Composable
 private fun Milestones(goals: List<JSONObject>) {
     val p = P
-    Panel("Milestones and fee waivers") {
+    Column(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(S.l), verticalArrangement = Arrangement.spacedBy(S.l)) {
             goals.forEachIndexed { i, g ->
                 Column {
@@ -312,7 +315,7 @@ private fun Milestones(goals: List<JSONObject>) {
 @Composable
 private fun Prefs(pr: JSONObject, act: (String, JSONObject) -> Unit) {
     val p = P
-    Panel("How it counts") {
+    Column(Modifier.fillMaxWidth()) {
         ToggleRow("spark", "I have Amazon Prime", "Amazon Pay ICICI pays 5% on Amazon with Prime, 3% without",
             on = pr.optBoolean("prime"), label = "I have Amazon Prime") { v -> act("setRew", JSONObject().put("k", "prime").put("v", if (v) JSONObject.NULL else false)) }
         Divider()

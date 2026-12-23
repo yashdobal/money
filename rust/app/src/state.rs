@@ -48,6 +48,8 @@ pub static BUSY: GlobalSignal<bool> = Signal::global(|| false);
 pub static HIDDEN: GlobalSignal<bool> = Signal::global(|| false);
 pub static SHEET: GlobalSignal<Option<String>> = Signal::global(|| None);
 pub static TAB: GlobalSignal<usize> = Signal::global(|| 0);
+/// The sections of Plan and Rewards you've opened or closed, kept while the app is open ("goals" → open).
+pub static FOLDS: GlobalSignal<std::collections::HashMap<&'static str, bool>> = Signal::global(Default::default);
 /// A laptop-sized window (1024 px wide or more): a sidebar, a header with each page's actions, pages laid out side by
 /// side, and sheets opening as a panel on the right. Follows the window as it's resized.
 pub static WIDE: GlobalSignal<bool> = Signal::global(wide_now);

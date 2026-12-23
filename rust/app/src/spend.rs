@@ -4,7 +4,7 @@
 use crate::kit::*;
 use crate::state::*;
 use dioxus::prelude::*;
-use money_core::engine::{CatTotal, MonthBar};
+use money_core::engine::{CatTotal, LimitRow, MonthBar, ABOUT_LIMITS};
 use money_core::time;
 
 /// The month Spending shows ("" = the latest).
@@ -72,17 +72,26 @@ pub fn Spend() -> Element {
             }
     };
     let _ = (&vs, vs_tone);
+    // limits are for the month you're in
+    let limits: Vec<LimitRow> = if s.is_cur { eng(|e| e.limit_rows(&ym)) } else { vec![] };
     let cats = rsx! {
             if !s.cats.is_empty() {
                 section { class: "panel k-tray rise cats", style: "--i:3",
-                    div { class: "panel-head", h2 { "Categories" } }
+                    div { class: "panel-head", h2 { "Categories" } div { class: "grow" } if s.is_cur { button { class: "btn b-link lim-b", onclick: move |_| *SHEET.write() = Some("limits".into()), if limits.is_empty() { "Set limits" } else { "Limits" } } } }
                     div { key: "{ym}", class: "rows swap",
                         for (k, c) in s.cats.iter().cloned().enumerate() {
                             button { key: "{c.name}", class: "row press", onclick: { let (n, m) = (c.name.clone(), ym2.clone()); move |_| show_activity(ActParams { cat: n.clone(), m: m.clone(), ..Default::default() }) },
                                 CatIc { cat: c.name.clone() }
                                 div { class: "r-main",
                                     div { class: "r-title one", "{c.name}" }
-                                    div { class: "bar", i { style: "width:{c.amt / max_cat * 100.0}%;background:{cat_hue(&c.name)};animation-delay:{200 + k * 36}ms" } }
+                                    { let l = limits.iter().find(|l| l.cat == c.name).cloned(); match l {
+                                        // with a limit, the bar is how much of it is used
+                                        Some(l) => { let hue = match l.tone() { "alert" => "var(--alert)".to_string(), "warn" => "var(--warn)".into(), _ => cat_hue(&c.name).to_string() }; rsx! {
+                                            div { class: "bar", i { style: "width:{l.pct().min(100.0)}%;background:{hue};animation-delay:{200 + k * 36}ms" } }
+                                            div { class: "r-detail lim {tone_class(l.tone())}", {masked(&l.words())} }
+                                        } }
+                                        None => rsx! { div { class: "bar", i { style: "width:{c.amt / max_cat * 100.0}%;background:{cat_hue(&c.name)};animation-delay:{200 + k * 36}ms" } } },
+                                    } }
                                 }
                                 div { class: "r-right", div { class: "r-val", {shown(&amt(c.amt))} } div { class: "r-sub", "{money_core::fmt::round(c.pct) as i64}%" } }
                             }
@@ -259,6 +268,39 @@ fn Trend(six: Vec<MonthBar>, avg: Option<f64>) -> Element {
                 if let Some(a) = avg { b { class: "tr-avg", style: "bottom:{a / max * h}px" } }
             }
             div { class: "tr-labels", for x in six.iter() { span { key: "{x.ym}", class: if x.cur { "cur" } else { "" }, "{ym_short(&x.ym)}" } } }
+        }
+    }
+}
+
+/// A monthly limit for each kind of spending: all in one list, saved together.
+#[component]
+pub fn LimitsSheet() -> Element {
+    let list = use_hook(|| eng(|e| e.limit_choices()));
+    let mut vals = use_signal({ let l = list.clone(); move || l.iter().map(|c| c.limit.map(|v| format!("{}", money_core::fmt::round(v) as i64)).unwrap_or_default()).collect::<Vec<String>>() });
+    let mut err = use_signal(String::new);
+    let names: Vec<String> = list.iter().map(|c| c.cat.clone()).collect();
+    rsx! {
+        h2 { class: "sheet-t", "Monthly limits" }
+        Note { "{ABOUT_LIMITS}" }
+        div { class: "rows plain lim-rows",
+            for (k, c) in list.iter().enumerate() {
+                div { key: "{c.cat}", class: "row",
+                    CatIc { cat: c.cat.clone() }
+                    div { class: "r-main", div { class: "r-title", "{c.cat}" } div { class: "r-detail", {masked(&c.words())} } }
+                    span { class: "rupees", span { class: "t-soft", "₹" }
+                        input { class: "amtf small", inputmode: "numeric", aria_label: "Limit for {c.cat}", placeholder: "none", value: "{vals.read()[k]}",
+                            oninput: move |e| { vals.write()[k] = e.value().chars().filter(|c| c.is_ascii_digit()).take(8).collect(); err.set(String::new()); } }
+                    }
+                }
+            }
+        }
+        if !err().is_empty() { Note { tone: "alert", "{err}" } }
+        div { class: "actions",
+            button { class: "btn b-solid big", onclick: move |_| {
+                let all: Vec<(String, String)> = names.iter().cloned().zip(vals()).collect();
+                let m = act(|e| e.set_limits(&all));
+                if m.is_empty() { toast("Limits saved", "pos"); *SHEET.write() = None; } else { err.set(m); }
+            }, "Save limits" }
         }
     }
 }

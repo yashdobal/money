@@ -72,6 +72,7 @@ fn icon_of(k: &str) -> String { match k { "goal" | "plan" | "bank" | "mail" | "d
 fn go_to(go: &str) {
     if let Some(s) = go.strip_prefix("sheet:") { open(s); return; }
     let tab = match go.split(':').next().unwrap_or("") { "cards" => 2, "plan" => 1, "activity" => 4, "settings" => 7, _ => return };
+    if go == "plan:goals" { crate::state::FOLDS.write().insert("goals", true); }
     *TAB.write() = tab;
 }
 

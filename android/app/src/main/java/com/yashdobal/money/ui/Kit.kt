@@ -1,8 +1,13 @@
 package com.yashdobal.money.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +47,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -144,6 +151,40 @@ fun Panel(title: String?, modifier: Modifier = Modifier, trailing: (@Composable 
             }
         }
         Column(Modifier.fillMaxWidth().clip(Round).background(P.sheet).border(1.dp, P.line, Round)) { content() }
+    }
+}
+
+/** The sections of Plan and Rewards you've opened, kept while the app is open. */
+object Folds { val open = androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+
+/**
+ * A section folded to its title and one line (the engine's: `folds` → id → line, tone); tapping it opens it. `loose`
+ * keeps what's inside outside the outline, for sections made of cards of their own.
+ */
+@Composable
+fun Fold(id: String, title: String, folds: org.json.JSONObject?, loose: Boolean = false, content: @Composable () -> Unit) {
+    val p = P
+    val on = Folds.open[id] == true
+    val f = folds?.optJSONObject(id)
+    val turn by animateFloatAsState(if (on) 180f else 0f, Springs.move(), label = "fold")
+    val box = Modifier.clip(Round).background(p.sheet).border(1.dp, p.line, Round)
+    Column(Modifier.fillMaxWidth().then(if (loose) Modifier else box)) {
+        Row(Modifier.fillMaxWidth().then(if (loose) box else Modifier).pressable { Folds.open[id] = !on }
+            .semantics(mergeDescendants = true) { stateDescription = if (on) "Open" else "Folded" }.padding(horizontal = S.l, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = Type.heading, color = p.ink)
+                val line = f?.optString("line").orEmpty()
+                if (line.isNotEmpty()) Text(line, style = Type.small, color = if (f?.optString("tone") == "warn") p.warn else p.ink3)
+            }
+            Spacer(Modifier.width(S.m))
+            Icon("down", size = 18.dp, color = p.ink3, modifier = Modifier.graphicsLayer { rotationZ = turn })
+        }
+        AnimatedVisibility(on, enter = expandVertically(Springs.move()) + fadeIn(), exit = shrinkVertically(Springs.move()) + fadeOut()) {
+            Column(Modifier.fillMaxWidth().then(if (loose) Modifier.padding(top = S.m) else Modifier)) {
+                if (!loose) HorizontalDivider(thickness = 1.dp, color = p.line)
+                content()
+            }
+        }
     }
 }
 
