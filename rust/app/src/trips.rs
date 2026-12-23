@@ -168,7 +168,7 @@ fn OneBook(b: Book, price_sub: String) -> Element {
                     div { class: "grow",
                         div { class: "d-h", "{w.title}" }
                         div { class: "d-p", "{w.line}" }
-                        div { class: "best-fig", span { class: "bf-n", {if w.pay > 0.0 { money(w.pay) } else { "Free".into() }} } if w.pay < b.price { s { class: "bf-s", "{money(b.price)}" } } span { class: "badge2 b-pos", "{w.save_words()}" } }
+                        div { class: "best-fig", span { class: "bf-n", {if w.pay > 0.0 { money(w.pay) } else { "Free".into() }} } if w.pay < b.price { s { class: "bf-s", "{money(b.price)}" } } if !w.line.contains(&w.save_words()) { span { class: "badge2 b-pos", "{w.save_words()}" } } }
                     }
                     span { class: "chev", Icon { name: "chev".to_string(), size: 18.0 } }
                 }

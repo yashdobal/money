@@ -160,7 +160,7 @@ private fun OneBook(b: JSONObject, ink: Color, open: (String) -> Unit) {
             }
             Text(w.str("title"), style = Type.bodyStrong, color = ink)
             Text(w.str("line"), style = Type.small, color = ink.copy(alpha = 0.75f))
-            Box(Modifier.padding(top = S.s).clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp)) { Text(w.str("save"), style = Type.small, color = ink) }
+            if (!w.str("line").contains(w.str("save"))) Box(Modifier.padding(top = S.s).clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp)) { Text(w.str("save"), style = Type.small, color = ink) }
         }
         Icon("chev", size = 18.dp, color = ink.copy(alpha = 0.6f))
     }
