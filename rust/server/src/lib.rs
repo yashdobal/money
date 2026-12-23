@@ -4,7 +4,8 @@
 //! run(rows, now) takes the rows as the server reads them —
 //!   {tx, emails, pays, goals, contribs, rules, settings, lastSync, editRows: {rules, notes} | null}
 //! (the same selects as the app's rust/app/src/api.rs) — and the moment to work out (ms since 1970), and gives
-//!   {widget: <the home-screen widget's numbers>, digest: {date, title, body}, bills: [{card, name, due, left, billed, estimated}]}.
+//!   {widget: <the home-screen widget's numbers>, digest: {date, title, body}, bills: [{card, name, due, left, billed, estimated}],
+//!    limits: [{cat, ym, limit, spent}]}.
 use money_core::{shape, Engine};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -30,7 +31,7 @@ pub fn compute(v: &Value, now: i64) -> Value {
     let mut e = Engine::new();
     e.clock = Some(now);
     e.ingest(&shape::shape_data(&rows));
-    json!({ "widget": e.widget_model(), "digest": e.digest_model(), "bills": e.bills_model() })
+    json!({ "widget": e.widget_model(), "digest": e.digest_model(), "bills": e.bills_model(), "limits": e.limits_model() })
 }
 
 #[cfg(test)]
@@ -52,6 +53,13 @@ mod tests {
         assert_eq!(out["widget"]["daily"], e.widget_model()["daily"]);
         assert_eq!(out["widget"]["state"], "ok");
         assert_eq!(out["bills"], e.bills_model(), "the bills the reminders come from are the app's");
+        assert_eq!(out["limits"], json!([]), "none set in the demo");
+        let mut set = rows.clone();
+        e.set_limit("Food & dining", "100");
+        set["settings"] = json!([{ "key": "app.state", "value": { "data": e.save_blob() } }]);
+        let l = &compute(&set, at)["limits"][0];
+        assert_eq!((l["cat"].as_str(), l["ym"].as_str(), l["limit"].as_f64()), (Some("Food & dining"), Some("2026-12"), Some(100.0)));
+        assert!(l["spent"].as_f64().unwrap() > 100.0, "{}", l);
         let bad: Value = serde_json::from_str(&run("not json", 0.0)).unwrap();
         assert!(bad["error"].is_string());
     }

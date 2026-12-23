@@ -248,15 +248,12 @@ fn the_best_way_to_book() {
     let mut e = make();
     let flight = |e: &Engine| e.trip_book(&e.trip_model()).into_iter().find(|b| b.what == "flight").unwrap();
     let hotel = |e: &Engine| e.trip_book(&e.trip_model()).into_iter().find(|b| b.what == "hotel").unwrap();
-    // Delhi to Goa, two people, ₹10,000 each there and back; an HSBC TravelOne with no points
+    let on = |e: &mut Engine, d: &str| e.clock = Some(time::parse_iso(d).unwrap() + 12 * 3600 * 1000);
+    // Delhi to Goa, two people, ₹10,000 each there and back; an HSBC TravelOne with no points, and no code for it
     e.set_trip("fare", json!(10000)); e.set_trip_card("hsbc-travelone", true, 0.0);
     let b = flight(&e);
     assert_eq!((b.price, b.typed), (20000.0, true));
-    let w = &b.ways[0];
-    // 15% of 20,000 = 3,000 off (every site); then 4 points per ₹100 on 17,000 = 680 at ₹0.25 = ₹170
-    assert_eq!((w.kind, w.pay, w.back, w.used, w.save), ("code", 17000.0, 170.0, 0.0, 3170.0));
-    assert_eq!(w.code.as_deref(), Some("GOHSBCTRAVEL1"));
-    assert!(w.steps.iter().any(|s| s.contains("EMTHSBCT1") && s.contains("HSBCTRAVEL1")), "the other sites with the same discount: {:?}", w.steps);
+    assert!(b.ways.iter().chain(&b.soon).all(|w| w.kind != "code"));
     // 20,000 points short: shown as something to save up for
     assert_eq!(b.later[0].pts.as_ref().map(|p| (p.need, p.have)), Some((20000.0, 0.0)));
     assert!(b.tip.as_deref().unwrap().starts_with("20,000 more points"), "{:?}", b.tip);
@@ -265,27 +262,57 @@ fn the_best_way_to_book() {
     e.set_trip_card("hsbc-travelone", true, 20000.0); e.set_trip("stay", json!(false));
     let b = flight(&e); let w = &b.ways[0];
     assert_eq!((w.kind, w.pay, w.used, w.save), ("points", 2400.0, 5000.0, 12600.0));
-    assert_eq!(b.ways[1].kind, "code", "the code is next best");
+    assert_eq!(b.ways[1].kind, "card", "paying by card is next best");
     near(w.pts.as_ref().unwrap().gets, 0.88, 1e-9, "17,600 covered by 20,000 points");
-    // the hotel wants the same points (14,000 Accor points): they go there, where each covers more, and the flight falls back to the code
+    // the hotel wants the same points (14,000 Accor points): they go there, where each covers more, and the flight falls back to a card
     e.set_trip("stay", json!(true));
     let h = hotel(&e);
     assert_eq!((h.ways[0].kind, h.ways[0].pay, h.ways[0].pts.as_ref().unwrap().need), ("points", 0.0, 14000.0));
     let b = flight(&e);
-    assert_eq!((b.ways[0].kind, b.later[0].kind), ("code", "points"), "20,000 + 14,000 is more than the 20,000 there are");
+    assert_eq!((b.ways[0].kind, b.later[0].kind), ("card", "points"), "20,000 + 14,000 is more than the 20,000 there are");
     assert!(b.tip.as_deref().unwrap().contains("kept for the hotel"), "{:?}", b.tip);
     e.set_trip_card("hsbc-travelone", true, 34000.0);
     assert_eq!((flight(&e).ways[0].kind, hotel(&e).ways[0].kind), ("points", "points"), "enough for both");
+    e.set_trip_card("hsbc-travelone", false, 0.0);
 
-    // a code only counts while it runs: from 1 January 2027 there's none
-    e.set_trip_card("hsbc-travelone", true, 0.0);
-    e.clock = Some(time::parse_iso("2026-12-31").unwrap() + 12 * 3600 * 1000); assert_eq!(flight(&e).ways[0].kind, "code", "the last day");
-    e.clock = Some(time::parse_iso("2027-01-01").unwrap()); assert!(flight(&e).ways.iter().all(|w| w.kind != "code"), "over");
+    // codes. Axis's long weekend one runs only on its own dates: 22 to 24 December is one of them
+    e.set_trip_card("axis-horizon", true, 0.0); on(&mut e, "2026-12-22");
+    let code = |b: &Book| b.ways.iter().find(|w| w.kind == "code").cloned();
+    let w = code(&flight(&e)).unwrap();
+    // 10% of 20,000 is 2,000, and the most it gives is 1,800
+    assert_eq!((w.pay, w.code.as_deref()), (18200.0, Some("MMTAXISFEST"))); assert!(w.save >= 1800.0 && w.notes[0].contains("22 Dec to 24 Dec, 14 Jan to 16 Jan"), "{:?}", w.notes);
+    // the day after it's something to wait for, with its next day
+    on(&mut e, "2026-12-25"); let b = flight(&e);
+    assert!(code(&b).is_none()); assert_eq!((b.soon[0].pay, b.soon[0].line.as_str()), (18200.0, "from Thu 14 Jan · code MMTAXISFEST with Axis Horizon"));
+    assert!(b.way(&b.soon[0].id).unwrap().steps[0].starts_with("On Thu 14 Jan, find the flight on MakeMyTrip"));
+    // but not when the trip is before then
+    on(&mut e, "2027-01-20"); assert!(flight(&e).soon[0].line.starts_with("from Wed 10 Mar"));
+    e.set_trip("when", json!("2027-02")); assert!(flight(&e).soon.is_empty()); e.set_trip("when", json!("")); on(&mut e, "2026-12-25");
+    // under the smallest booking there's nothing
+    e.set_trip("fare", json!(3000)); assert!(flight(&e).soon.is_empty());
+    // abroad on a Wednesday: 8% of 80,000 = 6,400 beats the long weekend's ₹5,000; the day before it's one to wait for
+    e.set_trip("to", json!("dubai-ae")); e.set_trip("fare", json!(40000)); on(&mut e, "2026-12-23");
+    let b = flight(&e); assert_eq!((code(&b).unwrap().pay, code(&b).unwrap().code.as_deref()), (73600.0, Some("MMTAXIS"))); assert!(b.soon.is_empty());
+    on(&mut e, "2026-12-22"); let b = flight(&e); assert_eq!(code(&b).unwrap().pay, 75000.0); assert!(b.soon[0].line.starts_with("from Wed 23 Dec"), "{}", b.soon[0].line);
+    // business class has its own code
+    e.set_trip("cabin", json!("j")); e.set_trip("fare", json!(40000)); on(&mut e, "2026-12-23"); assert_eq!((code(&flight(&e)).unwrap().pay, code(&flight(&e)).unwrap().code.as_deref()), (67500.0, Some("MMTAXISBIZINT")));
+    e.set_trip("cabin", json!("y")); e.set_trip_card("axis-horizon", false, 0.0);
+    // HDFC shows the code on its own page, so there's none to give; ₹350 for each of two people
+    e.set_trip("to", json!("goa-in")); e.set_trip("fare", json!(10000)); e.set_trip_card("hdfc-regalia-gold", true, 0.0);
+    let w = code(&flight(&e)).unwrap(); assert_eq!((w.pay, w.code.clone(), w.title.as_str()), (19300.0, None, "₹700 off on Cleartrip")); assert!(w.steps[1].contains("HDFC Bank's offers page"));
+    // the last day, and the day after
+    on(&mut e, "2026-12-31"); assert!(code(&flight(&e)).is_some()); on(&mut e, "2027-01-01"); assert!(code(&flight(&e)).is_none() && flight(&e).soon.is_empty(), "over");
     e.clock = Some(AT);
-    // abroad the most off is ₹5,000, and ixigo has another code there
-    e.set_trip("to", json!("dubai-ae")); e.set_trip("fare", json!(40000));
-    let b = flight(&e);
-    assert_eq!((b.price, b.ways[0].pay), (80000.0, 75000.0)); assert!(b.ways[0].steps.iter().any(|s| s.contains("IXHSBCN")));
+    // every offer: a real card, a source, dates that make sense, and one kind of discount
+    for o in &rulebook().offers {
+        assert!(o.cards.iter().all(|c| rulebook().rew_card(c).is_some()) && rulebook().trip_sources.contains_key(&o.src) && o.from <= o.until && ["flights", "hotels"].contains(&o.kind.as_str()), "{}", o.id);
+        assert_eq!([o.pct > 0.0, o.flat > 0.0, o.each > 0.0].iter().filter(|x| **x).count(), 1, "{}", o.id);
+        assert!(o.windows.iter().all(|w| w.0 <= w.1 && w.0 >= o.from && w.1 <= o.until), "{}", o.id);
+    }
+    // a card the rulebook doesn't have goes by its bank's name; a shop's own card is left out
+    let ici = rulebook().offers.iter().find(|o| o.id == "icici-goibibo-flights").unwrap();
+    assert!(ici.on_card(None, "ICICI Coral") && !ici.on_card(None, "Amazon Pay ICICI") && !ici.on_card(Some("icici-amazon-pay"), "") && !ici.on_card(None, "Axis Ace"));
+    let mon = time::parse_iso("2026-12-28").unwrap(); assert!(ici.runs(mon) && !ici.runs(time::add_days(mon, 1)));
 
     // a route neither airline has a price for still says how to pay, and ranks the cards on the hotel
     e.set_trip("to", json!("lima-pe")); let m = e.trip_model();
@@ -308,6 +335,67 @@ fn the_best_way_to_book() {
     assert_eq!(ids(&e), want(&[("ai", true), ("bluchip", false), ("accor", true), ("itc", false), ("taj", false), ("marriott", false)]));
     e.set_trip("to", json!("singapore-sg"));
     assert_eq!(ids(&e), want(&[("ai", true), ("kf", true), ("accor", true), ("marriott", false)]));
+}
+
+#[test]
+fn a_trip_as_a_goal() {
+    let mut e = make();
+    let tg = |e: &Engine| { let m = e.trip_model(); let b = e.trip_book(&m); (e.trip_goal(&m, &b).unwrap(), b.iter().map(|b| b.ways.first().map(|w| w.pay).unwrap_or(b.price)).sum::<f64>()) };
+    let n0 = e.goals.len();
+    let (t, cost) = tg(&e);
+    assert!(t.target >= cost && t.target - cost < 100.0, "the best ways' cost, rounded up"); assert_eq!((t.on.clone(), t.guess), (None, true));
+    // it's 4 December: half a year on is the end of June, seven months' money from December's
+    assert_eq!((t.date.as_str(), t.name.as_str()), ("2027-06-30", "Trip to Goa")); assert_eq!(t.month, (t.target / 6.0).ceil());
+    e.set_trip("when", json!("2027-04"));
+    let (t, _) = tg(&e); assert_eq!((t.date.as_str(), t.month), ("2027-03-31", (t.target / 3.0).ceil()));
+    let msg = e.save_trip_goal().unwrap(); assert_eq!(msg, format!("On Plan: {} a month", money_core::fmt::money(t.month)));
+    assert_eq!(e.goals.len(), n0 + 1);
+    let g = e.goal_plan(&e.pay_cycle()).into_iter().find(|r| r.g.name == "Trip to Goa").unwrap(); assert_eq!((g.g.target, g.need), (t.target, t.month));
+    let (t, _) = tg(&e); assert!(t.on.is_some() && t.same); assert_eq!(t.button(), "");
+    // another month, or a different price: the same goal is brought up to date, not a second one, and what's in it stays
+    let id = t.on.clone().unwrap(); e.add_contrib(&id, "1000", "2026-12-04");
+    e.set_trip("when", json!("2027-05")); e.set_trip("people", json!(3)); let (t, _) = tg(&e); assert!(!t.same); assert_eq!(t.button(), "Update the goal");
+    e.save_trip_goal().unwrap(); assert_eq!(e.goals.len(), n0 + 1);
+    let g = e.goal_plan(&e.pay_cycle()).into_iter().find(|r| r.g.id == id).unwrap(); assert_eq!((g.g.target, g.g.date.as_str(), g.saved), (t.target, "2027-04-30", 1000.0));
+    // next month: only what's left of this one
+    e.set_trip("when", json!("2027-01")); assert_eq!(tg(&e).0.date, "2026-12-31");
+    // it's saved with the rest, and removed on Plan it can be added again
+    assert!(e.save_blob()["goals"].as_array().unwrap().iter().any(|g| g["trip"] == "goa-in"));
+    e.del_goal(&id); assert!(tg(&e).0.on.is_none());
+}
+
+#[test]
+fn category_limits() {
+    let mut e = make();
+    assert!(e.limit_rows("2026-12").is_empty());
+    let c = e.spend_model("2026-12").cats.into_iter().find(|c| money_core::engine::not_spending(&c.name) == false && c.amt > 100.0).unwrap();
+    // 80% exactly is a warning, a rupee over the limit is an alert
+    for (limit, tone) in [(c.amt / 0.79, ""), (c.amt / 0.8, "warn"), (c.amt, "warn"), (c.amt - 2.0, "alert")] {
+        assert_eq!(e.set_limit(&c.name, &format!("{}", limit.round())), "");
+        let r = &e.limit_rows("2026-12")[0]; assert_eq!((r.cat.as_str(), r.spent), (c.name.as_str(), c.amt));
+        assert!(r.tone() == tone || (limit.round() != limit && (r.pct() - 80.0).abs() < 0.1), "{} of {}: {}", r.spent, r.limit, r.tone());
+    }
+    assert!(e.save_blob()["overrides"]["limits"][&c.name].is_number());
+    assert_eq!(e.limits_model()[0]["ym"], "2026-12");
+    assert_ne!(e.set_limit("Investments", "100"), ""); assert_ne!(e.set_limit(&c.name, "-5"), "");
+    e.set_limit("Health", "1,500"); assert_eq!(e.limit_of("Health"), Some(1500.0)); assert_eq!(e.limit_rows("2026-12").len(), 2);
+    for x in ["Health", c.name.as_str()] { assert_eq!(e.set_limit(x, ""), ""); }
+    assert!(e.overrides.get("limits").is_none() && e.limit_rows("2026-12").is_empty());
+    let ch = e.limit_choices(); assert!(ch.iter().any(|x| x.cat == c.name && x.spent == c.amt) && ch.iter().all(|x| !money_core::engine::not_spending(&x.cat)));
+}
+
+/// A subscription paid from the bank by UPI AutoPay is spending, and shows with the subscriptions; a card bill's isn't.
+#[test]
+fn a_upi_autopay_subscription() {
+    let f = fixture();
+    let bank = f["transactions"].as_array().unwrap().iter().find(|t| t["accounts"]["kind"] == "bank" && t["direction"] == "out").cloned().unwrap();
+    let pay = |i: usize, day: &str, text: &str, paise: i64| { let mut t = bank.clone(); t["source_ref"] = json!(format!("ap{}", i)); t["occurred_at"] = json!(format!("{}T05:00:00+00:00", day)); t["amount"] = json!(paise);
+        t["description"] = json!(text); t["snippet"] = json!(text); t["counted"] = json!(false); t["categories"] = json!({ "name": "Cash & transfers" }); t["sheet_row"] = json!(90000 + i); t };
+    let sub = "UPI AutoPay to CULTFIT HEALTHCARE cultfit@upi"; let bill = "CC 000XXXX1234 AUTOPAY SI-TAD";
+    let e = make_with(&f, &[pay(1, "2026-10-02", sub, 11900), pay(2, "2026-11-02", sub, 11900), pay(3, "2026-12-02", sub, 11900), pay(4, "2026-12-03", bill, 500000)], &[], None);
+    let tx: Vec<_> = e.tx_for(Some("2026-12"), false).into_iter().filter(|x| x.t.id.contains("ap")).map(|x| (x.t.amt, x.t.counted)).collect();
+    assert!(tx.contains(&(119.0, true)) && tx.contains(&(5000.0, false)), "{:?}", tx);
+    let s = e.subs_model(); assert!(s.list.iter().any(|x| x.name.to_lowercase().contains("cultfit") && x.amt == 119.0), "{:?}", s.list.iter().map(|x| (&x.name, x.amt)).collect::<Vec<_>>());
 }
 
 /* ---------------- rewards (tools/rn/rewards.test.mjs) ---------------- */

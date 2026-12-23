@@ -1,5 +1,5 @@
 /**
- * Money collector + dashboard — v4.4 (v4.4: reads Axis credit card alerts; v4.1: syncs the Sheet to the new app after each run;
+ * Money collector + dashboard — v4.5 (v4.5: a subscription paid by UPI AutoPay counts as spending; v4.4: reads Axis credit card alerts; v4.1: syncs the Sheet to the new app after each run;
  *   v4.2: the app owns settings, planner, payments, goals and rules, and each run copies them back into App data;
  *   v4.3: App data also keeps your salary & fixed payments from the app, as 'cfg')
  * -----------------------------------------------------------------------------
@@ -43,7 +43,7 @@ var EVENTS_MAX    = 400;
 // Order matters: first match wins. \b word boundaries stop "toll" matching
 // "Toll Free", "rent" matching "current", and so on.
 var RULES = [
-  ['Cash & transfers',      /\b(atm|cash ?wdl|cash withdrawal|credit ?card (payment|bill)|card ?payment|billdesk|bbps|cred|cred ?club|dreamplug|ccpay|autopay|sbi ?card|sbicard|icici ?(bank )?(credit )?card)\b/i],
+  ['Cash & transfers',      /\b(atm|cash ?wdl|cash withdrawal|credit ?card (payment|bill)|card ?payment|billdesk|bbps|cred|cred ?club|dreamplug|ccpay|cc[ x*\d-]{0,24}autopay|autopay[ -]{0,3}(si|cc|tad|mad)|sbi ?card|sbicard|icici ?(bank )?(credit )?card)\b/i],
   ['Groceries',             /\b(blinkit|zepto|instamart|bigbasket|big basket|dmart|jiomart|grofers|nature'?s basket|more retail|supermarket|kirana)\b/i],
   ['Food & dining',         /\b(swiggy|zomato|eternal|district|dominos|domino'?s|kfc|mcdonald'?s?|burger king|pizza ?hut|starbucks|chaayos|haldiram'?s?|barbeque|eatclub|faasos|behrouz|box8|restaurant|cafe|dhaba|bakery|biryani|kitchen)\b/i],
   ['Travel',                /\b(cleartrip|irctc|air ?india|indigo|interglobe|akasa|spicejet|vistara|makemytrip|make my trip|goibibo|yatra|ixigo|redbus|abhibus|uber|ola ?cabs|olacabs|rapido|blusmart|namma yatri|petrol|fuel|iocl|indian ?oil|hpcl|bpcl|fastag|toll ?plaza|dmrc|metro ?rail|railways?|oyo|airbnb|agoda)\b/i],
@@ -53,6 +53,9 @@ var RULES = [
   ['Investments',           /\b(zerodha|groww|upstox|mutual ?fund|sip|indian clearing|iccl|nsccl|smallcase|angel ?one|paytm money|kuvera|motilal)\b/i],
   ['Shopping',              /\b(amazon|flipkart|myntra|ajio|nykaa|meesho|decathlon|body ?shop|croma|reliance ?(digital|trends)|lenskart|ikea|tata ?cliq|snapdeal|uniqlo|zara|westside|shoppers stop)\b/i]
 ];
+
+// An autopay that names nobody: the bank paying your card bill.
+var BARE_AUTOPAY = /^[\W\d_]*((debit|payment|si)[\W\d_]*)*autopay[\W\d_]*((autopay|debit|payment|si)[\W\d_]*)*$/i;
 
 // Categories that are money moving, not money spent.
 var NOT_SPENDING = { 'Cash & transfers': true, 'Investments': true };
@@ -257,7 +260,8 @@ function categorise_(text, kind, direction, railKind, hasName) {
   if (direction === 'in') return /refund|reversal|cashback/i.test(text) ? 'Refunds' : 'Money in';
   for (var i = 0; i < RULES.length; i++) {
     if (RULES[i][0] === 'Cash & transfers' && kind === 'card') continue;  // card-side spends are never bill payments
-    if (RULES[i][1].test(text)) return RULES[i][0];
+    // UPI AutoPay to a shop is spending, filed by who it paid; only a card bill's own autopay is money moving
+    if (RULES[i][1].test(text) || (RULES[i][0] === 'Cash & transfers' && hasName && BARE_AUTOPAY.test(text))) return RULES[i][0];
   }
   if (railKind === 'P2A' || railKind === 'P2P') return 'Transfers to people';
   if (!hasName) return 'UPI — payee unknown';

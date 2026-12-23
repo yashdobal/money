@@ -6,6 +6,8 @@
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use crate::fmt::money;
+use crate::time::{self, Ms};
 use std::sync::OnceLock;
 
 fn f(v: Option<&Value>) -> Option<f64> { v.and_then(|x| x.as_f64()) }
@@ -72,16 +74,48 @@ pub struct Country { pub id: String, pub name: String, pub city: String, pub hot
 /// A discount code for one card on a booking site, for the days it runs.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct Offer { pub id: String, pub card: String, pub site: String, pub code: String, #[serde(default)] pub code_intl: Option<String>, pub kinds: Vec<String>, pub pct: f64,
-    /// the most it takes off, within India and abroad
-    pub dom: f64, pub intl: f64, #[serde(default)] pub min: f64, #[serde(default)] pub min_intl: Option<f64>, pub times: String, pub from: String, pub until: String, pub src: String }
+pub struct Offer { pub id: String,
+    /// the rulebook's cards it works on; any other card counts by its bank's name, unless its name has one of `not`
+    pub cards: Vec<String>, pub bank: String, #[serde(default)] pub not: Vec<String>,
+    /// no code: the bank shows it on its own offer page
+    pub site: String, #[serde(default)] pub code: Option<String>, pub kind: String, pub abroad: bool, #[serde(default)] pub cabin: Option<String>,
+    /// a share of the price (up to `max`), a flat amount, or an amount for each person (up to `max`)
+    #[serde(default)] pub pct: f64, #[serde(default, rename = "upTo")] pub up_to: bool, #[serde(default)] pub flat: f64, #[serde(default)] pub each: f64, #[serde(default)] pub max: f64, #[serde(default)] pub min: f64,
+    /// only on this weekday (0 = Sunday), only on these dates
+    #[serde(default)] pub day: Option<i32>, #[serde(default)] pub windows: Vec<(String, String)>,
+    pub times: String, #[serde(default)] pub note: Option<String>, pub from: String, pub until: String, pub src: String }
+/// What an offer has to fit.
+pub struct Booking<'a> { pub kind: &'a str, pub abroad: bool, pub cabin: &'a str, pub price: f64, pub people: i32 }
 impl Offer {
-    pub fn code(&self, abroad: bool) -> &str { if abroad { self.code_intl.as_deref().unwrap_or(&self.code) } else { &self.code } }
-    /// Rupees off a booking of `amt` on `day` (yyyy-mm-dd); 0 when it doesn't apply.
-    pub fn off(&self, kind: &str, amt: f64, abroad: bool, day: &str) -> f64 {
-        let min = if abroad { self.min_intl.unwrap_or(self.min) } else { self.min };
-        if !self.kinds.iter().any(|k| k == kind) || amt < min || day < self.from.as_str() || day > self.until.as_str() { return 0.0; }
-        (amt * self.pct / 100.0).min(if abroad { self.intl } else { self.dom }).floor()
+    pub fn on_card(&self, id: Option<&str>, name: &str) -> bool {
+        if let Some(id) = id { return self.cards.iter().any(|c| c == id); }
+        let n = name.to_lowercase();
+        n.split(|c: char| !c.is_alphanumeric()).any(|w| w == self.bank.to_lowercase()) && !self.not.iter().any(|x| n.contains(x.as_str()))
+    }
+    /// Rupees off this booking, on a day it runs; 0 when it doesn't fit.
+    pub fn off(&self, b: &Booking) -> f64 {
+        if self.kind != b.kind || self.abroad != b.abroad || b.price < self.min || b.price <= 0.0 || self.cabin.as_deref().map(|c| c != b.cabin).unwrap_or(false) { return 0.0; }
+        let v = if self.flat > 0.0 { self.flat } else if self.each > 0.0 { self.each * b.people as f64 } else { b.price * self.pct / 100.0 };
+        (if self.max > 0.0 { v.min(self.max) } else { v }).min(b.price).floor()
+    }
+    pub fn runs(&self, day: Ms) -> bool {
+        let d = time::iso(day); let d = d.as_str();
+        d >= self.from.as_str() && d <= self.until.as_str() && self.day.map(|w| w == time::dow(day)).unwrap_or(true) && (self.windows.is_empty() || self.windows.iter().any(|w| d >= w.0.as_str() && d <= w.1.as_str()))
+    }
+    /// The next day it runs after `day`.
+    pub fn next(&self, day: Ms) -> Option<Ms> { (1..=120).map(|i| time::add_days(day, i)).find(|d| self.runs(*d)) }
+    /// "10% off, up to ₹1,800"
+    pub fn words(&self) -> String {
+        let up = if self.up_to { "Up to " } else { "" };
+        if self.flat > 0.0 { format!("{} off", money(self.flat)) } else if self.each > 0.0 { format!("{} off for each person, up to {}", money(self.each), money(self.max)) } else { format!("{}{}% off, up to {}", up, self.pct, money(self.max)) }
+    }
+    /// "Runs only on Wednesdays, until 30 Dec 2026."
+    pub fn when(&self, day: Ms) -> String {
+        let until = time::parse_iso(&self.until).map(time::fmt_y).unwrap_or_default(); let today = time::iso(day);
+        if let Some(w) = self.day { return format!("Runs only on {}s, until {}.", time::DAYS[w as usize], until); }
+        let f = |s: &str| time::parse_iso(s).map(time::fmt).unwrap_or_default();
+        let w: Vec<String> = self.windows.iter().filter(|w| w.1 >= today).map(|w| format!("{} to {}", f(&w.0), f(&w.1))).collect();
+        if w.is_empty() { format!("Runs until {}.", until) } else { format!("Only for bookings made on these dates: {}.", w.join(", ")) }
     }
 }
 #[derive(Deserialize, Clone, Debug, PartialEq)]

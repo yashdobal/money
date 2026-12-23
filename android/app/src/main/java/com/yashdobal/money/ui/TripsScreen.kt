@@ -144,7 +144,7 @@ private fun BestWay(d: JSONObject, open: (String) -> Unit) {
 private fun OneBook(b: JSONObject, ink: Color, open: (String) -> Unit) {
     val what = b.str("what")
     var more by rememberSaveable(what) { mutableStateOf(false) }
-    val rest = b.objs("ways"); val later = b.objs("later")
+    val rest = b.objs("ways"); val later = b.objs("later"); val soon = b.objs("soon")
     Row(Modifier.fillMaxWidth().padding(horizontal = S.l), verticalAlignment = Alignment.CenterVertically) {
         Text(b.str("title"), style = Type.bodyStrong, color = ink)
         Spacer(Modifier.width(S.m))
@@ -166,7 +166,7 @@ private fun OneBook(b: JSONObject, ink: Color, open: (String) -> Unit) {
     }
     b.strOrNull("tip")?.let { Text(it, style = Type.small, color = ink.copy(alpha = 0.8f), modifier = Modifier.padding(horizontal = S.l, vertical = 4.dp)) }
     b.optJSONObject("get")?.let { g -> Text("${g.str("title")} ${g.str("line")}", style = Type.small, color = ink.copy(alpha = 0.8f), modifier = Modifier.padding(horizontal = S.l, vertical = 4.dp)) }
-    val n = rest.size + later.size
+    val n = rest.size + later.size + soon.size
     if (n > 0) {
         Box(Modifier.padding(horizontal = S.s).height(44.dp).clip(RoundedCornerShape(12.dp)).pressable { more = !more }.padding(horizontal = S.s), contentAlignment = Alignment.CenterStart) {
             Text(if (more) "Hide the other ways" else if (n == 1) "1 other way" else "$n other ways", style = Type.bodyStrong, color = ink)
@@ -174,6 +174,8 @@ private fun OneBook(b: JSONObject, ink: Color, open: (String) -> Unit) {
         AnimatedVisibility(more) {
             Column(Modifier.padding(horizontal = S.m).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ink.copy(alpha = 0.08f))) {
                 rest.forEach { WayLine(it, what, ink, open) }
+                if (soon.isNotEmpty()) Text("If you can wait", style = Type.small, color = ink.copy(alpha = 0.6f), modifier = Modifier.padding(start = S.m, top = S.m))
+                soon.forEach { WayLine(it, what, ink, open) }
                 if (later.isNotEmpty()) Text("If you had more points", style = Type.small, color = ink.copy(alpha = 0.6f), modifier = Modifier.padding(start = S.m, top = S.m))
                 later.forEach { WayLine(it, what, ink, open) }
             }

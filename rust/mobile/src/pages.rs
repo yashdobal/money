@@ -1,6 +1,6 @@
 //! Activity, Rewards, Trips and Settings for the phone: the website's pages (rust/app/src/activity.rs, rewards.rs,
 //! trips.rs, settings.rs) worked out as JSON, with the same words and figures. The phone lays them out.
-use money_core::engine::{find_places, km, lead_words, no_award_words, place_ideas, place_note, price_links, worth_words, BookWay, Place, ABOUT_BOOK};
+use money_core::engine::{find_places, km, lead_words, no_award_words, place_ideas, place_note, price_links, worth_words, BookWay, Place, ABOUT_BOOK, ABOUT_CODES};
 use money_core::engine::rulebook::{rulebook, RewCard};
 use money_core::engine::{add_months, month_name, parse_float, rew_parse, rew_rate_text, Engine, Row as Tx, Spend, TripModel, TripRow, Way, Worth};
 use money_core::fmt::{exact_s, locale_in, money, nice, plural, round, ym_short};
@@ -432,11 +432,11 @@ pub fn trips(e: &Engine) -> Value {
         "book": e.trip_book(&m).iter().map(|b| json!({
             "what": b.what, "title": b.title(), "price": money(b.price), "priceSub": b.price_words(n), "typed": b.typed,
             "best": b.ways.first().map(|w| way_row(w, b.what)), "ways": b.ways.iter().skip(1).map(|w| way_row(w, b.what)).collect::<Vec<_>>(),
-            "later": b.later.iter().map(|w| way_row(w, b.what)).collect::<Vec<_>>(), "tip": b.tip,
+            "later": b.later.iter().map(|w| way_row(w, b.what)).collect::<Vec<_>>(), "soon": b.soon.iter().map(|w| way_row(w, b.what)).collect::<Vec<_>>(), "tip": b.tip,
             "get": b.get.as_ref().map(|g| json!({ "title": g.1, "line": format!("would save about {} more on this. Its fee is {} a year.", money(g.2), money(g.3)) })),
         })).collect::<Vec<_>>(),
         "warn": if n.no_business { Value::from("There's no business-class price in points for this route, so everything here is worked out in economy.") } else { Value::Null },
-        "about": ABOUT_BOOK,
+        "about": format!("{} {}", ABOUT_BOOK, ABOUT_CODES),
         "systems": { "flight": sys_rows("flight"), "hotel": sys_rows("hotel"), "none": no_award_words(n) },
         "best": {
             "title": if n.lead().is_empty() { "Best cards".to_string() } else { format!("Best cards for {}", lname) },

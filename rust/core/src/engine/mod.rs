@@ -12,6 +12,7 @@ mod trips;
 mod book;
 mod rewards;
 mod models;
+mod limits;
 mod spend;
 mod subs;
 pub mod wallet;
@@ -24,6 +25,7 @@ pub use trips::*;
 pub use book::*;
 pub use places::{find_places, km, place, Place};
 pub use rewards::*;
+pub use limits::*;
 pub use spend::*;
 pub use subs::*;
 

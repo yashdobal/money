@@ -6,7 +6,7 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 struct Rules { cats: Vec<(&'static str, Regex)>, cut: Regex, tail: Regex, rail: Regex, corp: Regex, upi_pre: Regex, upi_slash: Regex,
-    suffix: Regex, spaces: Regex, upper: Regex, upi_payment: Regex, plain_note: Regex, refundish: Regex }
+    suffix: Regex, spaces: Regex, upper: Regex, upi_payment: Regex, plain_note: Regex, refundish: Regex, bare_autopay: Regex }
 
 fn rules() -> &'static Rules {
     static R: OnceLock<Rules> = OnceLock::new();
@@ -14,7 +14,7 @@ fn rules() -> &'static Rules {
         let r = |s: &str| Regex::new(s).unwrap();
         Rules {
             cats: vec![
-                ("Cash & transfers", r(r"(?i)\b(atm|cash ?wdl|cash withdrawal|credit ?card (payment|bill)|card ?payment|billdesk|bbps|cred|cred ?club|dreamplug|ccpay|autopay|sbi ?card|sbicard|icici ?(bank )?(credit )?card)\b")),
+                ("Cash & transfers", r(r"(?i)\b(atm|cash ?wdl|cash withdrawal|credit ?card (payment|bill)|card ?payment|billdesk|bbps|cred|cred ?club|dreamplug|ccpay|cc[ x*\d-]{0,24}autopay|autopay[ -]{0,3}(si|cc|tad|mad)|sbi ?card|sbicard|icici ?(bank )?(credit )?card)\b")),
                 ("Groceries", r(r"(?i)\b(blinkit|zepto|instamart|bigbasket|big basket|dmart|jiomart|grofers|nature'?s basket|more retail|supermarket|kirana)\b")),
                 ("Food & dining", r(r"(?i)\b(swiggy|zomato|eternal|district|dominos|domino'?s|kfc|mcdonald'?s?|burger king|pizza ?hut|starbucks|chaayos|haldiram'?s?|barbeque|eatclub|faasos|behrouz|box8|restaurant|cafe|dhaba|bakery|biryani|kitchen)\b")),
                 ("Travel", r(r"(?i)\b(cleartrip|irctc|air ?india|indigo|interglobe|akasa|spicejet|vistara|makemytrip|make my trip|goibibo|yatra|ixigo|redbus|abhibus|uber|ola ?cabs|olacabs|rapido|blusmart|namma yatri|petrol|fuel|iocl|indian ?oil|hpcl|bpcl|fastag|toll ?plaza|dmrc|metro ?rail|railways?|oyo|airbnb|agoda)\b")),
@@ -35,6 +35,8 @@ fn rules() -> &'static Rules {
             upper: r(r"^[A-Z0-9 &.\-]+$"),
             upi_payment: r(r"(?i)^UPI payment$"),
             plain_note: r(r"(?i)^(paid|pay|payment|upi|na|sent|transfer)$"),
+            // an autopay that names nobody: the bank paying your card bill
+            bare_autopay: r(r"(?i)^[\W\d_]*((debit|payment|si)[\W\d_]*)*autopay[\W\d_]*((autopay|debit|payment|si)[\W\d_]*)*$"),
             refundish: r(r"(?i)refund|reversal|cashback"),
         }
     })
@@ -95,7 +97,8 @@ fn categorise(text: &str, kind: &str, direction: &str, rail_kind: &str, has_name
     if direction == "in" { return if r.refundish.is_match(text) { "Refunds" } else { "Money in" }; }
     for (cat, re) in &r.cats {
         if *cat == "Cash & transfers" && kind == "card" { continue; }   // card-side spends are never bill payments
-        if re.is_match(text) { return cat; }
+        // UPI AutoPay to a shop is spending, filed by who it paid; only a card bill's own autopay is money moving
+        if re.is_match(text) || (*cat == "Cash & transfers" && has_name && r.bare_autopay.is_match(text)) { return cat; }
     }
     if rail_kind == "P2A" || rail_kind == "P2P" { return "Transfers to people"; }
     if !has_name { return "UPI — payee unknown"; }
@@ -143,5 +146,17 @@ mod tests {
         assert_eq!(z.description, "HDFC ERGO e-mandate (auto-debit)"); assert_eq!(z.category, "Bills & subscriptions");
         let w = refine("bank", "", "UPI/P2M/1/ZERODHA BROKING/HDFC/sip", "out");
         assert!(!w.counted);
+    }
+    /// A subscription paid by UPI AutoPay is spending; a card bill paid by autopay isn't.
+    #[test]
+    fn autopay() {
+        for (raw, cat) in [("UPI/P2M/1/SPOTIFY INDIA/HDFC/UPI AutoPay", "Bills & subscriptions"), ("UPI/P2M/1/NETFLIX COM/AXIS/AutoPay", "Bills & subscriptions"),
+            ("UPI/P2M/1/GYMCO/HDFC/Autopay", "Other"), ("UPI/1/Swiggy/autopay", "Food & dining"), ("UPI/P2M/1//HDFC/AutoPay", "UPI — payee unknown")] {
+            let x = refine("bank", "", raw, "out");
+            assert_eq!(x.category, cat, "{}", raw); assert!(x.counted, "{} is spending", raw);
+        }
+        for raw in ["CC 000512345XXXXX1234 AUTOPAY SI-TAD", "AUTOPAY", "UPI/P2M/1/CRED CLUB/AXIS/autopay", "SBI Card autopay", "Credit card payment autopay", "UPI/P2M/1/ZERODHA/HDFC/AutoPay"] {
+            assert!(!refine("bank", "", raw, "out").counted, "{} isn't spending", raw);
+        }
     }
 }

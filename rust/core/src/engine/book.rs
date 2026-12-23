@@ -7,7 +7,7 @@
 
 use super::places::{fare_guess, km};
 use super::rewards::{SearchCard, Spend, Way};
-use super::rulebook::{rulebook, rulebook_at, Offer, RewCard};
+use super::rulebook::{rulebook, rulebook_at, Booking, Offer, RewCard};
 use super::*;
 use crate::fmt::{group_in, money, round};
 
@@ -31,6 +31,8 @@ pub struct Book {
     pub ways: Vec<BookWay>,
     /// points tickets you don't have enough points for yet
     pub later: Vec<BookWay>,
+    /// codes that beat all of those, but only on a later day
+    pub soon: Vec<BookWay>,
     /// a card you don't have that would do better: (rewards card id, name, extra saved, yearly fee)
     pub get: Option<(String, String, f64, f64)>,
     pub tip: Option<String> }
@@ -82,12 +84,15 @@ impl Engine {
         }
         (yours, could)
     }
-    /// The best code running today for one card, and the other sites that take as much off.
-    fn book_offers(&self, trip: Option<&str>, kind: &str, price: f64, abroad: bool) -> Vec<(&'static Offer, f64)> {
-        let day = crate::time::iso(self.now());
-        let mut v: Vec<(&'static Offer, f64)> = rulebook().offers.iter().filter(|o| Some(o.card.as_str()) == trip).map(|o| (o, o.off(kind, price, abroad, &day))).filter(|x| x.1 > 0.0).collect();
-        v.sort_by(|a, b| b.1.total_cmp(&a.1));
-        v
+    /// The best code for a card today, and the other sites that take as much off; or the best one still to come, with its day.
+    fn book_offers(&self, id: Option<&str>, name: &str, b: &Booking) -> (Vec<(&'static Offer, f64)>, Option<(&'static Offer, f64, Ms)>) {
+        let today = self.now();
+        let fit: Vec<(&'static Offer, f64)> = rulebook().offers.iter().filter(|o| o.on_card(id, name)).map(|o| (o, o.off(b))).filter(|x| x.1 > 0.0).collect();
+        let mut now: Vec<_> = fit.iter().filter(|x| x.0.runs(today)).copied().collect();
+        now.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut soon: Vec<_> = fit.iter().filter(|x| !x.0.runs(today)).filter_map(|x| x.0.next(today).map(|d| (x.0, x.1, d))).collect();
+        soon.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)));
+        (now, soon.first().copied())
     }
     fn book_one(&self, what: &'static str, m: &TripModel, mine: &[Mine]) -> Book {
         let n = &m.need; let flight = what == "flight";
@@ -111,18 +116,37 @@ impl Engine {
                 line: if w.route == "card" { format!("about {} back", money(back)) } else if extra > 0.0 { format!("{} · about {} back, after {} in extra charges", portal(&w.route), money(back + extra), money(extra)) } else { format!("{} · about {} back", portal(&w.route), money(back)) },
                 pay: price + extra, back: back + extra, used: 0.0, save: back, pts: None, code: None, steps, notes: w.notes.iter().filter(|x| flight || !x.contains("flight")).cloned().collect() });
         }
-        // 2. a code on a card
-        for x in mine {
-            let offers = self.book_offers(x.card.trip.as_deref(), kind, price, abroad);
-            let Some((o, off)) = offers.first().copied() else { continue };
-            let back = yours.iter().find(|c| c.card.id == x.card.id).and_then(|c| c.ways.iter().filter(|w| w.route == "card").map(|w| w.worth.cash).max_by(|a, b| a.total_cmp(b))).unwrap_or(0.0) * (price - off) / price;
-            let same: Vec<String> = offers.iter().skip(1).filter(|y| y.1 == off).map(|y| format!("{} ({})", y.0.site, y.0.code(abroad))).collect();
-            let mut steps = vec![format!("Find the {} on {}.", what, o.site), format!("Type the code {} before you pay.", o.code(abroad)), format!("Pay with {} itself, by typing in its number: a saved card or a phone wallet may not count.", x.short)];
-            if !same.is_empty() { steps.push(format!("Same discount on {}, so compare the price first.", same.join(", "))); }
-            ways.push(BookWay { kind: "code", id: format!("code:{}", o.id), title: format!("{} off on {}", money(off), o.site), line: format!("code {} with {}", o.code(abroad), x.short),
-                pay: price - off, back, used: 0.0, save: off + back, pts: None, code: Some(o.code(abroad).into()), steps,
-                notes: vec![format!("{}% off, up to {}. You can use it {}. Runs until {}.", o.pct, money(if abroad { o.intl } else { o.dom }), o.times, crate::time::parse_iso(&o.until).map(crate::time::fmt_y).unwrap_or_default()),
-                    "Some sites leave taxes and fees out of the discount, so go by the total at the last step.".into()] });
+        // 2. a code on a card: a card the rulebook doesn't have counts by its bank
+        let fit = Booking { kind, abroad, cabin: &n.cabin, price, people: n.people };
+        let mut soon: Vec<BookWay> = vec![];
+        let mut coded: Vec<(String, Option<&'static RewCard>)> = mine.iter().map(|x| (x.short.clone(), Some(x.card))).collect();
+        coded.extend(self.rew_held().into_iter().filter(|h| h.card.is_none()).map(|h| (h.short, None)));
+        for (short, card) in coded {
+            let (now, next) = self.book_offers(card.map(|c| c.id.as_str()), &short, &fit);
+            let way = |o: &Offer, off: f64, on: Option<Ms>, same: &[String]| {
+                let back = card.and_then(|c| yours.iter().find(|y| y.card.id == c.id)).and_then(|c| c.ways.iter().filter(|w| w.route == "card").map(|w| w.worth.cash).max_by(|a, b| a.total_cmp(b))).unwrap_or(0.0) * (price - off) / price;
+                let mut steps = vec![format!("{}ind the {} on {}.", on.map(|d| format!("On {}, f", crate::time::fmt_d(d))).unwrap_or_else(|| "F".into()), what, o.site),
+                    match &o.code { Some(c) => format!("Type the code {} before you pay.", c), None => format!("Copy the code from {} Bank's offers page (Offers, then Travel, then {}) and type it before you pay.", o.bank, o.site) },
+                    format!("Pay with {}, the card itself and in full: UPI, a wallet or EMI may not count.", short)];
+                if !same.is_empty() { steps.push(format!("Same discount on {}, so compare the price first.", same.join(", "))); }
+                let mut notes = vec![format!("{}. You can use it {}. {}", o.words(), o.times, o.when(self.now()))];
+                notes.extend(o.note.clone());
+                notes.push("Sites often leave taxes and fees out of the discount, so go by the total at the last step.".into());
+                let day = on.map(|d| format!("from {} · ", crate::time::fmt_d(d))).unwrap_or_default();
+                BookWay { kind: "code", id: format!("code:{}", o.id), title: format!("{}{} off on {}", if o.up_to { "Up to " } else { "" }, money(off), o.site),
+                    line: match &o.code { Some(c) => format!("{}code {} with {}", day, c, short), None => format!("{}{} Bank's code with {}", day, o.bank, short) },
+                    pay: price - off, back, used: 0.0, save: off + back, pts: None, code: o.code.clone(), steps, notes }
+            };
+            if let Some((o, off)) = now.first().copied() {
+                let same: Vec<String> = now.iter().skip(1).filter(|y| y.1 == off && y.0.site != o.site).map(|y| y.0.code.as_ref().map(|c| format!("{} ({})", y.0.site, c)).unwrap_or_else(|| y.0.site.clone())).collect();
+                let w = way(o, off, None, &same);
+                if !ways.iter().any(|x| x.id == w.id && x.save >= w.save) { ways.retain(|x| x.id != w.id); ways.push(w); }
+            }
+            // only worth waiting for when it's more, and still before the trip
+            if let Some((o, off, d)) = next.filter(|x| x.1 > now.first().map(|y| y.1).unwrap_or(0.0) && (m.plan.when.is_empty() || crate::time::ym_of(x.2) <= m.plan.when)) {
+                let w = way(o, off, Some(d), &[]);
+                if !soon.iter().any(|x| x.id == w.id && x.save >= w.save) { soon.retain(|x| x.id != w.id); soon.push(w); }
+            }
         }
         // 3. points
         for x in mine {
@@ -153,16 +177,17 @@ impl Engine {
         }
         ways.retain(|w| w.save > 0.0); later.retain(|w| w.save > 0.0);
         ways.sort_by(|a, b| b.save.total_cmp(&a.save)); later.sort_by(|a, b| b.save.total_cmp(&a.save)); later.truncate(2);
+        soon.retain(|w| ways.first().map(|x| w.save > x.save).unwrap_or(true)); soon.sort_by(|a, b| b.save.total_cmp(&a.save)); soon.truncate(2);
         // 4. a card you don't have
         let now_best = ways.first().map(|w| w.save).unwrap_or(0.0);
         let mut get: Option<(String, String, f64, f64)> = None;
         for c in &could {
-            let off = self.book_offers(c.card.trip.as_deref(), kind, price, abroad).first().map(|o| o.1).unwrap_or(0.0);
+            let off = self.book_offers(Some(&c.card.id), "", &fit).0.first().map(|o| o.1).unwrap_or(0.0);
             let s = off.max(best_cash(c, &charge).map(|x| x.1).unwrap_or(0.0));
             let more = s - now_best;
             if more >= 500.0 && get.as_ref().map(|g| more > g.2).unwrap_or(true) { get = Some((c.card.id.clone(), c.card.name(), more, round(c.card.fee0() * 1.18))); }
         }
-        Book { what, price, typed: if flight { n.fare_typed } else { n.typed }, ways, later, get, tip: None }
+        Book { what, price, typed: if flight { n.fare_typed } else { n.typed }, ways, later, soon, get, tip: None }
     }
     /// The cash still paid on a points ticket for everyone, and what to know about it.
     fn award_cash(&self, n: &Need, a: &AirOpt) -> (f64, Vec<String>) {
@@ -278,7 +303,67 @@ impl Book {
         let of = if self.what == "flight" { format!("{}, there and back", if n.people == 1 { "1 person".into() } else { format!("{} people", n.people) }) } else { format!("{} {}, {} {}", n.nights, if n.nights == 1 { "night" } else { "nights" }, n.rooms, if n.rooms == 1 { "room" } else { "rooms" }) };
         format!("{} · {}", of, if self.typed { "your price" } else { "our rough guess" })
     }
-    pub fn way(&self, id: &str) -> Option<&BookWay> { self.ways.iter().chain(&self.later).find(|w| w.id == id) }
+    pub fn way(&self, id: &str) -> Option<&BookWay> { self.ways.iter().chain(&self.later).chain(&self.soon).find(|w| w.id == id) }
+}
+/// The trip as something to save up for: what the best way to book it costs, and by when.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TripGoal { pub name: String, pub target: f64, pub date: String,
+    /// rupees a month until then
+    pub month: f64,
+    /// no month picked for the trip: half a year from now
+    pub guess: bool,
+    /// it's on Plan already (the goal's id), and whether the cost and date there are still these
+    pub on: Option<String>, pub same: bool }
+impl TripGoal {
+    pub fn by(&self) -> String { crate::time::parse_iso(&self.date).map(crate::time::fmt_y).unwrap_or_default() }
+    /// "₹52,300 by 31 May 2027: ₹10,460 a month."
+    pub fn words(&self) -> String { format!("{} by {}: {} a month.{}", money(self.target), self.by(), money(self.month), if self.guess && self.on.is_none() { " Pick when you want to go for a closer date." } else { "" }) }
+    pub fn title(&self) -> &'static str { if self.on.is_some() { "On your plan" } else { "Save up for it" } }
+    pub fn button(&self) -> &'static str { if self.on.is_none() { "Make it a goal" } else if self.same { "" } else { "Update the goal" } }
+}
+impl Engine {
+    /// The trip as a goal; None when there's next to nothing to pay.
+    pub fn trip_goal(&self, m: &TripModel, books: &[Book]) -> Option<TripGoal> {
+        let cost: f64 = books.iter().map(|b| b.ways.first().map(|w| w.pay).unwrap_or(b.price)).sum();
+        let mut target = (cost / 100.0).ceil() * 100.0;
+        if target < 500.0 { return None; }
+        let today = self.today();
+        let last = |ym_first: Ms| crate::time::add_days(add_months(ym_first, 1), -1);
+        let guess = m.plan.when.is_empty();
+        // the money has to be there before you go: the end of the month before
+        let mut day = if guess { last(add_months(today, 6)) } else { crate::time::parse_iso(&format!("{}-01", m.plan.when)).map(|d| crate::time::add_days(d, -1)).unwrap_or(today) };
+        if day <= today { day = last(add_months(today, if guess { 6 } else { 0 })); }
+        if day <= today { day = crate::time::add_days(today, 1); }
+        let mut date = crate::time::iso(day);
+        let old = self.saved.goals.iter().find(|g| g.get("trip").and_then(|t| t.as_str()) == Some(m.need.to.id.as_str()));
+        // with no month picked, the goal keeps the date it has
+        if let Some(d) = old.filter(|_| guess).and_then(|g| g.get("date")).and_then(|d| d.as_str()).filter(|d| crate::time::parse_iso(d).map(|x| x > today).unwrap_or(false)) { date = d.into(); }
+        // a code that runs on some days only moves the cost a little from day to day: that isn't worth an update
+        let had = old.and_then(|g| g.get("target")).and_then(|t| t.as_f64()).filter(|t| (t - target).abs() <= target * 0.05);
+        let same = had.is_some() && old.and_then(|g| g.get("date")).and_then(|d| d.as_str()) == Some(date.as_str());
+        if same { target = had.unwrap(); }
+        let on = old.map(|g| sv(&g["id"]));
+        let row = on.as_ref().filter(|_| same).and_then(|id| self.goal_plan(&self.pay_cycle()).into_iter().find(|r| &r.g.id == id));
+        let (a, b) = (crate::time::parts(crate::time::parse_iso(&date).unwrap()), crate::time::parts(self.goal_month()));
+        let month = row.map(|r| r.funded).unwrap_or((target / ((a.y - b.y) * 12 + a.m - b.m).max(1) as f64).ceil());
+        Some(TripGoal { name: format!("Trip to {}", m.need.to.name), target, date, month, guess, on, same })
+    }
+    /// One tap: the trip on Plan as a goal (or its goal brought up to date). What to say, or Err(what's wrong).
+    pub fn save_trip_goal(&mut self) -> Result<String, String> {
+        let m = self.trip_model(); let books = self.trip_book(&m);
+        let Some(t) = self.trip_goal(&m, &books) else { return Err("There's nothing to save up for here.".into()) };
+        if let Some(id) = &t.on {
+            let Some(g) = self.saved.goals.iter_mut().find(|g| sv(&g["id"]) == *id).and_then(|g| g.as_object_mut()) else { return Err("This goal isn't here any more.".into()) };
+            g.insert("target".into(), jnum(t.target)); g.insert("date".into(), Value::from(t.date.clone()));
+            self.changed();
+            return Ok("Goal updated on Plan".into());
+        }
+        let e = self.add_goal(&t.name, &format!("{}", t.target), "", &t.date, "2");
+        if !e.is_empty() { return Err(e); }
+        if let Some(g) = self.saved.goals.last_mut().and_then(|g| g.as_object_mut()) { g.insert("trip".into(), Value::from(m.need.to.id.clone())); }
+        self.changed();
+        Ok(format!("On Plan: {} a month", money(t.month)))
+    }
 }
 /// Pages to look up today's price: flights and hotels between the two places (only their names are in the address).
 pub fn price_links(n: &Need) -> (String, String) {
@@ -309,3 +394,5 @@ pub fn lead_words(n: &Need) -> (String, String) {
     match n.lead() { "" => (String::new(), "points".into()), "accor" => ("Accor hotels".into(), "points".into()), a => { let l = rulebook().airline(a); (l.short, l.unit) } }
 }
 pub const ABOUT_BOOK: &str = "Each way is set against the usual price: what you pay, less the points you earn back, plus the points you use. Card points are counted at what the bank gives for them in cash, so using points only wins when the trip gets you more for them. Fares and taxes are rough guesses by distance until you type the price you see; the app can't look up live fares. Hotels are one room for every two people.";
+/// What the list of codes covers.
+pub const ABOUT_CODES: &str = "Only offers read on the bank's or the site's own page, with an end date, are used. Codes that need you to pay in instalments (EMI) are left out; for Amazon Pay ICICI those were the only ones found.";

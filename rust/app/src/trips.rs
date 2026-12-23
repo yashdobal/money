@@ -6,7 +6,7 @@ use crate::kit::*;
 use crate::state::*;
 use dioxus::prelude::*;
 use money_core::engine::rulebook::rulebook;
-use money_core::engine::{add_months, find_places, km, lead_words, month_name, no_award_words, parse_float, place_ideas, place_note, price_links, worth_words, Book, BookWay, Place, System, TripModel, TripRow};
+use money_core::engine::{ABOUT_CODES, add_months, find_places, km, lead_words, month_name, no_award_words, parse_float, place_ideas, place_note, price_links, worth_words, Book, BookWay, Place, System, TripModel, TripRow};
 use money_core::fmt::{locale_in, money, round};
 use money_core::time;
 use serde_json::Value;
@@ -159,7 +159,7 @@ fn OneBook(b: Book, price_sub: String) -> Element {
     let what = b.what;
     let best = b.ways.first().cloned();
     let rest: Vec<BookWay> = b.ways.iter().skip(1).cloned().collect();
-    let hid = rest.len() + b.later.len();
+    let hid = rest.len() + b.later.len() + b.soon.len();
     rsx! {
         div { class: "bk",
             div { class: "bk-h", span { class: "bk-k", "{b.title()}" } span { class: "bk-p", "{price_sub}" } }
@@ -182,6 +182,8 @@ fn OneBook(b: Book, price_sub: String) -> Element {
                 if more() {
                     div { class: "d-inset rows",
                         for w in rest.iter() { {way_row(w, what)} }
+                        if !b.soon.is_empty() { div { class: "bk-later", "If you can wait" } }
+                        for w in b.soon.iter() { {way_row(w, what)} }
                         if !b.later.is_empty() { div { class: "bk-later", "If you had more points" } }
                         for w in b.later.iter() { {way_row(w, what)} }
                     }
@@ -508,6 +510,7 @@ pub fn TripSourcesSheet() -> Element {
         Note { "Read from the pages below; each shows the day it was checked. Where two pages disagreed, the bank's or airline's own page was used." }
         SubHead { text: "Flight prices in points" } Sources { keys: air_src }
         SubHead { text: "Discount codes" } Sources { keys: rb.offers.iter().map(|o| o.src.clone()).collect::<Vec<_>>() }
+        Note { "{ABOUT_CODES}" }
         SubHead { text: "Hotel points" } Sources { keys: rb.accor_src.iter().cloned().chain(["hotel-points".to_string()]).collect::<Vec<_>>() }
         SubHead { text: "IndiGo BluChip" } Sources { keys: vec!["bluchip".to_string()] }
         SubHead { text: "Room prices" } Sources { keys: rb.countries.iter().map(|c| c.hsrc.clone()).collect::<Vec<_>>() }

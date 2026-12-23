@@ -803,9 +803,54 @@
     "url": "https://www.creditcardsdecoded.in/guides/air-india-maharaja-club-redemptions",
     "at": "14 Nov 2026"
    },
-   "hsbc-offers": {
-    "name": "HSBC India: TravelOne travel offers (codes, limits and end dates, from each site's terms)",
-    "url": "https://www.hsbc.bank.in/credit-cards/products/travelone/",
+   "axis-fest": {
+    "name": "Axis Bank: MakeMyTrip long weekend offer, terms and booking dates",
+    "url": "https://www.axis.bank.in/offers/makemytrip-offers/exclusive-offer-on-long-weekend-travel-bookings",
+    "at": "23 Dec 2026"
+   },
+   "axis-wed": {
+    "name": "Axis Bank: MakeMyTrip Wednesday offer, terms",
+    "url": "https://www.axis.bank.in/offers/makemytrip-offers/instant-discount-on-international-flights-and-hotels",
+    "at": "23 Dec 2026"
+   },
+   "hdfc-cleartrip": {
+    "name": "HDFC Bank: flights within India on Cleartrip",
+    "url": "https://www.hdfc.bank.in/ps/offers/cleartrip-get-up-to-rs-700-off-on-domestic-flight-bookings-1005367",
+    "at": "23 Dec 2026"
+   },
+   "hdfc-emt-flight": {
+    "name": "HDFC Bank: international flights on EaseMyTrip",
+    "url": "https://www.hdfc.bank.in/ps/offers/easemytrip-get-rs1000-off-on-min-booking-amount-of-rs15000-for-international-flight-1005494",
+    "at": "23 Dec 2026"
+   },
+   "hdfc-emt-hotel": {
+    "name": "HDFC Bank: hotels on EaseMyTrip",
+    "url": "https://www.hdfc.bank.in/ps/offers/easemytrip-get-inr-500-off-on-min-booking-amount-of-inr-3500-for-hotel-booking-1005490",
+    "at": "23 Dec 2026"
+   },
+   "hdfc-airindia": {
+    "name": "HDFC Bank: international flights on Air India",
+    "url": "https://www.hdfc.bank.in/ps/offers/air-india-get-additional-rs-1000-off-on-international-flights-1005499",
+    "at": "23 Dec 2026"
+   },
+   "hdfc-yatra": {
+    "name": "HDFC Bank: hotels in India on Yatra",
+    "url": "https://www.hdfc.bank.in/ps/offers/yatra-get-upto-rs5000-off-on-domestic-hotels-1005498",
+    "at": "23 Dec 2026"
+   },
+   "icici-goibibo": {
+    "name": "Goibibo: ICICI Bank credit cards, Mondays",
+    "url": "https://www.goibibo.com/gi-promos/icici-bank-card",
+    "at": "23 Dec 2026"
+   },
+   "icici-ixigo-flights": {
+    "name": "ixigo: ICICI Bank year-end sale, flights",
+    "url": "https://www.ixigo.com/offers/campaigns/icici-year-end-sale-flights",
+    "at": "23 Dec 2026"
+   },
+   "icici-ixigo-hotels": {
+    "name": "ixigo: ICICI Bank year-end sale, hotels",
+    "url": "https://www.ixigo.com/offers/campaigns/iciciyearendsale_hotels",
     "at": "23 Dec 2026"
    },
    "bluchip": {
@@ -820,110 +865,28 @@
    }
   },
   "offers": [
-   {
-    "id": "goibibo",
-    "card": "hsbc-travelone",
-    "site": "Goibibo",
-    "code": "GOHSBCTRAVEL1",
-    "kinds": [
-     "flights",
-     "hotels"
-    ],
-    "pct": 15,
-    "dom": 3000,
-    "intl": 5000,
-    "times": "twice a year",
-    "from": "2026-01-01",
-    "until": "2026-12-31",
-    "src": "hsbc-offers"
-   },
-   {
-    "id": "easemytrip",
-    "card": "hsbc-travelone",
-    "site": "EaseMyTrip",
-    "code": "EMTHSBCT1",
-    "kinds": [
-     "flights",
-     "hotels"
-    ],
-    "pct": 15,
-    "dom": 3000,
-    "intl": 5000,
-    "times": "twice for flights and twice for hotels",
-    "from": "2024-12-15",
-    "until": "2026-12-31",
-    "src": "hsbc-offers"
-   },
-   {
-    "id": "cleartrip",
-    "card": "hsbc-travelone",
-    "site": "Cleartrip",
-    "code": "CTHSBCTRAVELONE",
-    "kinds": [
-     "flights"
-    ],
-    "pct": 15,
-    "dom": 3000,
-    "intl": 5000,
-    "times": "once every 6 months",
-    "from": "2024-12-15",
-    "until": "2026-12-31",
-    "src": "hsbc-offers"
-   },
-   {
-    "id": "paytm",
-    "card": "hsbc-travelone",
-    "site": "Paytm",
-    "code": "HSBCTRAVEL",
-    "kinds": [
-     "flights"
-    ],
-    "pct": 15,
-    "dom": 5000,
-    "intl": 5000,
-    "times": "twice a year",
-    "from": "2024-12-20",
-    "until": "2026-12-31",
-    "src": "hsbc-offers",
-    "min": 5000
-   },
-   {
-    "id": "ixigo",
-    "card": "hsbc-travelone",
-    "site": "ixigo",
-    "code": "IXHSBCD",
-    "kinds": [
-     "flights",
-     "hotels"
-    ],
-    "pct": 15,
-    "dom": 3000,
-    "intl": 5000,
-    "times": "once for each kind of booking",
-    "from": "2026-10-01",
-    "until": "2026-12-31",
-    "src": "hsbc-offers",
-    "codeIntl": "IXHSBCN",
-    "min": 5000,
-    "minIntl": 15000
-   },
-   {
-    "id": "yatra",
-    "card": "hsbc-travelone",
-    "site": "Yatra",
-    "code": "HSBCTRAVEL1",
-    "kinds": [
-     "flights",
-     "hotels"
-    ],
-    "pct": 15,
-    "dom": 3000,
-    "intl": 5000,
-    "times": "twice a year",
-    "from": "2024-12-15",
-    "until": "2026-12-31",
-    "src": "hsbc-offers"
-   }
+   {"id": "axis-fest-flights", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISFEST", "kind": "flights", "abroad": false, "windows": [["2026-12-22", "2026-12-24"], ["2027-01-14", "2027-01-16"], ["2027-03-10", "2027-03-12"], ["2027-03-16", "2027-03-18"]], "pct": 10, "max": 1800, "min": 7500, "times": "once for each kind of booking", "from": "2026-08-18", "until": "2027-03-18", "src": "axis-fest"},
+   {"id": "axis-fest-flights-intl", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISINTFEST", "kind": "flights", "abroad": true, "windows": [["2026-12-22", "2026-12-24"], ["2027-01-14", "2027-01-16"], ["2027-03-10", "2027-03-12"], ["2027-03-16", "2027-03-18"]], "pct": 8, "max": 5000, "min": 10000, "times": "once for each kind of booking", "from": "2026-08-18", "until": "2027-03-18", "src": "axis-fest"},
+   {"id": "axis-fest-hotels", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISFEST", "kind": "hotels", "abroad": false, "windows": [["2026-12-22", "2026-12-24"], ["2027-01-14", "2027-01-16"], ["2027-03-10", "2027-03-12"], ["2027-03-16", "2027-03-18"]], "pct": 15, "upTo": true, "max": 5000, "min": 5000, "times": "once for each kind of booking", "from": "2026-08-18", "until": "2027-03-18", "src": "axis-fest"},
+   {"id": "axis-fest-hotels-intl", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISINTFEST", "kind": "hotels", "abroad": true, "windows": [["2026-12-22", "2026-12-24"], ["2027-01-14", "2027-01-16"], ["2027-03-10", "2027-03-12"], ["2027-03-16", "2027-03-18"]], "pct": 10, "max": 20000, "note": "Some hotels give 15% instead of 10%.", "times": "once for each kind of booking", "from": "2026-08-18", "until": "2027-03-18", "src": "axis-fest"},
+   {"id": "axis-wed-flights-intl", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXIS", "kind": "flights", "abroad": true, "day": 3, "pct": 8, "max": 7500, "min": 15000, "times": "once a month", "from": "2026-10-07", "until": "2026-12-30", "src": "axis-wed"},
+   {"id": "axis-wed-business-intl", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISBIZINT", "kind": "flights", "abroad": true, "day": 3, "cabin": "j", "pct": 20, "max": 12500, "min": 75000, "note": "If it isn't accepted, try MMTAXISBIZ: the bank's page and its terms give different codes.", "times": "once a month", "from": "2026-10-07", "until": "2026-12-30", "src": "axis-wed"},
+   {"id": "axis-wed-business", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISBIZ", "kind": "flights", "abroad": false, "day": 3, "cabin": "j", "pct": 8, "max": 2500, "min": 15000, "times": "once a month", "from": "2026-10-07", "until": "2026-12-30", "src": "axis-wed"},
+   {"id": "axis-wed-hotels-intl", "cards": ["axis-horizon", "axis-magnus", "axis-flipkart"], "bank": "Axis", "site": "MakeMyTrip", "code": "MMTAXISINT", "kind": "hotels", "abroad": true, "day": 3, "pct": 15, "max": 20000, "min": 15000, "note": "Only at some hotels, marked on the site.", "times": "once a month", "from": "2026-10-07", "until": "2026-12-30", "src": "axis-wed"},
+   {"id": "hdfc-cleartrip", "cards": ["hdfc-regalia-gold", "hdfc-millennia", "hdfc-dcb-metal", "hdfc-infinia"], "bank": "HDFC", "not": ["tata", "neu", "swiggy", "marriott", "irctc", "indigo", "flipkart", "payzapp", "pixel"], "site": "Cleartrip", "kind": "flights", "abroad": false, "each": 350, "max": 700, "min": 5000, "times": "while it runs", "from": "2026-09-30", "until": "2026-12-31", "src": "hdfc-cleartrip"},
+   {"id": "hdfc-easemytrip", "cards": ["hdfc-regalia-gold", "hdfc-millennia", "hdfc-dcb-metal", "hdfc-infinia"], "bank": "HDFC", "not": ["tata", "neu", "swiggy", "marriott", "irctc", "indigo", "flipkart", "payzapp", "pixel"], "site": "EaseMyTrip", "kind": "flights", "abroad": true, "flat": 1000, "min": 15000, "times": "once", "from": "2026-10-01", "until": "2026-12-31", "src": "hdfc-emt-flight"},
+   {"id": "hdfc-airindia", "cards": ["hdfc-regalia-gold", "hdfc-millennia", "hdfc-dcb-metal", "hdfc-infinia"], "bank": "HDFC", "not": ["tata", "neu", "swiggy", "marriott", "irctc", "indigo", "flipkart", "payzapp", "pixel"], "site": "Air India", "kind": "flights", "abroad": true, "flat": 1000, "note": "Only on some flights.", "times": "while it runs", "from": "2026-10-01", "until": "2026-12-31", "src": "hdfc-airindia"},
+   {"id": "hdfc-easemytrip-hotel", "cards": ["hdfc-regalia-gold", "hdfc-millennia", "hdfc-dcb-metal", "hdfc-infinia"], "bank": "HDFC", "not": ["tata", "neu", "swiggy", "marriott", "irctc", "indigo", "flipkart", "payzapp", "pixel"], "site": "EaseMyTrip", "kind": "hotels", "abroad": false, "flat": 500, "min": 3500, "note": "Only at some hotels.", "times": "while it runs", "from": "2026-10-01", "until": "2026-12-31", "src": "hdfc-emt-hotel"},
+   {"id": "hdfc-easemytrip-hotel-intl", "cards": ["hdfc-regalia-gold", "hdfc-millennia", "hdfc-dcb-metal", "hdfc-infinia"], "bank": "HDFC", "not": ["tata", "neu", "swiggy", "marriott", "irctc", "indigo", "flipkart", "payzapp", "pixel"], "site": "EaseMyTrip", "kind": "hotels", "abroad": true, "flat": 500, "min": 3500, "note": "Only at some hotels.", "times": "while it runs", "from": "2026-10-01", "until": "2026-12-31", "src": "hdfc-emt-hotel"},
+   {"id": "hdfc-yatra-hotel", "cards": ["hdfc-regalia-gold", "hdfc-millennia", "hdfc-dcb-metal", "hdfc-infinia"], "bank": "HDFC", "not": ["tata", "neu", "swiggy", "marriott", "irctc", "indigo", "flipkart", "payzapp", "pixel"], "site": "Yatra", "kind": "hotels", "abroad": false, "pct": 12, "max": 5000, "times": "once", "from": "2026-10-01", "until": "2026-12-31", "src": "hdfc-yatra"},
+   {"id": "icici-goibibo-flights", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "Goibibo", "code": "GOICICIFEST", "kind": "flights", "abroad": false, "upTo": true, "day": 1, "pct": 10, "max": 1800, "min": 5000, "times": "once for each kind of booking", "from": "2026-10-01", "until": "2026-12-31", "src": "icici-goibibo"},
+   {"id": "icici-goibibo-flights-intl", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "Goibibo", "code": "GOICICIFESTINT", "kind": "flights", "abroad": true, "upTo": true, "day": 1, "pct": 10, "max": 7500, "min": 15000, "times": "once for each kind of booking", "from": "2026-10-01", "until": "2026-12-31", "src": "icici-goibibo"},
+   {"id": "icici-goibibo-hotels", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "Goibibo", "code": "GOICICIFEST", "kind": "hotels", "abroad": false, "upTo": true, "day": 1, "pct": 15, "max": 5000, "min": 4000, "note": "Only at some hotels.", "times": "once for each kind of booking", "from": "2026-10-01", "until": "2026-12-31", "src": "icici-goibibo"},
+   {"id": "icici-goibibo-hotels-intl", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "Goibibo", "code": "GOICICIFESTINT", "kind": "hotels", "abroad": true, "upTo": true, "day": 1, "pct": 15, "max": 15000, "min": 10000, "note": "Only at some hotels.", "times": "once for each kind of booking", "from": "2026-10-01", "until": "2026-12-31", "src": "icici-goibibo"},
+   {"id": "icici-ixigo-flights", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "ixigo", "code": "ICICIDCC", "kind": "flights", "abroad": false, "pct": 12, "max": 1200, "min": 5000, "times": "once for each kind of booking", "from": "2026-12-23", "until": "2026-12-24", "src": "icici-ixigo-flights"},
+   {"id": "icici-ixigo-flights-intl", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "ixigo", "code": "ICICINCC", "kind": "flights", "abroad": true, "pct": 12, "max": 5000, "min": 10000, "times": "once for each kind of booking", "from": "2026-12-23", "until": "2026-12-24", "src": "icici-ixigo-flights"},
+   {"id": "icici-ixigo-hotels", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "ixigo", "code": "ICICIDCC", "kind": "hotels", "abroad": false, "pct": 12, "max": 1200, "min": 5000, "times": "once for each kind of booking", "from": "2026-12-23", "until": "2026-12-24", "src": "icici-ixigo-hotels"},
+   {"id": "icici-ixigo-hotels-intl", "cards": [], "bank": "ICICI", "not": ["amazon", "makemytrip"], "site": "ixigo", "code": "ICICINCC", "kind": "hotels", "abroad": true, "pct": 12, "max": 5000, "min": 10000, "times": "once for each kind of booking", "from": "2026-12-23", "until": "2026-12-24", "src": "icici-ixigo-hotels"}
   ]
  },
  "tripRe": {
