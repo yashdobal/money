@@ -274,7 +274,13 @@ impl Engine {
         if !self.bills_from_salary(cyc) { return vec![]; }
         let now = self.today();
         let (lo, hi) = (cyc.p0, cyc.p1);
-        let states: Vec<CardState> = self.open_groups(None).iter().map(|g| self.group_state(g, now)).collect();
+        // The statement this salary pays may not be the card's latest: the next one can close before payday. The bill
+        // stays with the salary till then, so the card is read as of that statement (its payments since still count).
+        let states: Vec<CardState> = self.open_groups(None).iter().map(|g| {
+            let cfg = &self.groups[g]; let p = parts(cyc.p0);
+            let stmt = on_day(p.y, p.m - self.bill_shift(cfg.stmt_day, cfg.due_after, cfg.pay_early), cfg.stmt_day);
+            self.group_state(g, stmt.min(now))
+        }).collect();
         let back = self.owed_back(&states).parts;
         let back_of = |g: &str, billed: bool| back.iter().filter(|p| p.card == g && p.billed == billed).map(|p| p.amt).sum::<f64>();
         let mut out = vec![];

@@ -732,8 +732,6 @@ fn a_bill_due_around_payday_keeps_to_one_salary() {
         e.clock = Some(day("2026-12-23") + i * 5 * time::DAY);
         let cur = e.pay_cycle();
         for c in [cur, e.next_cycle(&cur)] { for k in ["late-one", "month-end"] {
-            // (a bill already replaced by a newer statement isn't listed any more)
-            if k == "month-end" && c == cur && !e.month_plan(&c).cards.iter().any(|b| b.key == k) { continue; }
             let b = row(&e, &c, k);
             let was = seen.entry((ym(c.p0), k)).or_insert_with(|| ym(b.stmt)); assert_eq!(*was, ym(b.stmt), "{} moved between salaries", k);
             assert_eq!(ym(b.stmt), if k == "late-one" { time::ym_add(&ym(c.p0), 1) } else { ym(c.p0) });
@@ -746,6 +744,36 @@ fn a_bill_due_around_payday_keeps_to_one_salary() {
     let mut ed = e.card_edit_of("month-end").unwrap(); ed.pay_early = true; assert_eq!(e.edit_card("month-end", &ed), "");
     assert_eq!(time::iso(row(&e, &cyc, "month-end").due), "2027-01-31"); assert!(e.card_edit_of("month-end").unwrap().pay_early);
     ed.pay_early = false; assert_eq!(e.edit_card("month-end", &ed), ""); assert_eq!(time::iso(row(&e, &cyc, "month-end").due), "2026-12-31");
+}
+
+/// A bill stays on its salary's list, and counted, until the next payday: the card's next statement closing before then
+/// doesn't take it off (nor does paying it), and the new statement counts under the next salary only.
+#[test]
+fn a_bill_stays_listed_until_the_next_payday() {
+    let at = |e: &mut Engine, s: &str| e.clock = Some(time::parse_iso(s).unwrap() + 12 * 3_600_000);
+    let mut e = make();
+    at(&mut e, "2026-12-24");
+    assert_eq!(e.add_card("Mid Month", "SBI", "4219", "Visa", 21, 20, "", false, None), "");
+    assert_eq!(e.add_manual("Shoes", "10000", "Shopping", "2026-12-15", "mid-month", ""), "");
+    let salary = e.next_cycle(&e.pay_cycle()); let next = e.next_cycle(&salary);
+    assert_eq!((time::iso(salary.p0), time::iso(salary.p1)), ("2026-12-31".into(), "2027-01-29".into()));
+    let row = |e: &Engine, c: &money_core::engine::Cyc| { let v: Vec<_> = e.month_plan(c).cards.into_iter().filter(|b| b.key == "mid-month").collect(); assert_eq!(v.len(), 1, "one bill in {}", time::iso(c.p0)); v[0].clone() };
+    let check = |e: &Engine, paid: bool| {
+        let b = row(e, &salary);
+        assert_eq!((time::iso(b.stmt), time::iso(b.due), b.billed, b.total, b.amt, b.paid), ("2026-12-21".into(), "2027-01-10".into(), true, 10000.0, 10000.0, paid));
+    };
+    // the day before the next statement, the day it closes, and the day before payday: still there, still counted
+    for paid in [false, true] {
+        if paid { at(&mut e, "2027-01-08"); assert_eq!(e.add_payment("mid-month", "2027-01-08", "10000"), ""); }
+        for d in ["2027-01-08", "2027-01-20", "2027-01-21", "2027-01-28"] { at(&mut e, d); assert_eq!(e.pay_cycle().p0, salary.p0); check(&e, paid); }
+    }
+    // what's bought in January is on the statement of the 21st: the next salary's, before and after it closes
+    assert_eq!(e.add_manual("Bag", "4000", "Shopping", "2027-01-12", "mid-month", ""), "");
+    for d in ["2027-01-20", "2027-01-21", "2027-01-28", "2027-01-29"] {
+        at(&mut e, d); let b = row(&e, &next);
+        assert_eq!((time::iso(b.stmt), b.total, b.amt), ("2027-01-21".into(), 4000.0, 4000.0), "on {d}");
+        check(&e, true);
+    }
 }
 
 /* ---------------- a card bill paid through an app that doesn't say "card"; money sent to family ---------------- */
