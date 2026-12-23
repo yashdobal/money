@@ -404,6 +404,25 @@ mod tests {
         let t = get("trips", json!({}));
         assert!(t.get("error").is_none(), "{}", t);
         let n0 = t["trip"]["nights"].as_i64().unwrap();
+        assert_eq!((t["trip"]["from"]["name"].as_str(), t["trip"]["to"]["name"].as_str()), (Some("Delhi"), Some("Goa")));
+        // the place search, a new destination, and every way to book opening with its steps
+        assert_eq!(get("places", json!({ "q": "bombay" }))["rows"][0]["name"], "Mumbai");
+        assert!(get("places", json!({}))["rows"].as_array().unwrap().len() > 6 && get("places", json!({ "q": "zzzz" }))["rows"].as_array().unwrap().is_empty());
+        for to in ["jaipur-in", "tokyo-jp", "lima-pe", "agra-in"] {
+            doit("setTrip", json!({ "k": "to", "v": to }));
+            let t = get("trips", json!({}));
+            assert_eq!(t["trip"]["to"]["id"], to);
+            for b in t["book"].as_array().unwrap() {
+                assert!(b["best"].is_object(), "{}", b);
+                for w in std::iter::once(&b["best"]).chain(b["ways"].as_array().unwrap()).chain(b["later"].as_array().unwrap()) {
+                    let x = get("tripWay", json!({ "key": format!("{}|{}", b["what"].as_str().unwrap(), w["id"].as_str().unwrap()) }));
+                    assert!(x["steps"].as_array().map(|s| !s.is_empty()).unwrap_or(false), "{} {}", w, x);
+                }
+            }
+        }
+        doit("setTrip", json!({ "k": "swap", "v": true }));
+        assert_eq!(get("trips", json!({}))["trip"]["from"]["id"], "agra-in");
+        doit("resetTrip", json!({}));
         doit("setTrip", json!({ "k": "nights", "v": n0 + 1 }));
         assert_eq!(get("trips", json!({}))["trip"]["nights"].as_i64().unwrap(), n0 + 1);
         for x in t["best"]["rows"].as_array().unwrap().iter().chain(t["get"]["rows"].as_array().unwrap()) {

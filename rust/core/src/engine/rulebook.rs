@@ -66,13 +66,24 @@ impl TripCard {
     /// This card's points for ONE partner point (ai, kf, accor), if they move there.
     pub fn to_of(&self, p: &str) -> Option<f64> { f(self.to.get(p)).filter(|r| *r != 0.0) }
 }
-#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
-pub struct Award { #[serde(default)] pub y: Option<f64>, #[serde(default)] pub j: Option<f64> }
-impl Award { pub fn of(&self, cab: &str) -> Option<f64> { (if cab == "j" { self.j } else { self.y }).filter(|v| *v != 0.0) } }
+/// Room prices for a country (budget, mid-range, luxury; US dollars), read from a page.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct Country { pub id: String, pub name: String, pub city: String, #[serde(default)] pub ai: Option<Award>, #[serde(default)] pub kf: Option<Award>, pub hotel: Vec<f64>,
-    #[serde(default)] pub hsrc: String, #[serde(default)] pub rough: bool }
-impl Country { pub fn award(&self, p: &str) -> Option<&Award> { if p == "ai" { self.ai.as_ref() } else { self.kf.as_ref() } } }
+pub struct Country { pub id: String, pub name: String, pub city: String, pub hotel: Vec<f64>, #[serde(default)] pub hsrc: String, #[serde(default)] pub rough: bool }
+/// A discount code for one card on a booking site, for the days it runs.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer { pub id: String, pub card: String, pub site: String, pub code: String, #[serde(default)] pub code_intl: Option<String>, pub kinds: Vec<String>, pub pct: f64,
+    /// the most it takes off, within India and abroad
+    pub dom: f64, pub intl: f64, #[serde(default)] pub min: f64, #[serde(default)] pub min_intl: Option<f64>, pub times: String, pub from: String, pub until: String, pub src: String }
+impl Offer {
+    pub fn code(&self, abroad: bool) -> &str { if abroad { self.code_intl.as_deref().unwrap_or(&self.code) } else { &self.code } }
+    /// Rupees off a booking of `amt` on `day` (yyyy-mm-dd); 0 when it doesn't apply.
+    pub fn off(&self, kind: &str, amt: f64, abroad: bool, day: &str) -> f64 {
+        let min = if abroad { self.min_intl.unwrap_or(self.min) } else { self.min };
+        if !self.kinds.iter().any(|k| k == kind) || amt < min || day < self.from.as_str() || day > self.until.as_str() { return 0.0; }
+        (amt * self.pct / 100.0).min(if abroad { self.intl } else { self.dom }).floor()
+    }
+}
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Airline { pub name: String, pub short: String, pub unit: String, #[serde(default)] pub via: Option<String>, #[serde(default)] pub src: Vec<String> }
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -88,7 +99,7 @@ pub struct Kind { pub id: String, pub name: String, pub re: Option<JsRe> }
 #[derive(Clone)]
 pub struct Rulebook {
     pub trips_checked: String, pub usd: f64, pub eur: f64, pub accor_per: f64, pub accor_eur: f64,
-    pub air: Map<String, Value>, pub countries: Vec<Country>, pub trip_cards: Vec<TripCard>, pub trip_out: Vec<LeftOut>, pub trip_sources: Map<String, Value>,
+    pub air: Map<String, Value>, pub countries: Vec<Country>, pub offers: Vec<Offer>, pub trip_cards: Vec<TripCard>, pub trip_out: Vec<LeftOut>, pub trip_sources: Map<String, Value>,
     pub trip_re: Vec<(String, JsRe)>, pub trip_left_out: Vec<String>,
     pub hotel_tier: Vec<String>, pub cabins: Vec<(String, String)>, pub accor_src: Vec<String>, pub fx_src: Vec<String>,
     pub rew_checked: String, pub value_ai: f64, pub value_kf: f64, pub rew_cards: Vec<RewCard>, pub rew_sources: Map<String, Value>,
@@ -96,7 +107,7 @@ pub struct Rulebook {
 }
 impl Rulebook {
     pub fn airline(&self, p: &str) -> Airline { serde_json::from_value(self.air.get(p).cloned().unwrap_or(Value::Null)).unwrap_or(Airline { name: p.into(), short: p.into(), unit: "points".into(), via: None, src: vec![] }) }
-    pub fn country(&self, id: &str) -> &Country { self.countries.iter().find(|c| c.id == id).unwrap_or(&self.countries[0]) }
+    pub fn country(&self, id: &str) -> Option<&Country> { self.countries.iter().find(|c| c.id.eq_ignore_ascii_case(id)) }
     pub fn trip_card(&self, id: &str) -> Option<&TripCard> { self.trip_cards.iter().find(|c| c.id == id) }
     pub fn rew_card(&self, id: &str) -> Option<&RewCard> { self.rew_cards.iter().find(|c| c.id == id) }
     pub fn kind(&self, id: &str) -> &Kind { self.kinds.iter().find(|k| k.id == id).unwrap_or_else(|| self.kinds.last().unwrap()) }
@@ -223,6 +234,7 @@ fn build(d: &Value) -> Rulebook {
         trips_checked: s(&t["checked"]), usd: t["fx"]["usd"].as_f64().unwrap(), eur: t["fx"]["eur"].as_f64().unwrap(),
         accor_per: t["accor"]["per"].as_f64().unwrap(), accor_eur: t["accor"]["eur"].as_f64().unwrap(),
         air: t["air"].as_object().cloned().unwrap_or_default(), countries: serde_json::from_value(t["countries"].clone()).expect("countries"),
+        offers: serde_json::from_value(t["offers"].clone()).expect("offers"),
         trip_cards, trip_out: serde_json::from_value(t["out"].clone()).unwrap_or_default(), trip_sources: t["sources"].as_object().cloned().unwrap_or_default(),
         trip_re: d["tripRe"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), JsRe::new(v.as_str().unwrap()))).collect(),
         trip_left_out: strs(&d["tripLeftOut"]),

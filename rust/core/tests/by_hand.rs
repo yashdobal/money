@@ -48,18 +48,20 @@ fn trips_on_points() {
     }
     for c in &d.countries {
         assert!(srcs.contains(&c.hsrc) && c.hotel.len() == 3 && c.hotel[0] < c.hotel[1] && c.hotel[1] < c.hotel[2], "{} hotel prices", c.id);
-        assert!(c.ai.as_ref().and_then(|a| a.y).unwrap_or(0.0) > 0.0, "{} has no economy price", c.id);
+        assert!(places::places().iter().any(|p| p.cc.eq_ignore_ascii_case(&c.id)), "{} has no place", c.id);
     }
     assert!(regex::Regex::new(r"^\d{4}-\d{2}-\d{2}$").unwrap().is_match(&d.trips_checked));
 
-    // the default plan: Japan, 2 people, 7 nights, economy, a mid-range hotel paid with points
+    // the default plan: Delhi to Goa, 2 people, 7 nights, economy, a mid-range hotel
+    assert_eq!((e.trip_plan().from.id.as_str(), e.trip_plan().to.id.as_str()), ("delhi-in", "goa-in"));
+    e.set_trip("to", json!("tokyo-jp"));
     let p = e.trip_plan();
-    assert_eq!((p.country.as_str(), p.people, p.nights, p.cabin.as_str(), p.stay, p.hotel, p.air.as_str(), p.when.as_str()), ("jp", 2, 7, "y", true, 1, "", ""));
+    assert_eq!((p.to.name.as_str(), p.people, p.nights, p.cabin.as_str(), p.stay, p.hotel, p.air.as_str(), p.when.as_str()), ("Tokyo", 2, 7, "y", true, 1, "", ""));
     let n = Engine::trip_need(&p);
     assert_eq!(n.cabin, "y");
     assert_eq!(n.airs.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["ai", "kf"], "fewest points first");
     assert_eq!((n.preferred.as_str(), n.airline.as_str()), ("ai", "ai"));
-    assert_eq!(n.flight.total, 30000.0 * 4.0, "Air India: 30,000 each way × 2 people × 2");
+    assert_eq!(n.miles(), 30000.0 * 4.0, "Air India: 30,000 each way × 2 people × 2");
     assert_eq!(n.airs[1].total, 42000.0 * 4.0);
     assert_eq!(n.rooms, 1);
     assert_eq!(n.usual, jround(107.0 * d.usd / 50.0) * 50.0, "mid-range room in rupees");
@@ -125,33 +127,33 @@ fn trips_on_points() {
 
     // the other airline
     e.set_trip("income", json!(1200000)); e.set_trip("air", json!("kf")); m = e.trip_model();
-    assert_eq!((m.need.airline.as_str(), m.need.preferred.as_str(), m.need.flight.total), ("kf", "ai", 168000.0));
+    assert_eq!((m.need.airline.as_str(), m.need.preferred.as_str(), m.need.miles()), ("kf", "ai", 168000.0));
     assert_eq!(ids(&m.best)[..3], ["hdfc-dcb-metal", "hdfc-infinia", "axis-magnus"], "1:1 to KrisFlyer at 3.33 per ₹100 leads");
     assert!(m.off.iter().any(|x| x.card.id == "sbi-aurum") && m.off.iter().any(|x| x.card.id == "sbi-miles"), "cards with no KrisFlyer drop out");
     assert_eq!(find(&m, "hdfc-regalia-gold").fl.unwrap().pts, 336000.0);
-    e.set_trip("country", json!("th")); assert_eq!(e.trip_plan().air, "", "a chosen airline belongs to its route");
-    e.set_trip("country", json!("jp"));
+    e.set_trip("to", json!("bangkok-th")); assert_eq!(e.trip_plan().air, "", "a chosen airline belongs to its route");
+    e.set_trip("to", json!("tokyo-jp"));
 
     // business class
     e.set_trip("cabin", json!("j")); m = e.trip_model();
-    assert_eq!(m.need.cabin, "j"); assert_eq!(m.need.airs.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["kf"]); assert_eq!(m.need.flight.total, 88000.0 * 4.0);
+    assert_eq!(m.need.cabin, "j"); assert_eq!(m.need.airs.iter().map(|a| (a.id.as_str(), a.one_way)).collect::<Vec<_>>(), [("kf", 88000.0), ("ai", 90000.0)]); assert_eq!(m.need.miles(), 88000.0 * 4.0);
     assert_eq!(find(&m, "hsbc-travelone").fl.unwrap().prog, "kf"); assert!(find(&m, "sbi-miles").fl.is_none());
-    e.set_trip("country", json!("fr")); m = e.trip_model();
-    assert_eq!((m.need.cabin.as_str(), m.need.no_business, m.need.flight.total), ("y", true, 35000.0 * 4.0), "France: no business price");
-    e.set_trip("cabin", json!("y")); e.set_trip("country", json!("au")); m = e.trip_model();
-    assert_eq!((m.need.preferred.as_str(), m.need.airline.as_str()), ("kf", "kf"), "Australia: KrisFlyer preferred");
+    e.set_trip("to", json!("goa-in")); m = e.trip_model();
+    assert_eq!((m.need.cabin.as_str(), m.need.no_business, m.need.miles()), ("y", true, 5000.0 * 4.0), "within India: no business price in points");
+    e.set_trip("cabin", json!("y")); e.set_trip("to", json!("sydney-au")); m = e.trip_model();
+    assert_eq!((m.need.preferred.as_str(), m.need.miles()), ("ai", 40000.0 * 4.0), "Australia: Air India asks for less");
 
     // the hotel: its budget, your own price, or left out
-    e.set_trip("country", json!("th")); e.set_trip("people", json!(3)); e.set_trip("nights", json!(5)); e.set_trip("hotel", json!(0)); m = e.trip_model();
+    e.set_trip("to", json!("bangkok-th")); e.set_trip("people", json!(3)); e.set_trip("nights", json!(5)); e.set_trip("hotel", json!(0)); m = e.trip_model();
     assert_eq!(m.need.usual, jround(15.0 * d.usd / 50.0) * 50.0); assert_eq!(m.need.rooms, 2);
     e.set_trip("night", json!(4000)); m = e.trip_model();
-    assert_eq!((m.need.hotel_cost, m.need.typed, m.need.flight.total), (4000.0 * 2.0 * 5.0, true, 12000.0 * 6.0));
+    assert_eq!((m.need.hotel_cost, m.need.typed, m.need.miles()), (4000.0 * 2.0 * 5.0, true, 12000.0 * 6.0));
     e.set_trip("stay", json!(false)); m = e.trip_model();
     assert_eq!((m.need.accor_pts, m.need.hotel_cost), (0.0, 0.0));
     let hs = find(&m, "hsbc-travelone");
     assert!(hs.ht.is_none()); assert_eq!(hs.total, 72000.0); assert!(!hs.warn.iter().any(|w| w.contains("cash")));
     e.set_trip("stay", json!(true));
-    e.set_trip("country", json!("jp")); assert_eq!(e.trip_plan().night, None, "a typed room price doesn't follow you to another country");
+    e.set_trip("to", json!("tokyo-jp")); assert_eq!(e.trip_plan().night, None, "a typed room price doesn't follow you to another country");
 
     // a date gives a pace: 14 months away, less 2 to book
     let pp = time::parts(e.now());
@@ -176,6 +178,7 @@ fn trips_on_points() {
     // a plan saved by the first version (one "style", one card) still means the same
     e.overrides.insert("trip".into(), json!({ "country": "sg", "style": 3, "card": "axis-horizon", "have": 7000 }));
     let p = e.trip_plan();
+    assert_eq!((p.from.name.as_str(), p.to.name.as_str()), ("Delhi", "Singapore"), "a country saved before cities");
     assert_eq!((p.cabin.as_str(), p.hotel, p.mine.clone(), p.pts.clone()), ("j", 2, vec!["axis-horizon".to_string()], vec![("axis-horizon".to_string(), 7000.0)]));
     e.set_trip("nights", json!(4));
     let t = e.overrides["trip"].clone();
@@ -184,7 +187,7 @@ fn trips_on_points() {
     e.reset_trip(); m = e.trip_model();
     let rg = find(&m, "sbi-miles");
     assert_eq!((rg.owned, rg.auto, rg.add_on), (true, true, true)); assert!(rg.warn.iter().any(|w| w.contains("add-on")));
-    e.set_trip_card("sbi-miles", false, 90000.0); m = e.trip_model();
+    e.set_trip("to", json!("tokyo-jp")); e.set_trip_card("sbi-miles", false, 90000.0); m = e.trip_model();
     let rg = find(&m, "sbi-miles");
     assert_eq!((rg.owned, rg.have, rg.left), (true, 90000.0, rg.total - 90000.0));
 
@@ -197,6 +200,114 @@ fn trips_on_points() {
         ("Blinkit", "Groceries", "grocery"), ("Swiggy", "Food & dining", "other")] {
         assert_eq!(Engine::trip_kind(desc, cat), kind, "{}", desc);
     }
+}
+
+/* ---------------- any city to any city ---------------- */
+#[test]
+fn places_and_their_points() {
+    use places::*;
+    let ids: HashSet<&String> = places().iter().map(|p| &p.id).collect();
+    assert_eq!(ids.len(), places().len(), "no place twice");
+    for p in places() { assert!(!p.country().is_empty(), "{} has no country", p.id); assert!(p.lat.abs() <= 90.0 && p.lon.abs() <= 180.0 && room_guess(p)[0] < room_guess(p)[1], "{}", p.id); }
+    let at = |id: &str| place(id).unwrap_or_else(|| panic!("{}", id));
+    // the search: names, old names, codes, states, countries, and one slip
+    let first = |q: &str| find_places(q, 5).first().map(|p| p.name.clone()).unwrap_or_default();
+    for (q, n) in [("goa", "Goa"), ("Bombay", "Mumbai"), ("bangalore", "Bengaluru"), ("banglore", "Bengaluru"), ("  KASHMIR ", "Srinagar"), ("vizag", "Visakhapatnam"), ("maldives", "Male"), ("japan", "Tokyo"),
+        ("lond", "London"), ("jfk", "New York"), ("zürich", "Zurich"), ("machu picchu", "Cusco"), ("kerala", "Kochi"), ("thailand", "Bangkok")] { assert_eq!(first(q), n, "{}", q); }
+    assert!(find_places("qqqq", 5).is_empty() && find_places("", 5).is_empty());
+    near(km(at("delhi-in"), at("mumbai-in")), 1140.0, 25.0, "Delhi to Mumbai");
+
+    // within India: prices read for the route, and an estimate by distance for the rest
+    let ai = |a: &str, b: &str| air_india(at(a), at(b));
+    for (a, b, y) in [("delhi-in", "goa-in", 5000.0), ("goa-in", "delhi-in", 5000.0), ("bengaluru-in", "chennai-in", 1500.0), ("delhi-in", "srinagar-in", 7000.0)] {
+        let x = ai(a, b).unwrap(); assert_eq!((x.y, x.j, x.approx), (y, None, false), "{} {}", a, b); assert!(krisflyer(at(a), at(b)).is_none(), "KrisFlyer has nothing within India");
+    }
+    let x = ai("mumbai-in", "kolkata-in").unwrap(); assert_eq!((x.y, x.approx), (6500.0, true));
+    let x = ai("delhi-in", "manali-in").unwrap(); assert_eq!((x.y, x.to.name.as_str()), (3000.0, "Chandigarh"), "the nearest airport");
+    for (a, b) in [("delhi-in", "agra-in"), ("bengaluru-in", "mysuru-in"), ("mumbai-in", "pune-in")] { assert!(ai(a, b).is_none(), "{} to {} isn't a flight", a, b); }
+
+    // abroad, by region; from a city the price isn't read from, the hop to Delhi is on top
+    for (b, y, j) in [("dubai-ae", 12000.0, 50000.0), ("bali-id", 12000.0, 50000.0), ("tokyo-jp", 30000.0, 90000.0), ("kyoto-jp", 30000.0, 90000.0), ("hanoi-vn", 30000.0, 90000.0), ("ho-chi-minh-city-vn", 12000.0, 50000.0),
+        ("london-gb", 35000.0, 100000.0), ("new-york-us", 40000.0, 130000.0), ("melbourne-au", 40000.0, 130000.0), ("toronto-ca", 50000.0, 130000.0), ("kathmandu-np", 10000.0, 40000.0)] {
+        for x in [ai("delhi-in", b).unwrap(), ai(b, "delhi-in").unwrap()] { assert_eq!((x.y, x.j, x.approx), (y, Some(j), false), "{}", b); }
+    }
+    let x = ai("patna-in", "singapore-sg").unwrap(); assert_eq!((x.y, x.approx, x.via), (12000.0 + 5500.0, true, Some("Delhi")));
+    assert!(ai("delhi-in", "lima-pe").is_none() && ai("london-gb", "new-york-us").is_none());
+
+    // KrisFlyer: the chart reads the same both ways, and a city without Singapore Airlines uses its nearest, at home first
+    for a in 0..13 { for b in 0..13 { assert_eq!((KF_Y[a][b], KF_J[a][b]), (KF_Y[b][a], KF_J[b][a]), "zones {} and {}", a + 1, b + 1); assert_eq!(KF_Y[a][b] == 0.0, KF_J[a][b] == 0.0); } }
+    let kf = |a: &str, b: &str| krisflyer(at(a), at(b));
+    let x = kf("patna-in", "singapore-sg").unwrap(); assert_eq!((x.y, x.j, x.from.name.as_str(), x.via), (19000.0, Some(45000.0), "Kolkata", None));
+    let x = kf("tokyo-jp", "sydney-au").unwrap(); assert_eq!((x.y, x.j, x.via), (44500.0, Some(108500.0), Some("Singapore")));
+    assert!(kf("delhi-in", "london-gb").is_none(), "not on the chart");
+}
+
+/* ---------------- the best way to book ---------------- */
+#[test]
+fn the_best_way_to_book() {
+    let mut e = make();
+    let flight = |e: &Engine| e.trip_book(&e.trip_model()).into_iter().find(|b| b.what == "flight").unwrap();
+    let hotel = |e: &Engine| e.trip_book(&e.trip_model()).into_iter().find(|b| b.what == "hotel").unwrap();
+    // Delhi to Goa, two people, ₹10,000 each there and back; an HSBC TravelOne with no points
+    e.set_trip("fare", json!(10000)); e.set_trip_card("hsbc-travelone", true, 0.0);
+    let b = flight(&e);
+    assert_eq!((b.price, b.typed), (20000.0, true));
+    let w = &b.ways[0];
+    // 15% of 20,000 = 3,000 off (every site); then 4 points per ₹100 on 17,000 = 680 at ₹0.25 = ₹170
+    assert_eq!((w.kind, w.pay, w.back, w.used, w.save), ("code", 17000.0, 170.0, 0.0, 3170.0));
+    assert_eq!(w.code.as_deref(), Some("GOHSBCTRAVEL1"));
+    assert!(w.steps.iter().any(|s| s.contains("EMTHSBCT1") && s.contains("HSBCTRAVEL1")), "the other sites with the same discount: {:?}", w.steps);
+    // 20,000 points short: shown as something to save up for
+    assert_eq!(b.later[0].pts.as_ref().map(|p| (p.need, p.have)), Some((20000.0, 0.0)));
+    assert!(b.tip.as_deref().unwrap().starts_with("20,000 more points"), "{:?}", b.tip);
+
+    // with the points: 5,000 × 2 people × 2 ways = 20,000; ₹2,400 taxes; the points would be ₹5,000 of gift cards
+    e.set_trip_card("hsbc-travelone", true, 20000.0); e.set_trip("stay", json!(false));
+    let b = flight(&e); let w = &b.ways[0];
+    assert_eq!((w.kind, w.pay, w.used, w.save), ("points", 2400.0, 5000.0, 12600.0));
+    assert_eq!(b.ways[1].kind, "code", "the code is next best");
+    near(w.pts.as_ref().unwrap().gets, 0.88, 1e-9, "17,600 covered by 20,000 points");
+    // the hotel wants the same points (14,000 Accor points): they go there, where each covers more, and the flight falls back to the code
+    e.set_trip("stay", json!(true));
+    let h = hotel(&e);
+    assert_eq!((h.ways[0].kind, h.ways[0].pay, h.ways[0].pts.as_ref().unwrap().need), ("points", 0.0, 14000.0));
+    let b = flight(&e);
+    assert_eq!((b.ways[0].kind, b.later[0].kind), ("code", "points"), "20,000 + 14,000 is more than the 20,000 there are");
+    assert!(b.tip.as_deref().unwrap().contains("kept for the hotel"), "{:?}", b.tip);
+    e.set_trip_card("hsbc-travelone", true, 34000.0);
+    assert_eq!((flight(&e).ways[0].kind, hotel(&e).ways[0].kind), ("points", "points"), "enough for both");
+
+    // a code only counts while it runs: from 1 January 2027 there's none
+    e.set_trip_card("hsbc-travelone", true, 0.0);
+    e.clock = Some(time::parse_iso("2026-12-31").unwrap() + 12 * 3600 * 1000); assert_eq!(flight(&e).ways[0].kind, "code", "the last day");
+    e.clock = Some(time::parse_iso("2027-01-01").unwrap()); assert!(flight(&e).ways.iter().all(|w| w.kind != "code"), "over");
+    e.clock = Some(AT);
+    // abroad the most off is ₹5,000, and ixigo has another code there
+    e.set_trip("to", json!("dubai-ae")); e.set_trip("fare", json!(40000));
+    let b = flight(&e);
+    assert_eq!((b.price, b.ways[0].pay), (80000.0, 75000.0)); assert!(b.ways[0].steps.iter().any(|s| s.contains("IXHSBCN")));
+
+    // a route neither airline has a price for still says how to pay, and ranks the cards on the hotel
+    e.set_trip("to", json!("lima-pe")); let m = e.trip_model();
+    assert_eq!((m.need.airs.len(), m.need.airline.as_str(), m.need.lead()), (0, "", "accor"));
+    assert!(!flight(&e).ways.is_empty() && flight(&e).later.is_empty() && !m.best.is_empty());
+    e.set_trip("stay", json!(false)); let m = e.trip_model();
+    assert!(m.best.is_empty() && e.trip_book(&m).len() == 1);
+    // the same city, or a short drive: only the hotel
+    e.set_trip("stay", json!(true)); e.set_trip("from", json!("mumbai-in")); e.set_trip("to", json!("pune-in"));
+    assert_eq!(e.trip_book(&e.trip_model()).iter().map(|b| b.what).collect::<Vec<_>>(), ["hotel"]);
+
+    // turning the trip round, and picking the other end's city
+    e.set_trip("swap", json!(true)); let p = e.trip_plan(); assert_eq!((p.from.name.as_str(), p.to.name.as_str(), p.fare), ("Pune", "Mumbai", None));
+    e.set_trip("to", json!("pune-in")); let p = e.trip_plan(); assert_eq!((p.from.name.as_str(), p.to.name.as_str()), ("Mumbai", "Pune"));
+
+    // the programmes: within India IndiGo, ITC and Taj are there too, marked as not confirmed
+    e.set_trip("from", json!("delhi-in")); e.set_trip("to", json!("goa-in"));
+    let ids = |e: &Engine| e.trip_systems(&e.trip_model()).into_iter().map(|s| (s.id, s.sure)).collect::<Vec<_>>();
+    let want = |v: &[(&str, bool)]| v.iter().map(|x| (x.0.to_string(), x.1)).collect::<Vec<_>>();
+    assert_eq!(ids(&e), want(&[("ai", true), ("bluchip", false), ("accor", true), ("itc", false), ("taj", false), ("marriott", false)]));
+    e.set_trip("to", json!("singapore-sg"));
+    assert_eq!(ids(&e), want(&[("ai", true), ("kf", true), ("accor", true), ("marriott", false)]));
 }
 
 /* ---------------- rewards (tools/rn/rewards.test.mjs) ---------------- */

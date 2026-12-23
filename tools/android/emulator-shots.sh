@@ -87,6 +87,12 @@ for pg in activity rewards trips settings; do
   native $pg;                                 shot phone-native-$pg 4
   adb shell input swipe 500 1800 500 400 300; shot phone-native-$pg-more 2
 done
+# Trips: search another city from the ticket (type it, Go picks the first), and the page works itself out for it
+adb shell am force-stop $PKG; native trips; sleep 5
+XY=$(spot "To Goa. Change it"); if [ -n "$XY" ]; then adb shell input tap $XY; sleep 3; adb shell input text "bangkok"; shot phone-native-trips-search 3
+  adb shell input keyevent KEYCODE_ENTER; shot phone-native-trips-bangkok 4
+  if [ -n "$(spot "To Bangkok. Change it")" ]; then echo "::notice::PASS Trips finds a city and works it out"; else echo "::error::FAIL Trips didn't change to Bangkok"; fail=1; fi
+else echo "::error::FAIL no city to tap on Trips"; fail=1; fi
 # a colour theme: tap Indigo in Settings; it's chosen, and still is after the app is closed and opened again
 # (a fresh start: the page would still be scrolled down from the pictures above, with the colours out of sight)
 adb shell am force-stop $PKG; native settings; sleep 5

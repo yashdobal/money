@@ -1,12 +1,12 @@
-//! Trips: a trip paid for with card points. Where and how → the airline → the points it
-//! takes → the best cards for that airline → the cards you can get; and the sheets for one card, the income used, the
-//! monthly spending and where the numbers come from.
+//! Trips: from any city to any city, the cheapest way to book the flight and the hotel, the points programmes that work
+//! there, the best cards for them and the cards you can get; and the sheets for picking a place, one way to book, one
+//! card, the income used, the monthly spending and where the numbers come from.
 
 use crate::kit::*;
 use crate::state::*;
 use dioxus::prelude::*;
 use money_core::engine::rulebook::rulebook;
-use money_core::engine::{add_months, month_name, parse_float, TripModel, TripRow};
+use money_core::engine::{add_months, find_places, km, lead_words, month_name, no_award_words, parse_float, place_ideas, place_note, price_links, worth_words, Book, BookWay, Place, System, TripModel, TripRow};
 use money_core::fmt::{locale_in, money, round};
 use money_core::time;
 use serde_json::Value;
@@ -15,10 +15,11 @@ pub fn pts(n: f64) -> String { locale_in(round(n)) }
 pub fn span(m: i32) -> String { if m < 12 { plural(m as i64, "month") } else if m % 12 != 0 { format!("{} yr {} mo", m / 12, m % 12) } else { plural((m / 12) as i64, "year") } }
 pub fn lakh(n: f64) -> String { format!("₹{}L", locale_in(round(n / 10000.0) / 10.0)) }
 fn people(n: i32) -> String { format!("{} {}", n, if n == 1 { "person" } else { "people" }) }
-pub fn trip_where(m: &TripModel) -> String { let n = &m.need; format!("{} · {} · {} · {}", n.country.name, people(n.people), plural(n.nights as i64, "night"), if n.cabin == "j" { "Business" } else { "Economy" }) }
+pub fn trip_where(m: &TripModel) -> String { let n = &m.need; format!("{} to {} · {} · {} · {}", n.from.name, n.to.name, people(n.people), plural(n.nights as i64, "night"), if n.cabin == "j" { "Business" } else { "Economy" }) }
 pub fn trip_ratio(r: f64) -> String { if r == 1.0 { "1 for 1".into() } else if r.fract() == 0.0 { format!("{} make 1", r) } else { format!("{} make 2", r * 2.0) } }
 pub fn trip_rate(r: f64) -> String { format!("{}", round(r * 100.0) / 100.0) }
 fn set_trip(k: &'static str, v: Value) { act(|e| e.set_trip(k, v)); }
+fn open(s: String) { *SHEET.write() = Some(s); }
 
 /// A label with a line under it, and something on the right.
 #[component]
@@ -58,104 +59,170 @@ fn badge(text: &str, tone: &str) -> Element { rsx! { span { class: "badge2 b-{to
 pub fn Trips() -> Element {
     let _ = VER();
     let m = eng(|e| e.trip_model());
-    // a laptop: your trip on the left, staying in view while you read what it takes on the right
+    let books = eng(|e| e.trip_book(&m)); let sys = eng(|e| e.trip_systems(&m));
+    // a laptop: your trip on the left, staying in view while you read how to book it on the right
     if WIDE() {
         return rsx! { div { class: "page wide-trips", div { class: "cols",
             div { class: "col c5 stick", Trip { m: m.clone() } }
-            div { class: "col c7", Points { m: m.clone() } Airline { m: m.clone() } Best { m: m.clone() } Get { m: m.clone() } Foot { m } }
+            div { class: "col c7", BestWay { m: m.clone(), books } Systems { m: m.clone(), sys } Best { m: m.clone() } Get { m: m.clone() } Foot { m } }
         } } };
     }
-    rsx! { div { class: "page", Trip { m: m.clone() } Airline { m: m.clone() } Points { m: m.clone() } Best { m: m.clone() } Get { m: m.clone() } Foot { m } } }
+    rsx! { div { class: "page", Trip { m: m.clone() } BestWay { m: m.clone(), books } Systems { m: m.clone(), sys } Best { m: m.clone() } Get { m: m.clone() } Foot { m } } }
 }
 
+/// One end of the ticket: the city, large; tapping it opens the search.
+#[component]
+fn End(k: &'static str, label: &'static str, name: String, sub: String) -> Element {
+    rsx! {
+        button { class: "tk-end", aria_label: "{label} {name}. Change it", onclick: move |_| open(format!("trip-place:{}", k)),
+            span { class: "tk-l", "{label}" } span { class: if name.len() > 11 { "tk-n long" } else { "tk-n" }, "{name}" } span { class: "tk-s", "{sub}" }
+        }
+    }
+}
 #[component]
 fn Trip(m: TripModel) -> Element {
     let rb = rulebook();
     let (p, n) = (&m.plan, &m.need);
+    let mut turns = use_signal(|| 0);
     let now = eng(|e| e.now());
     let months: Vec<(String, String)> = std::iter::once((String::new(), "No date yet".to_string()))
         .chain((0..48).map(|i| { let d = add_months(now, 1 + i); (time::ym_of(d), month_name(d)) })).collect();
     let touched = eng(|e| e.overrides.get("trip").and_then(|t| t.as_object()).map(|o| !o.is_empty()).unwrap_or(false));
     let when = p.when.clone();
+    let (flink, hlink) = price_links(n);
+    let flies = km(n.from, n.to) >= 200.0;
     rsx! {
         Panel { title: "Your trip", kind: "w", i: 0, right: if touched { Some(rsx! { button { class: "btn b-link", onclick: move |_| act(|e| e.reset_trip()), "Start again" } }) } else { None },
-            Q { text: "Where to", top: true }
-            Chips { value: p.country.clone(), onchange: move |v: String| set_trip("country", Value::from(v)), options: rb.countries.iter().map(|c| opt(&c.id, &c.name)).collect::<Vec<_>>() }
+            div { class: "ticket",
+                End { k: "from", label: "From", name: n.from.name.clone(), sub: n.from.sub() }
+                button { class: "tk-swap", aria_label: "Swap the two cities", onclick: move |_| { turns += 1; set_trip("swap", Value::Bool(true)); }, span { style: "transform:rotate({turns() * 180}deg)", Icon { name: "swap".to_string(), size: 19.0 } } }
+                End { k: "to", label: "To", name: n.to.name.clone(), sub: n.to.sub() }
+            }
+            div { class: "steps", Stepper { k: "people", label: "Travellers", value: p.people, max: 6 } Stepper { k: "nights", label: "Nights", value: p.nights, max: 30 } }
+            if flies {
+                Q { text: "Flight" }
+                Line { label: "Class", Seg { value: p.cabin.clone(), onchange: move |v: String| set_trip("cabin", Value::from(v)), options: rb.cabins.iter().map(|(i, nm)| opt(i, nm)).collect::<Vec<_>>() } }
+                Line { label: "Fare for one, there and back", sub: if n.fare_typed { format!("your price · we guessed {}", money(n.fare_usual)) } else { "our rough guess · type yours".to_string() },
+                    Amount { plain: true, value: p.fare, placeholder: money(n.fare_usual), label: "Round-trip fare for one person in rupees",
+                        ondone: move |v: Option<f64>| set_trip("fare", v.map(Value::from).unwrap_or(Value::Null)) } }
+                a { class: "btn b-link see", href: "{flink}", target: "_blank", rel: "noopener", "See today's fares" Icon { name: "out".to_string(), size: 15.0 } }
+            }
             Q { text: "Hotel" }
-            Line { label: "Pay for the hotel with points", sub: "off: you pay for the stay yourself",
-                Switch { on: p.stay, label: "Pay for the hotel with points", onchange: move |v: bool| set_trip("stay", if v { Value::Null } else { Value::Bool(false) }) } }
+            Line { label: "I need a hotel", sub: "off: only the flight is worked out",
+                Switch { on: p.stay, label: "I need a hotel", onchange: move |v: bool| set_trip("stay", if v { Value::Null } else { Value::Bool(false) }) } }
             if p.stay {
                 Line { label: "Budget",
                     Seg { value: p.hotel.to_string(), onchange: move |v: String| set_trip("hotel", Value::from(v.parse::<i64>().unwrap_or(1))),
                         options: rb.hotel_tier.iter().enumerate().map(|(i, t)| opt(&i.to_string(), &cap(t))).collect::<Vec<_>>() } }
-                Line { label: "A room for a night", sub: if n.typed { format!("your price · usually {}", money(n.usual)) } else { format!("the usual {} price in {}", rb.hotel_tier[n.tier], n.country.name) },
+                Line { label: "A room for a night", sub: if n.typed { format!("your price · usually {}", money(n.usual)) } else if n.rough { "our rough guess · type yours".to_string() } else { format!("the usual {} price in {}", rb.hotel_tier[n.tier], n.to.country()) },
                     Amount { plain: true, value: if n.typed { p.night } else { None }, placeholder: money(n.usual), label: "A room for a night in rupees",
                         ondone: move |v: Option<f64>| set_trip("night", v.map(Value::from).unwrap_or(Value::Null)) } }
+                a { class: "btn b-link see", href: "{hlink}", target: "_blank", rel: "noopener", "See today's hotel prices" Icon { name: "out".to_string(), size: 15.0 } }
             }
-            Q { text: "Flight" }
-            Line { label: "Class", Seg { value: p.cabin.clone(), onchange: move |v: String| set_trip("cabin", Value::from(v)), options: rb.cabins.iter().map(|(i, nm)| opt(i, nm)).collect::<Vec<_>>() } }
-            Q { text: "Travel days" }
-            div { class: "steps", Stepper { k: "nights", label: "Nights", value: p.nights, max: 30 } Stepper { k: "people", label: "Travellers", value: p.people, max: 6 } }
-            label { class: "fwrap", span { class: "f-label", "When you want to fly (if you know)" }
+            label { class: "fwrap", span { class: "f-label", "When you want to go (if you know)" }
                 div { class: "fld", select { onchange: move |e| { let v = e.value(); set_trip("when", if v.is_empty() { Value::Null } else { Value::from(v) }); },
                     for (v, l) in months.into_iter() { option { key: "{v}", value: "{v}", selected: v == when, "{l}" } } } } }
         }
     }
 }
 
+/// The answer: for the flight and for the hotel, the cheapest way open to you, then the others.
 #[component]
-fn Airline(m: TripModel) -> Element {
-    let rb = rulebook();
+fn BestWay(m: TripModel, books: Vec<Book>) -> Element {
     let n = &m.need;
-    let cab = if n.cabin == "j" { "business" } else { "economy" };
     rsx! {
-        Panel { title: "Airline", i: 1,
-            div { class: "rows",
-                for a in n.airs.iter().cloned() {
-                    {
-                        let on = a.id == n.airline; let al = rb.airline(&a.id); let pref = a.id == n.preferred;
-                        let id = a.id.clone();
-                        rsx! {
-                            button { key: "{a.id}", class: "row press", onclick: move |_| set_trip("air", if pref { Value::Null } else { Value::from(id.clone()) }),
-                                div { class: if on { "ic ic-on fly" } else { "ic" }, Icon { name: "trips".to_string() } }
-                                div { class: "r-main",
-                                    div { class: "r-title", "{al.short}" if pref { "  " {badge("Preferred", "pos")} } }
-                                    div { class: "r-detail", {format!("{} {} each way{}", pts(a.one_way), al.unit, al.via.as_ref().map(|v| format!(" · {}", v)).unwrap_or_default())} }
-                                }
-                                div { class: "r-right", div { class: "r-val", "{pts(a.total)}" } div { class: "r-sub", "for {people(n.people)}" } }
-                            }
-                        }
+        section { class: "panel k-d rise", style: "--i:1",
+            div { class: "panel-head", h2 { "Best way to book" } button { class: "ib on-dark", aria_label: "About Best way to book", onclick: move |_| open("about-trips".into()), Icon { name: "info".to_string(), size: 18.0 } } }
+            div { class: "d-l", "{trip_where(&m)}" }
+            if n.no_business { div { class: "warnbox", "There's no business-class price in points for this route, so everything here is worked out in economy." } }
+            if books.is_empty() { div { class: "d-soft", "{n.from.name} and {n.to.name} are too close to fly between. Turn on “I need a hotel” to compare ways to book one." } }
+            for b in books.into_iter() { OneBook { key: "{b.what}{n.from.id}{n.to.id}", price_sub: b.price_words(n), b } }
+        }
+    }
+}
+fn way_row(w: &BookWay, what: &'static str) -> Element {
+    let key = format!("trip-way:{}|{}", what, w.id);
+    rsx! {
+        button { key: "{w.id}", class: "row press", onclick: move |_| open(key.clone()),
+            div { class: "ic", Icon { name: w.icon(what).to_string() } }
+            div { class: "r-main", div { class: "r-title", "{w.title}" } div { class: "r-detail", "{w.line}" } }
+            div { class: "r-right", div { class: "r-val", {if w.pay > 0.0 { money(w.pay) } else { "Free".into() }} } div { class: "r-sub", "{w.save_words()}" } }
+        }
+    }
+}
+#[component]
+fn OneBook(b: Book, price_sub: String) -> Element {
+    let mut more = use_signal(|| false);
+    let what = b.what;
+    let best = b.ways.first().cloned();
+    let rest: Vec<BookWay> = b.ways.iter().skip(1).cloned().collect();
+    let hid = rest.len() + b.later.len();
+    rsx! {
+        div { class: "bk",
+            div { class: "bk-h", span { class: "bk-k", "{b.title()}" } span { class: "bk-p", "{price_sub}" } }
+            if let Some(w) = best {
+                button { class: "bk-best", onclick: { let k = format!("trip-way:{}|{}", what, w.id); move |_| open(k.clone()) },
+                    div { class: "grow",
+                        div { class: "d-h", "{w.title}" }
+                        div { class: "d-p", "{w.line}" }
+                        div { class: "best-fig", span { class: "bf-n", {if w.pay > 0.0 { money(w.pay) } else { "Free".into() }} } if w.pay < b.price { s { class: "bf-s", "{money(b.price)}" } } span { class: "badge2 b-pos", "{w.save_words()}" } }
+                    }
+                    span { class: "chev", Icon { name: "chev".to_string(), size: 18.0 } }
+                }
+            } else {
+                div { class: "d-soft", "About {money(b.price)}. None of the cards here saves anything on it: add your cards on the Cards page, or mark one as yours below." }
+            }
+            if let Some(t) = &b.tip { p { class: "d-p", "{t}" } }
+            if let Some(g) = &b.get { p { class: "d-p", b { "{g.1}" } " would save about {money(g.2)} more on this. Its fee is {money(g.3)} a year." } }
+            if hid > 0 {
+                button { class: "btn b-link bk-more", aria_expanded: "{more()}", onclick: move |_| more.toggle(), if more() { "Hide the other ways" } else { {format!("{} other {}", hid, if hid == 1 { "way" } else { "ways" })} } }
+                if more() {
+                    div { class: "d-inset rows",
+                        for w in rest.iter() { {way_row(w, what)} }
+                        if !b.later.is_empty() { div { class: "bk-later", "If you had more points" } }
+                        for w in b.later.iter() { {way_row(w, what)} }
                     }
                 }
             }
-            Note { if n.airs.len() > 1 { {format!("{} is preferred because it asks for the fewest points. Tap the other to plan with it instead.", rb.airline(&n.preferred).short)} }
-                else { {format!("Only {} has a confirmed {} price from Delhi to {}.", rb.airline(&n.airline).short, cab, n.country.city)} } }
-            if n.no_business { div { class: "warnbox", "No confirmed business-class price to {n.country.name} on either airline, so the flights are counted in economy." } }
         }
     }
 }
 
+/// The points programmes that work for this route and this place.
 #[component]
-fn Points(m: TripModel) -> Element {
-    let rb = rulebook();
-    let n = &m.need; let air = rb.airline(&n.airline);
-    let mut notes = vec!["Taxes and airport fees on award tickets are paid in cash and aren't counted.".to_string()];
-    if n.stay && n.country.rough && !n.typed { notes.push(format!("Room prices for {} are a rough guide. Type your own above if you know it.", n.country.name)); }
+fn Systems(m: TripModel, sys: Vec<System>) -> Element {
+    let none = no_award_words(&m.need);
+    let to = m.need.to.name.clone();
     rsx! {
-        section { class: "panel k-d rise", style: "--i:2",
-            div { class: "panel-head", h2 { "Points for this trip" } button { class: "ib on-dark", aria_label: "About Points for this trip", onclick: move |_| *SHEET.write() = Some("about-trips".into()), Icon { name: "info".to_string(), size: 18.0 } } }
-            div { class: "d-l", "{trip_where(&m)}" }
-            div { class: "d-fig2", "{pts(n.flight.total)}" }
-            p { class: "d-p", b { "{air.name} {air.unit}" } " for the flights: {pts(n.flight.one_way)} each way × {people(n.people)}, Delhi to {n.country.city} and back." }
-            if n.stay {
-                div { class: "d-inset rows",
-                    Row { icon: rsx! { Ic { name: "bed" } }, title: format!("Hotel, {}{}", rb.hotel_tier[n.tier], if n.typed { " (your price)" } else { "" }),
-                        detail: format!("{} · {} at {} = {}", plural(n.nights as i64, "night"), plural(n.rooms as i64, "room"), money(n.nightly), money(n.hotel_cost)), value: pts(n.accor_pts), sub: "Accor points" }
+        Panel { title: "Points for {to}", i: 2,
+            for (what, head) in [("flight", "Flights"), ("hotel", "Hotels")] {
+                if sys.iter().any(|s| s.what == what) || (what == "flight" && none.is_some()) {
+                    Q { text: head }
+                    div { class: "rows",
+                        for x in sys.iter().filter(|s| s.what == what) {
+                            div { key: "{x.id}", class: "row sys",
+                                div { class: "ic", Icon { name: if what == "flight" { "trips".to_string() } else { "bed".to_string() } } }
+                                div { class: "r-main",
+                                    div { class: "r-title", "{x.name}" if !x.sure { "  " {badge("Check first", "warn")} } }
+                                    div { class: "sys-p", "{x.price}" }
+                                    div { class: "r-detail", "{x.line}" }
+                                    { feeds(x) }
+                                }
+                                if let Some(w) = x.worth { div { class: "r-right", div { class: "r-val", "{worth_words(w)}" } div { class: if x.rate == "Good value" { "r-sub t-pos" } else { "r-sub" }, "{x.rate}" } } }
+                            }
+                        }
+                    }
+                    if what == "flight" { if let Some(t) = &none { Note { "{t}" } } }
                 }
-            } else { div { class: "d-soft", "The hotel isn't counted: you pay for the stay yourself." } }
-            for (i, t) in notes.iter().enumerate() { p { key: "{i}", class: "note", "{t}" } }
+            }
+            Note { "“Check first” means the figure is an estimate or from a blog, not the programme's own page." }
         }
     }
+}
+fn feeds(x: &System) -> Element {
+    let say = |mine: bool, max: usize| x.feeds.iter().filter(|f| f.2 == mine).take(max).map(|f| format!("{} ({})", f.0, trip_ratio(f.1))).collect::<Vec<_>>().join(", ");
+    let yours = say(true, 9); let others = say(false, 3);
+    if !yours.is_empty() { rsx! { div { class: "sys-y", "Your cards: {yours}" } } } else if !others.is_empty() { rsx! { div { class: "r-detail", "Cards that move there: {others}" } } } else { rsx! {} }
 }
 
 fn named(x: &TripRow, invite: bool) -> Element {
@@ -164,16 +231,21 @@ fn named(x: &TripRow, invite: bool) -> Element {
 #[component]
 fn Best(m: TripModel) -> Element {
     let rb = rulebook();
-    let air = rb.airline(&m.need.airline);
+    let n = &m.need;
+    let (name, unit) = lead_words(n);
+    if name.is_empty() { return rsx! {}; }
+    let pref = n.preferred.clone();
     rsx! {
-        Panel { title: "Best cards for {air.short}", i: 3,
-            Note { "Best conversion first, whatever your income: the {air.short} {air.unit} that ₹100 of everyday spending turns into." }
+        Panel { title: "Best cards for {name}", i: 3,
+            if n.airs.len() > 1 { Seg { value: n.airline.clone(), onchange: move |v: String| set_trip("air", if v == pref { Value::Null } else { Value::from(v) }),
+                options: n.airs.iter().map(|a| opt(&a.id, &rb.airline(&a.id).short)).collect::<Vec<_>>() } }
+            Note { "Best conversion first, whatever your income: the {name} {unit} that ₹100 of everyday spending turns into." }
             div { class: "rows",
                 for x in m.best.iter().cloned() {
                     {
                         let done = x.run.as_ref().map(|r| r.months.is_some()).unwrap_or(false);
                         let id = x.card.id.clone();
-                        let detail = format!("{}{}", trip_ratio(x.fl.as_ref().unwrap().ratio), if done { let s = x.run.as_ref().unwrap().spend; format!(" · {}", if s != 0.0 { format!("{} to spend", lakh(s)) } else { "you have the points".into() }) } else { String::new() });
+                        let detail = format!("{}{}", trip_ratio(x.ratio.unwrap_or(1.0)), if done { let s = x.run.as_ref().unwrap().spend; format!(" · {}", if s != 0.0 { format!("{} to spend", lakh(s)) } else { "you have the points".into() }) } else { String::new() });
                         rsx! {
                             button { key: "{x.card.id}", class: "row press", onclick: move |_| *SHEET.write() = Some(format!("tripcard:{}", id)),
                                 div { class: "ic", Icon { name: "cards".to_string() } }
@@ -184,18 +256,18 @@ fn Best(m: TripModel) -> Element {
                     }
                 }
             }
-            if !m.off.is_empty() { Note { {format!("Not listed because their points don't move to {}: {}.", air.short, m.off.iter().map(|x| x.card.name.clone()).collect::<Vec<_>>().join(", "))} } }
+            if !m.off.is_empty() { Note { {format!("Not listed because their points don't move to {}: {}.", name, m.off.iter().map(|x| x.card.name.clone()).collect::<Vec<_>>().join(", "))} } }
         }
     }
 }
 #[component]
 fn Get(m: TripModel) -> Element {
-    let rb = rulebook();
-    let air = rb.airline(&m.need.airline); let inc = &m.income;
+    let (name, _) = lead_words(&m.need); let inc = &m.income;
+    if name.is_empty() { return rsx! {}; }
     let from = inc.from.clone().unwrap_or_default();
     rsx! {
         Panel { title: "Cards you can get", i: 4,
-            if m.get.is_empty() { Note { "None of the cards that move to {air.short} is open to you on the income this goes by." } } else {
+            if m.get.is_empty() { Note { "None of the cards that move to {name} is open to you on the income this goes by." } } else {
                 div { class: "rows",
                     for x in m.get.iter().cloned() {
                         { let id = x.card.id.clone(); rsx! {
@@ -224,7 +296,7 @@ fn Foot(m: TripModel) -> Element {
             Note { if m.known { {format!("The spending and time shown for each card use {} a month of card spending ({}).", if HIDDEN() { "••••".into() } else { money(m.mix.earning) }, basis)} }
                 else { {format!("The spending shown for each card uses {} a month until you add your own.", money(50000.0))} } }
             button { class: "btn b-link", style: "margin-bottom:12px", onclick: move |_| *SHEET.write() = Some("trip-spend".into()), "Change the monthly spending" }
-            Note { "Card terms, transfer rates and award prices were checked on {checked}. They change often, award seats aren't always there, and the bank decides who gets a card. This is arithmetic to plan with, not financial advice." }
+            Note { "Card terms, discount codes and points prices were checked on {checked}. They change often, seats on points aren't always there, and the bank decides who gets a card. This is arithmetic to plan with, not financial advice." }
             div { style: "text-align:right", button { class: "btn b-link", onclick: move |_| *SHEET.write() = Some("trip-sources".into()), "Where the numbers come from" } }
         }
     }
@@ -282,9 +354,10 @@ pub fn TripCardSheet(id: String) -> Element {
                 KV { k: "Conversion", v: format!("{} {} {} per ₹100", trip_rate(x.rate), air.short, air.unit), d: format!("earns {} per ₹100, {}", r2(c.earn.base), trip_ratio(fl.ratio)) }
                 KV { k: format!("Flights · {}", air.short), v: format!("{} {}", pts(fl.pts), c.pts), d: format!("{} {}, {}", pts(fl.miles), air.unit, trip_ratio(fl.ratio)) }
             }
+            if x.fl.is_none() { if x.ratio.is_some() { KV { k: "Conversion", v: format!("{} Accor points per ₹100", trip_rate(x.rate)), d: format!("earns {} per ₹100", r2(c.earn.base)) } } }
             if let Some(ht) = &x.ht { KV { k: "Hotel · Accor", v: format!("{} {}", pts(ht.pts), c.pts), d: format!("{} Accor points, {}", pts(ht.points), trip_ratio(ht.ratio)) } }
             if x.fl.is_some() && x.ht.is_some() { KV { k: "Together", v: format!("{} {}", pts(x.total), c.pts) } }
-            if x.owned && x.fl.is_some() { KV { k: "You have", v: format!("{} · {} to go", pts(x.have), pts(x.left)) } }
+            if x.owned && x.ratio.is_some() { KV { k: "You have", v: format!("{} · {} to go", pts(x.have), pts(x.left)) } }
         }
         for (i, w) in x.warn.iter().enumerate() { div { key: "{i}", class: "warnbox", "{w}" } }
         if done {
@@ -369,6 +442,60 @@ pub fn TripSpendSheet() -> Element {
         }
     }
 }
+/// The place search behind each end of the ticket.
+#[component]
+pub fn TripPlaceSheet(k: String) -> Element {
+    let mut q = use_signal(String::new);
+    let end: &'static str = if k == "from" { "from" } else { "to" };
+    let rows: Vec<&'static Place> = if q().trim().is_empty() { place_ideas() } else { find_places(&q(), 12) };
+    let first = if q().trim().is_empty() { None } else { rows.first().map(|p| p.id.clone()) };
+    let pick = move |id: String| { set_trip(end, Value::from(id)); close(); };
+    rsx! {
+        h2 { class: "sheet-t", if end == "from" { "Where from?" } else { "Where to?" } }
+        div { class: "rsearch",
+            Icon { name: "search".to_string(), size: 19.0 }
+            input { r#type: "text", enterkeyhint: "go", autocomplete: "off", placeholder: "Any city, in India or abroad", aria_label: "Search a city", value: "{q}",
+                onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                oninput: move |e| q.set(e.value()), onkeydown: move |e| { if e.key() == Key::Enter { if let Some(id) = first.clone() { pick(id); } } } }
+        }
+        Q { text: if q().trim().is_empty() { "Ideas" } else { "Places" } }
+        if rows.is_empty() { div { class: "none", "No place called “{q().trim()}” in the list. Try the nearest bigger city, or its older name." } }
+        div { class: "rows plain",
+            for p in rows.into_iter() {
+                button { key: "{p.id}", class: "row press", onclick: { let id = p.id.clone(); move |_| pick(id.clone()) },
+                    div { class: "ic", Icon { name: "trips".to_string() } }
+                    div { class: "r-main", div { class: "r-title", "{p.name}" } div { class: "r-detail", "{p.sub()}" } }
+                    div { class: "r-right", div { class: "r-sub", "{place_note(p)}" } }
+                }
+            }
+        }
+    }
+}
+/// One way to book, step by step, with the sum behind it.
+#[component]
+pub fn TripWaySheet(id: String) -> Element {
+    let _ = VER();
+    let (what, wid) = id.split_once('|').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
+    let m = eng(|e| e.trip_model());
+    let Some(b) = eng(|e| e.trip_book(&m)).into_iter().find(|b| b.what == what) else { return rsx! {} };
+    let Some(w) = b.way(&wid).cloned() else { return rsx! {} };
+    let mut copied = use_signal(|| false);
+    rsx! {
+        h2 { class: "sheet-t", "{w.title}" }
+        div { class: "out-line", "{trip_where(&m)}" }
+        if let Some(c) = w.code.clone() {
+            button { class: "code", aria_label: "Copy the code {c}", onclick: { let c = c.clone(); move |_| { copy(&c); copied.set(true); } }, span { class: "code-c", "{c}" } span { class: "code-s", if copied() { "Copied" } else { "Copy" } } }
+        }
+        SubHead { text: "What to do" }
+        ol { class: "todo", for (i, t) in w.steps.iter().enumerate() { li { key: "{i}", "{t}" } } }
+        SubHead { text: "The sum" }
+        div { class: "kvs", for (k, v, d) in w.sums(b.price) { KV { key: "{k}", k, v, d } } }
+        Note { "{b.price_words(&m.need)}" }
+        for (i, t) in w.notes.iter().enumerate() { Note { key: "{i}", "{t}" } }
+    }
+}
+fn copy(t: &str) { if let Some(w) = web_sys::window() { let _ = w.navigator().clipboard().write_text(t); } }
+
 #[component]
 pub fn TripSourcesSheet() -> Element {
     let rb = rulebook();
@@ -377,14 +504,15 @@ pub fn TripSourcesSheet() -> Element {
         h2 { class: "sheet-t", "Where the numbers come from" }
         Note { "Read from the pages below; each shows the day it was checked. Where two pages disagreed, the bank's or airline's own page was used." }
         SubHead { text: "Flight prices in points" } Sources { keys: air_src }
-        SubHead { text: "Hotel points" } Sources { keys: rb.accor_src.clone() }
+        SubHead { text: "Discount codes" } Sources { keys: rb.offers.iter().map(|o| o.src.clone()).collect::<Vec<_>>() }
+        SubHead { text: "Hotel points" } Sources { keys: rb.accor_src.iter().cloned().chain(["hotel-points".to_string()]).collect::<Vec<_>>() }
+        SubHead { text: "IndiGo BluChip" } Sources { keys: vec!["bluchip".to_string()] }
         SubHead { text: "Room prices" } Sources { keys: rb.countries.iter().map(|c| c.hsrc.clone()).collect::<Vec<_>>() }
         SubHead { text: "Cards" } Sources { keys: rb.trip_cards.iter().flat_map(|c| c.src.clone()).collect::<Vec<_>>() }
         SubHead { text: "Rupee rates" } Sources { keys: rb.fx_src.clone() }
         SubHead { text: "Not confirmed" }
-        Note { "Business-class prices on Air India to Japan, South Korea, Thailand, Vietnam, Bali, the Maldives, Sri Lanka and France (KrisFlyer is used where it flies). Taxes and fees on award tickets. Room prices for Singapore, Bali, Sri Lanka and France come from travel guides rather than one booking average." }
+        Note { "Fares and taxes: rough guesses by distance until you type yours. Air India's price for most routes within India (only a few were read; the rest are by distance), and from cities where it's Delhi's price plus the flight to Delhi. Which cities Singapore Airlines flies to. What Club ITC, Taj and Marriott points are worth. Room prices for countries without a page of their own." }
         SubHead { text: "Left out" }
         Note { {rb.trip_out.iter().map(|o| format!("{}: {}", o.name, { let mut c = o.why.chars(); match c.next() { Some(f) => f.to_lowercase().collect::<String>() + c.as_str(), None => String::new() } })).collect::<Vec<_>>().join(" ")} }
     }
 }
-pub const ABOUT_TRIPS: &str = "Flights are the airline's own award price from Delhi, one way for one person, times two, times the travellers, in the class you picked. The hotel is priced through Accor (ibis, Novotel, Mercure, Pullman, Sofitel, Fairmont): 2,000 points take €40 off any stay, so the points follow the room price. One room for every two travellers. The usual valuations make Marriott and IHG cost more card points for the same room on every card here, so they are left out. Award seats are limited: having the points doesn't promise a seat on your dates, so aim to have them about two months early.";

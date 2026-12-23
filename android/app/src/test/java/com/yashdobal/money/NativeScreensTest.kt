@@ -40,6 +40,8 @@ import com.yashdobal.money.ui.RewardsScreen
 import com.yashdobal.money.ui.SettingsHost
 import com.yashdobal.money.ui.SettingsScreen
 import com.yashdobal.money.ui.SubSheet
+import com.yashdobal.money.ui.PlaceSheet
+import com.yashdobal.money.ui.TripWaySheet
 import com.yashdobal.money.ui.TripsScreen
 import androidx.compose.runtime.Composable
 import com.yashdobal.money.ui.MoneyModel
@@ -352,6 +354,25 @@ class NativeScreensTest {
 
     @Config(qualifiers = "w411dp-h3400dp-xxhdpi")
     @Test fun trips() = page("native-trips", figures = { Engine.get("trips") }) { TripsScreen(it, { _, _ -> }, {}) { _, _ -> } }
+
+    /** Abroad, at night, with an HSBC TravelOne and its points: the answer, both airlines, and the points programmes. */
+    @Config(qualifiers = "w411dp-h3800dp-xxhdpi")
+    @Test fun tripsAbroad() = page("native-trips-abroad", dark = true, figures = { tripAbroad(); Engine.get("trips") }) { TripsScreen(it, { _, _ -> }, {}) { _, _ -> } }
+
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun tripWay() = page("native-trips-way", sheet = true, figures = {
+        tripAbroad()
+        val b = Engine.get("trips").getJSONArray("book").getJSONObject(0)
+        Engine.get("tripWay", JSONObject().put("key", "flight|" + b.getJSONObject("best").getString("id")))
+    }) { TripWaySheet(it) }
+
+    private fun tripAbroad() {
+        Engine.change("setTrip", JSONObject().put("k", "to").put("v", "singapore-sg"))
+        Engine.change("tripCard", JSONObject().put("id", "hsbc-travelone").put("mine", true).put("have", "30000"))
+    }
+
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun tripPlaces() = page("native-trips-places", sheet = true, figures = { Engine.get("places", JSONObject().put("q", "kerala")) }) { d -> PlaceSheet("to", { d }) {} }
 
     @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
     @Test fun settings() = page("native-settings", figures = { Engine.get("settings") }) {

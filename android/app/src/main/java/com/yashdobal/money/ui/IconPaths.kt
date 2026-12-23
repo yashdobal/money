@@ -22,6 +22,7 @@ internal val ICON_PATHS: Map<String, List<Pair<String, Boolean>>> = mapOf(
     "info" to listOf("M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0Z" to false, "M12 11v5M12 8h.01" to false),
     "eye" to listOf("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" to false, "M9.0 12.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0Z" to false),
     "eyeOff" to listOf("M4 4l16 16M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.8M6.4 7.6A17 17 0 0 0 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 0 0 4.2 4.2" to false),
+    "swap" to listOf("M7.5 4 4 7.5 7.5 11" to false, "M4.5 7.5H18" to false, "M16.5 13 20 16.5 16.5 20" to false, "M19.5 16.5H6" to false),
     "search" to listOf("M4.5 11.0a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0Z" to false, "m20 20-4.3-4.3" to false),
     "chev" to listOf("m9 6 6 6-6 6" to false),
     "down" to listOf("m6 9 6 6 6-6" to false),

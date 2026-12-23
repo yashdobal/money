@@ -1,7 +1,7 @@
 {
  "about": "The card rulebook for Rewards and Trips: public card, airline and hotel data only, each number with its source and the day it was checked. Edit it by hand; rust/core/tests/by_hand.rs checks it hangs together. A card's \"later\" list holds changes its bank has announced: from the \"from\" day (India time), each field there replaces the card's own (null takes it away), and a rewards card takes its Trips card's fee and waiver.",
  "trips": {
-  "checked": "2026-12-03",
+  "checked": "2026-12-23",
   "fx": {
    "usd": 94.5,
    "eur": 105,
@@ -23,9 +23,10 @@
     "short": "Air India",
     "unit": "points",
     "src": [
-     "ai-chart",
+     "ai-ccd",
+     "ai-aw",
      "ai-press",
-     "ai-aw"
+     "ai-chart"
     ]
    },
    "kf": {
@@ -58,14 +59,6 @@
     "id": "jp",
     "name": "Japan",
     "city": "Tokyo",
-    "ai": {
-     "y": 30000,
-     "j": null
-    },
-    "kf": {
-     "y": 42000,
-     "j": 88000
-    },
     "hotel": [
      43,
      107,
@@ -77,14 +70,6 @@
     "id": "th",
     "name": "Thailand",
     "city": "Bangkok",
-    "ai": {
-     "y": 12000,
-     "j": null
-    },
-    "kf": {
-     "y": 20000,
-     "j": 47500
-    },
     "hotel": [
      15,
      32,
@@ -96,14 +81,6 @@
     "id": "sg",
     "name": "Singapore",
     "city": "Singapore",
-    "ai": {
-     "y": 12000,
-     "j": 50000
-    },
-    "kf": {
-     "y": 19000,
-     "j": 45000
-    },
     "hotel": [
      57,
      146,
@@ -116,14 +93,6 @@
     "id": "vn",
     "name": "Vietnam",
     "city": "Ho Chi Minh City",
-    "ai": {
-     "y": 12000,
-     "j": null
-    },
-    "kf": {
-     "y": 20000,
-     "j": 47500
-    },
     "hotel": [
      14,
      29,
@@ -135,14 +104,6 @@
     "id": "id",
     "name": "Bali",
     "city": "Bali, Indonesia",
-    "ai": {
-     "y": 12000,
-     "j": null
-    },
-    "kf": {
-     "y": 20000,
-     "j": 47500
-    },
     "hotel": [
      16,
      40,
@@ -155,11 +116,6 @@
     "id": "ae",
     "name": "Dubai",
     "city": "Dubai, UAE",
-    "ai": {
-     "y": 12000,
-     "j": 50000
-    },
-    "kf": null,
     "hotel": [
      38,
      72,
@@ -171,11 +127,6 @@
     "id": "mv",
     "name": "Maldives",
     "city": "Malé",
-    "ai": {
-     "y": 10000,
-     "j": null
-    },
-    "kf": null,
     "hotel": [
      54,
      104,
@@ -187,11 +138,6 @@
     "id": "lk",
     "name": "Sri Lanka",
     "city": "Colombo",
-    "ai": {
-     "y": 10000,
-     "j": null
-    },
-    "kf": null,
     "hotel": [
      18,
      40,
@@ -204,14 +150,6 @@
     "id": "kr",
     "name": "South Korea",
     "city": "Seoul",
-    "ai": {
-     "y": 30000,
-     "j": null
-    },
-    "kf": {
-     "y": 42000,
-     "j": 88000
-    },
     "hotel": [
      29,
      49,
@@ -223,11 +161,6 @@
     "id": "gb",
     "name": "UK",
     "city": "London",
-    "ai": {
-     "y": 35000,
-     "j": 100000
-    },
-    "kf": null,
     "hotel": [
      74,
      118,
@@ -239,11 +172,6 @@
     "id": "fr",
     "name": "France",
     "city": "Paris",
-    "ai": {
-     "y": 35000,
-     "j": null
-    },
-    "kf": null,
     "hotel": [
      55,
      130,
@@ -256,14 +184,6 @@
     "id": "us",
     "name": "USA",
     "city": "San Francisco",
-    "ai": {
-     "y": 40000,
-     "j": 130000
-    },
-    "kf": {
-     "y": 55000,
-     "j": 133000
-    },
     "hotel": [
      93,
      171,
@@ -275,14 +195,6 @@
     "id": "au",
     "name": "Australia",
     "city": "Sydney or Melbourne",
-    "ai": {
-     "y": 50000,
-     "j": 130000
-    },
-    "kf": {
-     "y": 42000,
-     "j": 100000
-    },
     "hotel": [
      89,
      179,
@@ -885,8 +797,134 @@
     "name": "travelwith.cc: Axis Magnus fee rises to ₹15,000 and spending stops waiving it",
     "url": "https://travelwith.cc/news/2026-12-01-axis-magnus-fee-rises-to-15000-and-spend-stops-waiving-it",
     "at": "3 Dec 2026"
+   },
+   "ai-ccd": {
+    "name": "Credit Cards Decoded: Air India Maharaja Club award prices, within India and abroad",
+    "url": "https://www.creditcardsdecoded.in/guides/air-india-maharaja-club-redemptions",
+    "at": "14 Nov 2026"
+   },
+   "hsbc-offers": {
+    "name": "HSBC India: TravelOne travel offers (codes, limits and end dates, from each site's terms)",
+    "url": "https://www.hsbc.bank.in/credit-cards/products/travelone/",
+    "at": "23 Dec 2026"
+   },
+   "bluchip": {
+    "name": "CardMaven: what an IndiGo BluChip is worth",
+    "url": "https://cardmaven.in/indigo-bluchip-loyalty-program-guide/",
+    "at": "Dec 2026"
+   },
+   "hotel-points": {
+    "name": "CardAdvisor: hotel points in India (Club ITC, Marriott, Accor)",
+    "url": "https://cardadvisor.in/articles/best-hotel-credit-cards-india-2026",
+    "at": "23 Dec 2026"
    }
-  }
+  },
+  "offers": [
+   {
+    "id": "goibibo",
+    "card": "hsbc-travelone",
+    "site": "Goibibo",
+    "code": "GOHSBCTRAVEL1",
+    "kinds": [
+     "flights",
+     "hotels"
+    ],
+    "pct": 15,
+    "dom": 3000,
+    "intl": 5000,
+    "times": "twice a year",
+    "from": "2026-01-01",
+    "until": "2026-12-31",
+    "src": "hsbc-offers"
+   },
+   {
+    "id": "easemytrip",
+    "card": "hsbc-travelone",
+    "site": "EaseMyTrip",
+    "code": "EMTHSBCT1",
+    "kinds": [
+     "flights",
+     "hotels"
+    ],
+    "pct": 15,
+    "dom": 3000,
+    "intl": 5000,
+    "times": "twice for flights and twice for hotels",
+    "from": "2024-12-15",
+    "until": "2026-12-31",
+    "src": "hsbc-offers"
+   },
+   {
+    "id": "cleartrip",
+    "card": "hsbc-travelone",
+    "site": "Cleartrip",
+    "code": "CTHSBCTRAVELONE",
+    "kinds": [
+     "flights"
+    ],
+    "pct": 15,
+    "dom": 3000,
+    "intl": 5000,
+    "times": "once every 6 months",
+    "from": "2024-12-15",
+    "until": "2026-12-31",
+    "src": "hsbc-offers"
+   },
+   {
+    "id": "paytm",
+    "card": "hsbc-travelone",
+    "site": "Paytm",
+    "code": "HSBCTRAVEL",
+    "kinds": [
+     "flights"
+    ],
+    "pct": 15,
+    "dom": 5000,
+    "intl": 5000,
+    "times": "twice a year",
+    "from": "2024-12-20",
+    "until": "2026-12-31",
+    "src": "hsbc-offers",
+    "min": 5000
+   },
+   {
+    "id": "ixigo",
+    "card": "hsbc-travelone",
+    "site": "ixigo",
+    "code": "IXHSBCD",
+    "kinds": [
+     "flights",
+     "hotels"
+    ],
+    "pct": 15,
+    "dom": 3000,
+    "intl": 5000,
+    "times": "once for each kind of booking",
+    "from": "2026-10-01",
+    "until": "2026-12-31",
+    "src": "hsbc-offers",
+    "codeIntl": "IXHSBCN",
+    "min": 5000,
+    "minIntl": 15000
+   },
+   {
+    "id": "yatra",
+    "card": "hsbc-travelone",
+    "site": "Yatra",
+    "code": "HSBCTRAVEL1",
+    "kinds": [
+     "flights",
+     "hotels"
+    ],
+    "pct": 15,
+    "dom": 3000,
+    "intl": 5000,
+    "times": "twice a year",
+    "from": "2024-12-15",
+    "until": "2026-12-31",
+    "src": "hsbc-offers"
+   }
+  ]
  },
  "tripRe": {
   "air": "\\b(indigo|interglobe|air ?india|vistara|akasa|spicejet|emirates|etihad|qatar air|singapore air|lufthansa|british airways|airlines?|airways)\\b",

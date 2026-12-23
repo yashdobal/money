@@ -170,7 +170,8 @@ await ok("the sheets behind Plan, Cards, Trips and Rewards open and close", asyn
     ["Plan", "salary", (p) => p.locator("button").filter({ hasText: "Salary settings" })],
     ["Cards", "card", (p) => p.locator(".stack .slot.last .face")],
     ["Trips", "sources", (p) => p.locator("button").filter({ hasText: "Where the numbers come from" })],
-    ["Trips", "card", (p) => p.locator(".page button.row").filter({ hasNotText: /each way/ })],
+    ["Trips", "card", (p) => p.locator(".page button.row").filter({ hasText: /per ₹100/ })],
+    ["Trips", "way", (p) => p.locator(".bk-best")],
     ["Rewards", "card", (p) => p.locator(".page .rows .press, .page .rows button")]]) {
     await tab(phone, t); await phone.waitForTimeout(500);
     const b = pick(phone).first();
@@ -182,6 +183,38 @@ await ok("the sheets behind Plan, Cards, Trips and Rewards open and close", asyn
     assert.strictEqual(await sheet(phone).count(), 0, "closed");
     await healthy(phone, t + " " + name);
   }
+});
+
+await ok("Trips: search any city, see the best way to book and the points there, at home and abroad", async () => {
+  await tab(phone, "Trips"); await phone.waitForTimeout(500);
+  const ends = () => phone.locator(".tk-n").allInnerTexts();
+  const go = async (label, text, want) => {
+    await phone.locator(".tk-end").nth(label === "from" ? 0 : 1).click(); await sheet(phone).waitFor();
+    await phone.getByLabel("Search a city").fill(text); await phone.waitForTimeout(200);
+    const hit = sheet(phone).locator("button.row").first();
+    assert.match(await hit.innerText(), new RegExp(want), text + " finds " + want);
+    if (label === "to" && text === "bombay") await shot(phone, "phone-light-trips-search");
+    await hit.click(); await sheet(phone).waitFor({ state: "detached" }); await phone.waitForTimeout(400);
+  };
+  assert.deepStrictEqual(await ends(), ["Delhi", "Goa"], "starts within India");
+  assert.match(await phone.locator(".page").innerText(), /Air India Maharaja Club[\s\S]*5,000 points each way[\s\S]*IndiGo BluChip[\s\S]*Club ITC/, "the points programmes within India");
+  await go("to", "bombay", "Mumbai"); await go("from", "banglore", "Bengaluru");
+  assert.deepStrictEqual(await ends(), ["Bengaluru", "Mumbai"]);
+  await phone.getByLabel("Swap the two cities").click(); await phone.waitForTimeout(600);
+  assert.deepStrictEqual(await ends(), ["Mumbai", "Bengaluru"]);
+  // a typed fare is what it's all worked out on
+  const fare = phone.getByLabel("Round-trip fare for one person in rupees");
+  await fare.fill("10000"); await fare.press("Tab"); await phone.waitForTimeout(400);
+  assert.match(await phone.locator(".bk").first().innerText(), /2 people, there and back · your price/);
+  await phone.locator(".bk-more").first().click(); await phone.waitForTimeout(500); await phone.locator(".bk").first().scrollIntoViewIfNeeded(); await shot(phone, "phone-light-trips-ways");
+  await go("to", "thailand", "Bangkok");
+  assert.match(await phone.locator(".page").innerText(), /KrisFlyer[\s\S]*20,000 miles each way/, "and abroad");
+  assert.ok(!/IndiGo BluChip/.test(await phone.locator(".page").innerText()));
+  await phone.locator(".tk-end").nth(1).click(); await sheet(phone).waitFor(); await phone.getByLabel("Search a city").fill("qqqqq"); await phone.waitForTimeout(200);
+  assert.match(await sheet(phone).innerText(), /nearest bigger city/, "a place that isn't there says what to do"); await closeSheet(phone);
+  await phone.getByText("Start again").click(); await phone.waitForTimeout(400);
+  assert.deepStrictEqual(await ends(), ["Delhi", "Goa"]);
+  await healthy(phone, "Trips");
 });
 
 await ok("the floating buttons: Cards, Today in the middle, and the list of pages with Add", async () => {

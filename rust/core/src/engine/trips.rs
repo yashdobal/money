@@ -1,8 +1,9 @@
-//! Trips on points (app/trips.js): pick a country, how many of you, how many nights and how comfortable; this works
+//! Trips on points: pick where from and where to (places.rs), how many of you, how many nights and how comfortable; this works
 //! out the points the flights and the hotel cost, and for every card worth considering how much spending earns them,
 //! how long that takes at your own spending, what it costs in fees, and whether your income clears the card's bar.
 
-use super::rulebook::{js_sort, rulebook, rulebook_at, Country, TripCard};
+use super::places::{award, fare_guess, place, place_of_country, room_guess, tax_guess, Award, Place};
+use super::rulebook::{js_sort, rulebook, rulebook_at, TripCard};
 use super::*;
 use crate::fmt::{group_in, money, round};
 use crate::time::{local, month_days, parts, ym_of};
@@ -30,7 +31,10 @@ impl ByKind {
 
 /// Your trip (overrides.trip, saved with your settings).
 #[derive(Clone, Debug, PartialEq)]
-pub struct TripPlan { pub country: String, pub people: i32, pub nights: i32, pub cabin: String, pub stay: bool, pub hotel: usize, pub air: String, pub when: String,
+pub struct TripPlan { pub from: &'static Place, pub to: &'static Place,
+    /// the round-trip fare you saw, for one person
+    pub fare: Option<f64>,
+    pub people: i32, pub nights: i32, pub cabin: String, pub stay: bool, pub hotel: usize, pub air: String, pub when: String,
     pub income: Option<f64>, pub spend: Option<f64>, pub travel: Option<f64>, pub night: Option<f64>, pub mine: Vec<String>, pub pts: Vec<(String, f64)> }
 impl TripPlan { pub fn pts_of(&self, id: &str) -> f64 { self.pts.iter().find(|x| x.0 == id).map(|x| x.1).unwrap_or(0.0) } }
 #[derive(Clone, Debug, PartialEq)]
@@ -40,11 +44,22 @@ pub struct Profile { pub by: ByKind, pub n: usize, pub basis: String, pub everyd
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mix { pub by: ByKind, pub everyday: f64, pub travel: f64, pub noearn: f64, pub earning: f64, pub total: f64 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct AirOpt { pub id: String, pub one_way: f64, pub total: f64 }
+pub struct AirOpt { pub id: String, pub one_way: f64, pub total: f64, pub award: Award }
 #[derive(Clone, Debug, PartialEq)]
-pub struct Need { pub country: Country, pub cabin: String, pub no_business: bool, pub seats: i32, pub rooms: i32, pub people: i32, pub nights: i32, pub airs: Vec<AirOpt>,
-    pub preferred: String, pub airline: String, pub flight: AirOpt, pub stay: bool, pub tier: usize, pub usual: f64, pub nightly: f64, pub typed: bool, pub hotel_cost: f64,
-    pub per_point: f64, pub accor_pts: f64 }
+pub struct Need { pub from: &'static Place, pub to: &'static Place, pub cabin: String, pub no_business: bool, pub seats: i32, pub rooms: i32, pub people: i32, pub nights: i32, pub airs: Vec<AirOpt>,
+    /// the cheapest airline in points and the one planned with: "" when neither has a price for the route
+    pub preferred: String, pub airline: String, pub flight: Option<AirOpt>, pub stay: bool, pub tier: usize, pub usual: f64, pub nightly: f64, pub typed: bool, pub hotel_cost: f64,
+    pub per_point: f64, pub accor_pts: f64,
+    /// room prices are a guess by region, not read for the country
+    pub rough: bool,
+    /// one round trip for one: what it's worked out on, the app's own guess, whether you typed it, and the cash taxes on a points ticket
+    pub fare: f64, pub fare_usual: f64, pub fare_typed: bool, pub tax: f64 }
+impl Need {
+    /// What the cards are ranked on: the airline, or Accor when no airline has a price.
+    pub fn lead(&self) -> &str { if !self.airline.is_empty() { &self.airline } else if self.stay { "accor" } else { "" } }
+    pub fn miles(&self) -> f64 { self.flight.as_ref().map(|f| f.total).unwrap_or(0.0) }
+    pub fn abroad(&self) -> bool { !(self.from.india() && self.to.india()) }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run { pub months: Option<i32>, pub spend: f64, pub fees: f64, pub bonus: f64, pub per_month: f64, pub counted: f64 }
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +67,9 @@ pub struct Flight { pub prog: String, pub miles: f64, pub ratio: f64, pub pts: f
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hotel { pub points: f64, pub ratio: f64, pub pts: f64 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct TripRow { pub card: TripCard, pub rate: f64, pub owned: bool, pub auto: bool, pub add_on: bool, pub have: f64, pub fl: Option<Flight>, pub ht: Option<Hotel>,
+pub struct TripRow { pub card: TripCard, pub rate: f64,
+    /// this card's points for one point of what the cards are ranked on (None: they don't move there)
+    pub ratio: Option<f64>, pub owned: bool, pub auto: bool, pub add_on: bool, pub have: f64, pub fl: Option<Flight>, pub ht: Option<Hotel>,
     pub total: f64, pub left: f64, pub run: Option<Run>, pub pace: Option<f64>, pub far: bool, pub can_get: bool, pub ready: Option<Ms>, pub warn: Vec<String> }
 #[derive(Clone, Debug, PartialEq)]
 pub struct TripModel { pub plan: TripPlan, pub income: Income, pub need: Need, pub prof: Profile, pub mix: Mix, pub known: bool, pub avail: Option<i32>,
@@ -98,7 +115,9 @@ impl Engine {
         let when = st("when");
         let wok = when.len() == 7 && when.as_bytes()[4] == b'-' && when[..4].chars().all(|c| c.is_ascii_digit()) && when[5..].chars().all(|c| c.is_ascii_digit()) && when > ym_of(self.now());
         TripPlan {
-            country: { let c = st("country"); if rb.countries.iter().any(|x| x.id == c) { c } else { "jp".into() } },
+            from: place(&st("from")).unwrap_or_else(|| place("delhi-in").unwrap()),
+            to: place(&st("to")).or_else(|| place_of_country(&st("country"))).unwrap_or_else(|| place("goa-in").unwrap()),
+            fare: opt(o.get("fare"), 1e7).filter(|f| *f > 0.0),
             people: int(o.get("people"), 1.0, 6.0, 2.0) as i32, nights: int(o.get("nights"), 1.0, 30.0, 7.0) as i32,
             cabin: { let c = st("cabin"); if c == "j" || c == "y" { c } else if old == Some(3.0) { "j".into() } else { "y".into() } },
             stay: o.get("stay") != Some(&Value::Bool(false)),
@@ -180,22 +199,27 @@ impl Engine {
     /// What the trip costs in points.
     pub fn trip_need(plan: &TripPlan) -> Need {
         let rb = rulebook();
-        let c = rb.country(&plan.country).clone();
-        let priced = |cab: &str| -> Vec<&str> { ["ai", "kf"].into_iter().filter(|p| c.award(p).and_then(|a| a.of(cab)).is_some()).collect() };
-        let no_business = plan.cabin == "j" && priced("j").is_empty();
+        let (from, to) = (plan.from, plan.to);
+        let all: Vec<(&str, Award)> = ["ai", "kf"].into_iter().filter_map(|p| award(p, from, to).map(|a| (p, a))).collect();
+        let no_business = plan.cabin == "j" && !all.is_empty() && all.iter().all(|a| a.1.j.is_none());
         let cabin = if no_business { "y".to_string() } else { plan.cabin.clone() };
         let seats = plan.people * 2; let rooms = (plan.people as f64 / 2.0).ceil() as i32;
-        let mut airs: Vec<AirOpt> = priced(&cabin).into_iter().map(|p| { let o = c.award(p).unwrap().of(&cabin).unwrap(); AirOpt { id: p.into(), one_way: o, total: o * seats as f64 } }).collect();
+        let mut airs: Vec<AirOpt> = all.into_iter().filter_map(|(p, a)| a.of(&cabin).map(|o| AirOpt { id: p.into(), one_way: o, total: o * seats as f64, award: a })).collect();
         airs.sort_by(|a, b| a.one_way.partial_cmp(&b.one_way).unwrap());
-        let airline = if airs.iter().any(|a| a.id == plan.air) { plan.air.clone() } else { airs[0].id.clone() };
-        let flight = airs.iter().find(|a| a.id == airline).unwrap().clone();
-        let usual = round(c.hotel[plan.hotel] * rb.usd / 50.0) * 50.0;
+        let preferred = airs.first().map(|a| a.id.clone()).unwrap_or_default();
+        let airline = if airs.iter().any(|a| a.id == plan.air) { plan.air.clone() } else { preferred.clone() };
+        let flight = airs.iter().find(|a| a.id == airline).cloned();
+        let read = rb.country(&to.cc);
+        let dollars = match read { Some(c) => c.hotel[plan.hotel], None => room_guess(to)[plan.hotel] };
+        let usual = round(dollars * rb.usd / 50.0) * 50.0;
         let nightly = plan.night.filter(|n| *n > 0.0).unwrap_or(usual);
         let hotel_cost = if plan.stay { nightly * rooms as f64 * plan.nights as f64 } else { 0.0 };
         let per_point = rb.accor_eur * rb.eur / rb.accor_per;
         let accor_pts = (hotel_cost / per_point / rb.accor_per).ceil() * rb.accor_per;
-        Need { preferred: airs[0].id.clone(), country: c, cabin, no_business, seats, rooms, people: plan.people, nights: plan.nights, airs, airline, flight, stay: plan.stay,
-            tier: plan.hotel, usual, nightly, typed: nightly != usual, hotel_cost, per_point, accor_pts }
+        let fare_usual = fare_guess(from, to, &cabin); let fare = plan.fare.unwrap_or(fare_usual);
+        Need { from, to, cabin, no_business, seats, rooms, people: plan.people, nights: plan.nights, airs, preferred, airline, flight, stay: plan.stay,
+            tier: plan.hotel, usual, nightly, typed: nightly != usual, hotel_cost, per_point, accor_pts, rough: read.map(|c| c.rough).unwrap_or(true),
+            fare, fare_usual, fare_typed: plan.fare.is_some(), tax: tax_guess(from, to) }
     }
     /// Points and counted spending from one month of `by` on a card.
     pub fn trip_earn(card: &TripCard, by: &ByKind) -> (f64, f64) {
@@ -253,20 +277,20 @@ impl Engine {
     /// One card against the trip on the chosen airline.
     pub fn trip_card(&self, card: &TripCard, need: &Need, mix: &Mix, plan: &TripPlan, income: &Income, avail: Option<i32>, held: &HashMap<String, (bool, bool)>) -> TripRow {
         let rb = rulebook();
-        let air = &need.airline;
-        let r = card.to_of(air);
-        let fl = r.map(|r| Flight { prog: air.clone(), miles: need.flight.total, ratio: r, pts: (need.flight.total * r).ceil(), one_way: need.flight.one_way });
+        let lead = need.lead();
+        let r = card.to_of(lead);
+        let fl = need.flight.as_ref().and_then(|f| r.map(|r| Flight { prog: f.id.clone(), miles: f.total, ratio: r, pts: (f.total * r).ceil(), one_way: f.one_way }));
         let ht = if need.stay { card.to_of("accor").map(|a| Hotel { points: need.accor_pts, ratio: a, pts: (need.accor_pts * a).ceil() }) } else { None };
         let total = fl.as_ref().map(|f| f.pts).unwrap_or(0.0) + ht.as_ref().map(|h| h.pts).unwrap_or(0.0);
         let mine = held.get(&card.id).copied();
         let owned = mine.is_some(); let have = plan.pts_of(&card.id);
         let known = mix.earning > 0.0;
         let by = if known { mix.by.clone() } else { ByKind(vec![("other".into(), TRIP_NOMINAL)]) };
-        let run = fl.as_ref().map(|_| Self::trip_run(card, total, &by, have, owned));
-        let pace = if fl.is_some() { avail.and_then(|a| Self::trip_pace(card, total, &by, have, owned, a)) } else { None };
+        let run = r.map(|_| Self::trip_run(card, total, &by, have, owned));
+        let pace = if r.is_some() { avail.and_then(|a| Self::trip_pace(card, total, &by, have, owned, a)) } else { None };
         let can_get = card.status == "open" && !(income.amt.is_some() && card.income.map(|i| i != 0.0).unwrap_or(false) && income.amt.unwrap() < card.income.unwrap());
         let mut warn = vec![];
-        if fl.is_none() { warn.push(format!("Its points don't move to {}.", rb.airline(air).short)); }
+        if need.flight.is_some() && fl.is_none() { warn.push(format!("Its points don't move to {}.", rb.airline(lead).short)); }
         if need.stay && ht.is_none() { warn.push(format!("No hotel partner: the {} hotel would be paid in cash.", money(need.hotel_cost))); }
         if let Some(ca) = card.cap_a.filter(|c| *c != 0.0 && total > *c) { warn.push(format!("Axis moves at most {} {} a year to these partners, so the transfers take {} calendar years.", group_in(ca as u64), card.pts, (total / ca).ceil())); }
         if let (Some(ex), Some(Run { months: Some(m), .. })) = (card.expire.filter(|e| *e != 0.0), run.as_ref()) { if *m as f64 > ex { warn.push(format!("{} expire after {} months, so the earliest would lapse before you get there.", card.pts, ex)); } }
@@ -274,7 +298,7 @@ impl Engine {
         if far { warn.push("More than 20 years away at this spending.".into()); }
         if mine.map(|m| m.1).unwrap_or(false) { warn.push("Yours is an add-on card: the points sit with the main cardholder, who makes the transfer.".into()); }
         let ready = match &run { Some(Run { months: Some(m), .. }) if !far => Some(add_months(self.now(), *m)), _ => None };
-        TripRow { card: card.clone(), rate: r.map(|r| card.earn.base / r).unwrap_or(0.0), owned, auto: mine.map(|m| m.0).unwrap_or(false), add_on: mine.map(|m| m.1).unwrap_or(false),
+        TripRow { card: card.clone(), rate: r.map(|r| card.earn.base / r).unwrap_or(0.0), ratio: r, owned, auto: mine.map(|m| m.0).unwrap_or(false), add_on: mine.map(|m| m.1).unwrap_or(false),
             have, fl, ht, total, left: (total - have).max(0.0), run, pace, far, can_get, ready, warn }
     }
     /// Everything the Trips screen shows.
@@ -289,11 +313,11 @@ impl Engine {
         };
         let all: Vec<TripRow> = rb.trip_cards.iter().filter(|c| !rb.trip_left_out.contains(&c.id) || held.contains_key(&c.id))
             .map(|c| self.trip_card(c, &need, &mix, &plan, &income, avail, &held)).collect();
-        let mut best: Vec<TripRow> = all.iter().filter(|r| r.fl.is_some()).cloned().collect();
+        let mut best: Vec<TripRow> = all.iter().filter(|r| r.ratio.is_some()).cloned().collect();
         js_sort(&mut best, |a, b| { let d = b.rate - a.rate; if d != 0.0 { return d; } let f = a.card.fee - b.card.fee; if f != 0.0 { return f; } if a.card.name < b.card.name { -1.0 } else { 1.0 } });
         let when_date = if plan.when.is_empty() { None } else { { let (y, m) = crate::time::ym_parts(&plan.when); Some(local(y, m - 1, 1)) } };
         TripModel { known: mix.earning > 0.0, get: best.iter().filter(|r| r.can_get).cloned().collect(), yours: all.iter().filter(|r| r.owned).cloned().collect(),
-            off: all.iter().filter(|r| r.fl.is_none()).cloned().collect(), plan, income, need, prof, mix, avail, all, best, when_date }
+            off: all.iter().filter(|r| r.ratio.is_none()).cloned().collect(), plan, income, need, prof, mix, avail, all, best, when_date }
     }
 
     /* ---------------- actions ---------------- */
@@ -308,9 +332,24 @@ impl Engine {
             if !p.pts.is_empty() { o.insert("pts".into(), Value::Object(p.pts.iter().map(|(k, v)| (k.clone(), jnum(*v))).collect())); }
             o.remove("style"); o.remove("card"); o.remove("have");
         }
-        if absent(Some(&v)) { o.remove(k); } else { o.insert(k.into(), v); }
-        if ["country", "hotel", "people", "nights"].contains(&k) { o.remove("night"); }
-        if k == "country" || k == "cabin" { o.remove("air"); }
+        let was = self.trip_plan();
+        if ["from", "to", "swap", "country"].contains(&k) {
+            // picking the other end's place turns the trip round
+            let (mut f, mut t) = (was.from, was.to);
+            let new = v.as_str().and_then(place);
+            match k {
+                "swap" => std::mem::swap(&mut f, &mut t),
+                "from" => { let n = new.unwrap_or_else(|| place("delhi-in").unwrap()); if n.id == t.id { t = f; } f = n; }
+                "to" => { let n = new.unwrap_or_else(|| place("goa-in").unwrap()); if n.id == f.id { f = t; } t = n; }
+                _ => { if let Some(n) = v.as_str().and_then(place_of_country) { t = n; } }
+            }
+            o.remove("country");
+            o.insert("from".into(), Value::from(f.id.clone())); o.insert("to".into(), Value::from(t.id.clone()));
+            for x in ["air", "fare"] { o.remove(x); }
+            if t.id != was.to.id { o.remove("night"); }
+        } else if absent(Some(&v)) { o.remove(k); } else { o.insert(k.into(), v); }
+        if k == "hotel" { o.remove("night"); }
+        if k == "cabin" { o.remove("air"); o.remove("fare"); }
         self.overrides.insert("trip".into(), Value::Object(o));
         self.derive_lists(); self.resolve_payments(); self.unsaved = true;
     }

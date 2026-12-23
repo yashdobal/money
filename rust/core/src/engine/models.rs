@@ -624,9 +624,9 @@ impl Engine {
             r.run.as_ref().map(|x| json!([x.months, x.spend, r2(x.fees), r2(x.bonus), r2(x.per_month), r2(x.counted)])), r.pace, r.far, r.can_get, d(r.ready), r.warn]);
         let ids = |v: &[TripRow]| v.iter().map(|r| r.card.id.clone()).collect::<Vec<_>>();
         json!({
-            "plan": [p.country, p.people, p.nights, p.cabin, p.stay, p.hotel, p.air, p.when, p.income, p.spend, p.travel, p.night, p.mine, p.pts.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()],
+            "plan": [p.from.id, p.to.id, p.fare, p.people, p.nights, p.cabin, p.stay, p.hotel, p.air, p.when, p.income, p.spend, p.travel, p.night, p.mine, p.pts.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>()],
             "income": [tm.income.amt, tm.income.from],
-            "need": [n.country.id, n.cabin, n.no_business, n.seats, n.rooms, n.airs.iter().map(|a| json!([a.id, a.one_way, a.total])).collect::<Vec<_>>(), n.preferred, n.airline, n.stay, n.tier,
+            "need": [n.from.id, n.to.id, n.fare, n.tax, n.cabin, n.no_business, n.seats, n.rooms, n.airs.iter().map(|a| json!([a.id, a.one_way, a.total])).collect::<Vec<_>>(), n.preferred, n.airline, n.stay, n.tier,
                 n.usual, n.nightly, n.typed, r2(n.hotel_cost), r2(n.per_point), n.accor_pts],
             "prof": [tm.prof.by.0.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(), tm.prof.n, tm.prof.basis, r2(tm.prof.everyday), r2(tm.prof.travel), r2(tm.prof.noearn), r2(tm.prof.total)],
             "mix": [tm.mix.by.0.iter().map(|(k, v)| json!([k, r2(*v)])).collect::<Vec<_>>(), r2(tm.mix.everyday), r2(tm.mix.travel), r2(tm.mix.noearn), r2(tm.mix.earning), r2(tm.mix.total)],

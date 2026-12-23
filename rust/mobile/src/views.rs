@@ -256,6 +256,8 @@ pub fn screen(e: &mut Engine, name: &str, args: &Value) -> Value {
         "pts" => crate::pages::pts(e, &key(args)),
         "trips" => crate::pages::trips(e),
         "tripCard" => crate::pages::trip_card(e, &key(args)),
+        "tripWay" => crate::pages::trip_way(e, &key(args)),
+        "places" => crate::pages::places(args.get("q").and_then(|v| v.as_str()).unwrap_or("")),
         "tripForms" => crate::pages::trip_forms(e),
         "settings" => crate::pages::settings(e),
         "rules" => crate::pages::rules(e),

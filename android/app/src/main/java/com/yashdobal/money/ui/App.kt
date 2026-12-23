@@ -87,7 +87,7 @@ private val MORE = listOf(Place.Rewards, Place.Trips, Place.Settings)
 private val BAR_H = BAR_OPEN + BAR_GAP
 /** The sheets drawn natively; any other opens as the web page. */
 private val NATIVE_SHEETS = setOf("add", "explain", "card", "payments", "pay", "limit", "stmt", "goal", "move", "goalmonth", "sub", "subform", "rewcard", "pts",
-    "tripcard", "tripincome", "tripspend", "rules", "balances", "tx", "addcard", "editcard", "salary", "fixed", "setup", "net", "bank")
+    "tripcard", "tripplace", "tripway", "tripincome", "tripspend", "rules", "balances", "tx", "addcard", "editcard", "salary", "fixed", "setup", "net", "bank")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,7 +219,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                                     RewardsScreen(d, m.rewSearch, { a -> m.rewAsk(a) }, open = { sheet = it }) { n, a -> m.change(n, a) }
                                 }
                                 Place.Trips -> Page(m, "trips") { d ->
-                                    TripsScreen(d, { k, v -> m.change("setTrip", JSONObject().put("k", k).put("v", v ?: JSONObject.NULL)) }, open = { sheet = it }) { n, a -> m.change(n, a) }
+                                    TripsScreen(d, { k, v -> m.change("setTrip", JSONObject().put("k", k).put("v", v ?: JSONObject.NULL)) }, open = { sheet = it }, web = { host.openUrl(it) }) { n, a -> m.change(n, a) }
                                 }
                                 Place.Settings -> Page(m, "settings") { d ->
                                     SettingsScreen(d, host, m.email, com.yashdobal.money.core.Store.isDemo, open = { sheet = it }, web = ::web,
@@ -265,7 +265,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                         val screen = when (kind) {
                             "card" -> "card"; "payments" -> "payments"; "pay", "limit", "stmt" -> "cardForms"
                             "move" -> "goalMove"; "goalmonth" -> "goalMonth"; "sub" -> "sub"; "subform" -> "subForm"; "rewcard" -> "rewCard"; "pts" -> "pts"
-                            "tripcard" -> "tripCard"; "tripincome", "tripspend" -> "tripForms"; "rules" -> "rules"; "balances" -> "balances"
+                            "tripcard" -> "tripCard"; "tripway" -> "tripWay"; "tripincome", "tripspend" -> "tripForms"; "rules" -> "rules"; "balances" -> "balances"
                             "tx" -> "tx"; "addcard" -> "addCardForm"; "editcard" -> "editCard"; "salary" -> "salary"; "setup" -> "setup"; "net" -> "net"; "bank" -> "bank"
                             else -> null
                         }
@@ -279,6 +279,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                         when {
                             kind == "goal" -> GoalSheet(save)
                             kind == "fixed" -> FixedSheet(save)
+                            kind == "tripplace" -> PlaceSheet(key, { q -> m.screen("places", JSONObject().put("q", q)) }) { id -> actClose("setTrip", JSONObject().put("k", key).put("v", id)) }
                             dd == null -> Loading()
                             dd.optBoolean("gone") -> SheetBody("Not there any more") { Note("This was changed or removed.") }
                             kind == "card" -> CardSheet(dd, open = { sheet = it }) { r -> if (r.startsWith("activity")) go(r) else web(r) }
@@ -291,6 +292,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
                             kind == "rewcard" -> RewCardSheet(dd) { id -> sheet = "tx:$id" }
                             kind == "pts" -> PtsSheet(dd, save)
                             kind == "tripcard" -> TripCardSheet(dd, save)
+                            kind == "tripway" -> TripWaySheet(dd)
                             kind == "tripincome" -> TripIncomeSheet(dd, save)
                             kind == "tripspend" -> TripSpendSheet(dd, save)
                             kind == "rules" -> RulesSheet(dd, act)

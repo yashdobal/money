@@ -1,0 +1,482 @@
+# Places for Trips, written by hand: name|country|area|lat|lon|flags|other names
+# flags: a = Air India flies there (its award route list, Nov 2026) · s = Singapore Airlines itself flies there (from memory,
+# Scoot-only cities left out: the Saver chart is Singapore Airlines' own)
+# India
+Delhi|IN|Delhi|28.6|77.1|as|new delhi,ncr,noida,ghaziabad,faridabad,del
+Mumbai|IN|Maharashtra|19.1|72.9|as|bombay,navi mumbai,thane,bom
+Bengaluru|IN|Karnataka|13.2|77.7|as|bangalore,blr
+Hyderabad|IN|Telangana|17.2|78.4|as|secunderabad,hyd
+Chennai|IN|Tamil Nadu|13.0|80.2|as|madras,maa
+Kolkata|IN|West Bengal|22.7|88.4|as|calcutta,howrah,ccu
+Ahmedabad|IN|Gujarat|23.1|72.6|as|amd,gandhinagar
+Pune|IN|Maharashtra|18.6|73.9|a|pimpri,pnq
+Kochi|IN|Kerala|10.2|76.4|as|cochin,ernakulam,cok
+Goa|IN|Goa|15.4|73.8|a|panaji,panjim,dabolim,mopa,calangute,baga,anjuna,palolem,vasco,margao,goi,gox
+Jaipur|IN|Rajasthan|26.8|75.8|a|jai,pink city
+Lucknow|IN|Uttar Pradesh|26.8|80.9|a|lko
+Agartala|IN|Tripura|23.9|91.2|a|
+Amritsar|IN|Punjab|31.7|74.8|a|golden temple,atq
+Aurangabad|IN|Maharashtra|19.9|75.4|a|ellora,ajanta,sambhajinagar
+Ayodhya|IN|Uttar Pradesh|26.7|82.2|a|faizabad
+Bagdogra|IN|West Bengal|26.7|88.3|a|siliguri
+Bhopal|IN|Madhya Pradesh|23.3|77.3|a|sanchi
+Bhubaneswar|IN|Odisha|20.2|85.8|a|cuttack,konark
+Bhuj|IN|Gujarat|23.3|69.7|a|kutch,rann of kutch
+Chandigarh|IN|Punjab & Haryana|30.7|76.8|a|mohali,panchkula,ixc
+Coimbatore|IN|Tamil Nadu|11.0|77.0|a|cjb
+Dehradun|IN|Uttarakhand|30.2|78.2|a|dehra dun
+Dibrugarh|IN|Assam|27.5|95.0|a|
+Dimapur|IN|Nagaland|25.9|93.8|a|
+Guwahati|IN|Assam|26.1|91.6|a|gau,kamakhya
+Gwalior|IN|Madhya Pradesh|26.3|78.2|a|
+Ludhiana|IN|Punjab|30.9|75.8|a|halwara
+Rajkot|IN|Gujarat|22.4|71.0|a|hirasar
+Imphal|IN|Manipur|24.8|93.9|a|
+Indore|IN|Madhya Pradesh|22.7|75.8|a|
+Jaisalmer|IN|Rajasthan|26.9|70.9|a|thar
+Jammu|IN|Jammu & Kashmir|32.7|74.8|a|
+Jamnagar|IN|Gujarat|22.5|70.0|a|
+Jodhpur|IN|Rajasthan|26.3|73.0|a|blue city
+Kannur|IN|Kerala|11.9|75.5|a|cannanore
+Khajuraho|IN|Madhya Pradesh|24.8|79.9|a|
+Kozhikode|IN|Kerala|11.1|76.0|a|calicut,ccj
+Leh|IN|Ladakh|34.1|77.5|a|ladakh,pangong,nubra,ixl
+Madurai|IN|Tamil Nadu|9.8|78.1|a|
+Mangaluru|IN|Karnataka|13.0|74.9|a|mangalore,udupi,manipal
+Nagpur|IN|Maharashtra|21.1|79.0|a|
+Patna|IN|Bihar|25.6|85.1|a|
+Port Blair|IN|Andaman & Nicobar|11.6|92.7|a|andaman,havelock,swaraj dweep,neil island,sri vijaya puram,ixz
+Raipur|IN|Chhattisgarh|21.2|81.7|a|bhilai
+Ranchi|IN|Jharkhand|23.3|85.3|a|
+Srinagar|IN|Jammu & Kashmir|34.0|74.8|a|kashmir,dal lake,sxr
+Surat|IN|Gujarat|21.1|72.7|a|
+Thiruvananthapuram|IN|Kerala|8.5|76.9|a|trivandrum,kovalam,trv
+Tiruchirappalli|IN|Tamil Nadu|10.8|78.7|a|trichy
+Tirupati|IN|Andhra Pradesh|13.6|79.5|a|tirumala
+Udaipur|IN|Rajasthan|24.6|73.9|a|mewar
+Vadodara|IN|Gujarat|22.3|73.2|a|baroda,statue of unity
+Varanasi|IN|Uttar Pradesh|25.5|82.9|a|banaras,benares,kashi,vns
+Vijayawada|IN|Andhra Pradesh|16.5|80.8|a|amaravati,guntur
+Visakhapatnam|IN|Andhra Pradesh|17.7|83.2|a|vizag,araku
+Agra|IN|Uttar Pradesh|27.2|78.0||taj mahal
+Mathura|IN|Uttar Pradesh|27.5|77.7||vrindavan
+Kanpur|IN|Uttar Pradesh|26.4|80.3||
+Prayagraj|IN|Uttar Pradesh|25.4|81.7||allahabad,sangam
+Gorakhpur|IN|Uttar Pradesh|26.7|83.4||
+Meerut|IN|Uttar Pradesh|29.0|77.7||
+Bareilly|IN|Uttar Pradesh|28.4|79.4||
+Gurugram|IN|Haryana|28.5|77.0||gurgaon
+Shimla|IN|Himachal Pradesh|31.1|77.2||kufri
+Manali|IN|Himachal Pradesh|32.2|77.2||rohtang,solang,kullu
+Dharamshala|IN|Himachal Pradesh|32.2|76.3||mcleodganj,bir billing,palampur
+Kasol|IN|Himachal Pradesh|32.0|77.3||parvati valley
+Spiti|IN|Himachal Pradesh|32.2|78.1||kaza
+Dalhousie|IN|Himachal Pradesh|32.5|76.0||khajjiar
+Kasauli|IN|Himachal Pradesh|30.9|77.0||solan
+Rishikesh|IN|Uttarakhand|30.1|78.3||
+Haridwar|IN|Uttarakhand|29.9|78.2||
+Mussoorie|IN|Uttarakhand|30.5|78.1||landour
+Nainital|IN|Uttarakhand|29.4|79.5||bhimtal,mukteshwar
+Auli|IN|Uttarakhand|30.5|79.6||joshimath,badrinath
+Kedarnath|IN|Uttarakhand|30.7|79.1||char dham
+Jim Corbett|IN|Uttarakhand|29.5|79.0||ramnagar
+Gulmarg|IN|Jammu & Kashmir|34.0|74.4||
+Pahalgam|IN|Jammu & Kashmir|34.0|75.3||
+Katra|IN|Jammu & Kashmir|33.0|74.9||vaishno devi
+Kargil|IN|Ladakh|34.6|76.1||
+Pushkar|IN|Rajasthan|26.5|74.6||ajmer
+Mount Abu|IN|Rajasthan|24.6|72.7||
+Bikaner|IN|Rajasthan|28.0|73.3||
+Kota|IN|Rajasthan|25.2|75.9||
+Ranthambore|IN|Rajasthan|26.0|76.5||sawai madhopur
+Chittorgarh|IN|Rajasthan|24.9|74.6||
+Dwarka|IN|Gujarat|22.2|69.0||
+Somnath|IN|Gujarat|20.9|70.4||veraval,diu
+Gir|IN|Gujarat|21.1|70.8||sasan gir,junagadh
+Bhavnagar|IN|Gujarat|21.8|72.2||
+Lonavala|IN|Maharashtra|18.8|73.4||khandala
+Mahabaleshwar|IN|Maharashtra|17.9|73.7||panchgani
+Nashik|IN|Maharashtra|20.0|73.8||trimbakeshwar,sula
+Shirdi|IN|Maharashtra|19.8|74.5||
+Kolhapur|IN|Maharashtra|16.7|74.2||
+Alibaug|IN|Maharashtra|18.6|72.9||
+Tadoba|IN|Maharashtra|20.2|79.3||chandrapur
+Matheran|IN|Maharashtra|19.0|73.3||
+Ratnagiri|IN|Maharashtra|17.0|73.3||ganpatipule
+Ujjain|IN|Madhya Pradesh|23.2|75.8||mahakal
+Jabalpur|IN|Madhya Pradesh|23.2|80.0||
+Pachmarhi|IN|Madhya Pradesh|22.5|78.4||
+Kanha|IN|Madhya Pradesh|22.3|80.6||
+Bandhavgarh|IN|Madhya Pradesh|23.7|81.0||
+Mysuru|IN|Karnataka|12.3|76.6||mysore
+Coorg|IN|Karnataka|12.4|75.7||madikeri,kodagu
+Chikmagalur|IN|Karnataka|13.3|75.8||
+Hampi|IN|Karnataka|15.3|76.5||hospet,vijayanagara
+Gokarna|IN|Karnataka|14.5|74.3||karwar,murudeshwar
+Hubballi|IN|Karnataka|15.4|75.1||hubli,dharwad
+Belagavi|IN|Karnataka|15.9|74.5||belgaum
+Munnar|IN|Kerala|10.1|77.1||
+Alappuzha|IN|Kerala|9.5|76.3||alleppey,kumarakom,backwaters
+Wayanad|IN|Kerala|11.7|76.1||
+Thekkady|IN|Kerala|9.6|77.2||periyar
+Varkala|IN|Kerala|8.7|76.7||
+Thrissur|IN|Kerala|10.5|76.2||guruvayur
+Ooty|IN|Tamil Nadu|11.4|76.7||udhagamandalam,coonoor,nilgiris
+Kodaikanal|IN|Tamil Nadu|10.2|77.5||
+Puducherry|IN|Puducherry|11.9|79.8||pondicherry,auroville
+Mahabalipuram|IN|Tamil Nadu|12.6|80.2||mamallapuram
+Kanyakumari|IN|Tamil Nadu|8.1|77.5||
+Rameswaram|IN|Tamil Nadu|9.3|79.3||dhanushkodi
+Thanjavur|IN|Tamil Nadu|10.8|79.1||tanjore
+Salem|IN|Tamil Nadu|11.7|78.1||yercaud
+Vellore|IN|Tamil Nadu|12.9|79.1||
+Warangal|IN|Telangana|18.0|79.6||
+Rajahmundry|IN|Andhra Pradesh|17.1|81.8||
+Kurnool|IN|Andhra Pradesh|15.8|78.0||srisailam
+Puri|IN|Odisha|19.8|85.8||jagannath
+Rourkela|IN|Odisha|22.3|84.9||
+Darjeeling|IN|West Bengal|27.0|88.3||kurseong,kalimpong
+Sundarbans|IN|West Bengal|21.9|88.9||
+Digha|IN|West Bengal|21.6|87.5||
+Durgapur|IN|West Bengal|23.6|87.2||asansol
+Gangtok|IN|Sikkim|27.3|88.6||sikkim,pelling,lachung
+Bodh Gaya|IN|Bihar|24.7|84.9||gaya
+Jamshedpur|IN|Jharkhand|22.8|86.2||tatanagar
+Dhanbad|IN|Jharkhand|23.8|86.4||
+Deoghar|IN|Jharkhand|24.4|86.7||
+Shillong|IN|Meghalaya|25.6|91.9||cherrapunji,sohra,dawki,meghalaya
+Kaziranga|IN|Assam|26.6|93.4||jorhat,majuli
+Silchar|IN|Assam|24.9|92.9||
+Tawang|IN|Arunachal Pradesh|27.6|91.9||
+Itanagar|IN|Arunachal Pradesh|27.1|93.6||ziro
+Kohima|IN|Nagaland|25.7|94.1||hornbill
+Aizawl|IN|Mizoram|23.8|92.6||
+Lakshadweep|IN|Lakshadweep|10.8|72.2||agatti,kavaratti,bangaram
+# Near India
+Colombo|LK||7.2|79.9|as|negombo,cmb
+Kandy|LK||7.3|80.6||
+Ella|LK||6.9|81.0||nuwara eliya
+Galle|LK||6.0|80.2||mirissa,unawatuna,bentota
+Sigiriya|LK||8.0|80.8||dambulla
+Male|MV||4.2|73.5|as|maldives,maafushi,malé
+Kathmandu|NP||27.7|85.4|as|ktm
+Pokhara|NP||28.2|84.0||annapurna
+Lumbini|NP||27.5|83.3||
+Dhaka|BD||23.8|90.4|as|dac
+Chittagong|BD||22.3|91.8||cox's bazar
+Paro|BT||27.4|89.4||thimphu,punakha,tiger's nest
+Islamabad|PK||33.6|73.1||rawalpindi
+Lahore|PK||31.5|74.4||
+Karachi|PK||24.9|67.2||
+Kabul|AF||34.6|69.2||
+# Gulf and Middle East
+Dubai|AE||25.3|55.4|as|dxb,uae
+Abu Dhabi|AE||24.4|54.7|a|auh
+Sharjah|AE||25.3|55.5|a|
+Ras Al Khaimah|AE||25.6|55.9|a|
+Al Ain|AE||24.3|55.6|a|
+Doha|QA||25.3|51.6|a|qatar
+Muscat|OM||23.6|58.3|a|nizwa
+Salalah|OM||17.0|54.1|a|
+Manama|BH||26.3|50.6|a|bahrain
+Kuwait City|KW||29.2|48.0|a|kuwait
+Riyadh|SA||24.9|46.7|as|
+Jeddah|SA||21.7|39.2|a|mecca,makkah,umrah,hajj,taif
+Medina|SA||24.6|39.7||madinah
+Dammam|SA||26.5|49.8|a|khobar
+AlUla|SA||26.6|37.9||hegra
+Amman|JO||31.7|36.0||petra,wadi rum,dead sea
+Tel Aviv|IL||32.0|34.9||jerusalem
+Beirut|LB||33.8|35.5||
+Baghdad|IQ||33.3|44.2||najaf,karbala
+Tehran|IR||35.4|51.2||
+Istanbul|TR||41.3|28.7|s|turkiye,turkey
+Cappadocia|TR||38.6|34.8||goreme,nevsehir,kayseri
+Antalya|TR||36.9|30.8||
+Izmir|TR||38.3|27.2||ephesus,pamukkale
+Bodrum|TR||37.2|27.7||
+Baku|AZ||40.5|50.1||
+Tbilisi|GE||41.7|45.0||georgia,kazbegi
+Batumi|GE||41.6|41.6||
+Yerevan|AM||40.1|44.4||
+# Central Asia
+Almaty|KZ||43.4|77.0||
+Astana|KZ||51.0|71.5||
+Tashkent|UZ||41.3|69.3||
+Samarkand|UZ||39.7|67.0||
+Bukhara|UZ||39.8|64.4||
+Bishkek|KG||43.1|74.5||issyk kul
+# South-East Asia
+Singapore|SG||1.4|104.0|as|sin,sentosa
+Bangkok|TH||13.7|100.7|as|bkk,ayutthaya
+Phuket|TH||8.1|98.3|as|khao lak,patong
+Pattaya|TH||12.9|100.9||
+Krabi|TH||8.1|99.0||ao nang,phi phi,railay
+Koh Samui|TH||9.5|100.1||ko samui,koh phangan,koh tao
+Chiang Mai|TH||18.8|99.0||pai
+Hua Hin|TH||12.6|99.9||
+Hat Yai|TH||6.9|100.4||
+Kuala Lumpur|MY||2.7|101.7|as|kul,genting,putrajaya
+Penang|MY||5.3|100.3|s|george town
+Langkawi|MY||6.3|99.7||
+Kota Kinabalu|MY||5.9|116.1||sabah,borneo
+Kuching|MY||1.5|110.3||sarawak
+Malacca|MY||2.2|102.3||melaka
+Johor Bahru|MY||1.6|103.7||legoland malaysia
+Bali|ID||-8.7|115.2|as|denpasar,ubud,seminyak,kuta,canggu,uluwatu,nusa penida,dps
+Jakarta|ID||-6.1|106.7|s|
+Yogyakarta|ID||-7.8|110.4||borobudur,jogja
+Surabaya|ID||-7.4|112.8|s|bromo
+Lombok|ID||-8.8|116.3||gili islands,gili trawangan
+Medan|ID||3.6|98.9|s|lake toba
+Labuan Bajo|ID||-8.5|119.9||komodo,flores
+Batam|ID||1.1|104.1||bintan
+Ho Chi Minh City|VN||10.8|106.7|as|saigon,sgn
+Hanoi|VN||21.2|105.8|as|han,ninh binh
+Da Nang|VN||16.0|108.2|s|hoi an,hue,danang
+Nha Trang|VN||12.0|109.2||cam ranh
+Phu Quoc|VN||10.2|104.0||
+Ha Long|VN||20.9|107.1||halong bay
+Sapa|VN||22.3|103.8||
+Da Lat|VN||11.8|108.4||dalat
+Phnom Penh|KH||11.4|104.8|s|
+Siem Reap|KH||13.4|103.9|s|angkor wat
+Vientiane|LA||18.0|102.6||
+Luang Prabang|LA||19.9|102.2||vang vieng
+Yangon|MM||16.9|96.1|as|rangoon,bagan
+Manila|PH||14.5|121.0|as|mnl
+Cebu|PH||10.3|124.0|s|bohol
+Boracay|PH||11.9|121.9||caticlan
+Palawan|PH||9.7|118.8||el nido,puerto princesa,coron
+Clark|PH||15.2|120.6||angeles
+Bandar Seri Begawan|BN||4.9|114.9|s|brunei
+Dili|TL||-8.5|125.5||
+# East Asia
+Tokyo|JP||35.6|139.8|as|hnd,nrt,narita,haneda,yokohama,disneyland tokyo
+Osaka|JP||34.4|135.2|s|kix,universal studios japan
+Kyoto|JP||35.0|135.8||nara
+Nagoya|JP||34.9|136.8|s|
+Fukuoka|JP||33.6|130.5|s|
+Sapporo|JP||42.8|141.7||hokkaido,niseko
+Hiroshima|JP||34.4|132.5||miyajima
+Okinawa|JP||26.2|127.6||naha
+Hakone|JP||35.2|139.0||mount fuji,kawaguchiko
+Seoul|KR||37.5|126.5|as|icn,incheon
+Busan|KR||35.2|128.9|s|
+Jeju|KR||33.5|126.5||
+Beijing|CN||40.1|116.6|s|great wall
+Shanghai|CN||31.1|121.8|as|disneyland shanghai,pvg
+Guangzhou|CN||23.4|113.3|s|canton
+Shenzhen|CN||22.6|113.8|s|
+Chengdu|CN||30.3|104.4|s|panda
+Chongqing|CN||29.7|106.6|s|
+Xi'an|CN||34.4|108.8||xian,terracotta
+Hangzhou|CN||30.2|120.4||
+Xiamen|CN||24.5|118.1||
+Kunming|CN||25.1|102.9||yunnan,lijiang
+Guilin|CN||25.2|110.0||yangshuo
+Hong Kong|HK||22.3|113.9|as|hkg,kowloon
+Macau|MO||22.1|113.6||macao
+Taipei|TW||25.1|121.2|s|taiwan,jiufen
+Kaohsiung|TW||22.6|120.3||
+Ulaanbaatar|MN||47.6|106.8||mongolia
+# Australia, New Zealand and the Pacific
+Sydney|AU||-33.9|151.2|as|syd,blue mountains
+Melbourne|AU||-37.7|144.8|as|mel,great ocean road
+Brisbane|AU||-27.4|153.1|s|
+Gold Coast|AU||-28.2|153.5||surfers paradise,byron bay
+Cairns|AU||-16.9|145.8|s|great barrier reef
+Adelaide|AU||-34.9|138.5|s|
+Perth|AU||-31.9|116.0|s|rottnest,margaret river
+Darwin|AU||-12.4|130.9|s|kakadu
+Hobart|AU||-42.8|147.5||tasmania
+Canberra|AU||-35.3|149.2||
+Uluru|AU||-25.2|131.0||ayers rock,alice springs
+Auckland|NZ||-37.0|174.8|s|hobbiton,rotorua
+Christchurch|NZ||-43.5|172.5|s|
+Queenstown|NZ||-45.0|168.7||milford sound,wanaka
+Wellington|NZ||-41.3|174.8||
+Nadi|FJ||-17.8|177.4||fiji
+Tahiti|PF||-17.6|-149.6||bora bora,papeete
+# Africa and the Indian Ocean
+Mauritius|MU||-20.4|57.7|a|port louis,mru
+Mahe|SC||-4.7|55.5||seychelles,praslin
+Reunion|RE||-20.9|55.5||
+Cape Town|ZA||-34.0|18.6|s|
+Johannesburg|ZA||-26.1|28.2|s|pretoria
+Durban|ZA||-29.6|31.1||
+Kruger|ZA||-25.0|31.5||safari
+Nairobi|KE||-1.3|36.9||masai mara,kenya
+Mombasa|KE||-4.0|39.6||diani
+Zanzibar|TZ||-6.2|39.2||
+Kilimanjaro|TZ||-3.4|37.1||arusha,serengeti
+Dar es Salaam|TZ||-6.9|39.2||
+Kigali|RW||-2.0|30.1||
+Entebbe|UG||0.0|32.4||kampala
+Addis Ababa|ET||9.0|38.8||
+Victoria Falls|ZW||-18.1|25.8||livingstone
+Windhoek|NA||-22.5|17.5||sossusvlei
+Antananarivo|MG||-18.8|47.5||madagascar
+Lagos|NG||6.6|3.3||
+Accra|GH||5.6|-0.2||
+Dakar|SN||14.7|-17.1||
+Cairo|EG||30.1|31.4||pyramids,giza
+Luxor|EG||25.7|32.7||aswan
+Hurghada|EG||27.2|33.8||
+Sharm El Sheikh|EG||28.0|34.4||
+Marrakech|MA||31.6|-8.0||marrakesh,morocco
+Casablanca|MA||33.4|-7.6||
+Fes|MA||33.9|-5.0||chefchaouen
+Tunis|TN||36.9|10.2||
+Algiers|DZ||36.7|3.2||
+# UK and Europe
+London|GB||51.5|-0.3|as|heathrow,gatwick,lhr,lgw
+Birmingham|GB||52.5|-1.7|a|bhx
+Manchester|GB||53.4|-2.3|s|
+Edinburgh|GB||55.9|-3.4||scotland
+Glasgow|GB||55.9|-4.4||loch lomond
+Liverpool|GB||53.3|-2.9||
+Bath|GB||51.4|-2.4||bristol
+Oxford|GB||51.8|-1.3||cotswolds
+Isle of Skye|GB||57.3|-6.2||inverness
+Belfast|GB||54.7|-6.2||giant's causeway
+Dublin|IE||53.4|-6.3||ireland
+Galway|IE||53.3|-9.1||cliffs of moher
+Paris|FR||49.0|2.5|as|cdg,versailles,disneyland paris
+Nice|FR||43.7|7.2||cannes,monaco,french riviera
+Lyon|FR||45.7|5.1||
+Marseille|FR||43.4|5.2||provence
+Bordeaux|FR||44.8|-0.7||
+Strasbourg|FR||48.5|7.6||colmar,alsace
+Chamonix|FR||45.9|6.9||mont blanc
+Amsterdam|NL||52.3|4.8|as|ams,keukenhof
+Rotterdam|NL||51.9|4.5||the hague
+Brussels|BE||50.9|4.5|s|bruges,ghent
+Luxembourg|LU||49.6|6.2||
+Frankfurt|DE||50.0|8.6|as|fra
+Munich|DE||48.4|11.8|s|neuschwanstein,oktoberfest
+Berlin|DE||52.4|13.5||
+Hamburg|DE||53.6|10.0||
+Cologne|DE||50.9|7.1||dusseldorf
+Stuttgart|DE||48.7|9.2||black forest
+Zurich|CH||47.5|8.5|as|zrh,lucerne
+Geneva|CH||46.2|6.1||montreux
+Interlaken|CH||46.7|7.9||jungfrau,grindelwald,lauterbrunnen
+Zermatt|CH||46.0|7.7||matterhorn
+Vienna|AT||48.1|16.6|a|vie
+Salzburg|AT||47.8|13.0||hallstatt
+Innsbruck|AT||47.3|11.3||tyrol
+Milan|IT||45.6|8.7|as|mxp,lake como
+Rome|IT||41.8|12.3|as|fco,vatican
+Venice|IT||45.5|12.4||
+Florence|IT||43.8|11.2||pisa,tuscany,cinque terre
+Naples|IT||40.9|14.3||amalfi,positano,capri,pompeii
+Catania|IT||37.5|15.1||sicily,palermo
+Barcelona|ES||41.3|2.1|s|
+Madrid|ES||40.5|-3.6||
+Seville|ES||37.4|-5.9||
+Malaga|ES||36.7|-4.5||granada,marbella
+Valencia|ES||39.5|-0.5||
+Ibiza|ES||38.9|1.4||
+Mallorca|ES||39.6|2.7||palma
+Tenerife|ES||28.0|-16.6||canary islands
+Lisbon|PT||38.8|-9.1||sintra
+Porto|PT||41.2|-8.7||
+Madeira|PT||32.7|-16.8||funchal
+Algarve|PT||37.0|-8.0||faro,lagos portugal
+Athens|GR||37.9|23.9||
+Santorini|GR||36.4|25.5||
+Mykonos|GR||37.4|25.3||
+Crete|GR||35.3|25.2||heraklion
+Thessaloniki|GR||40.5|23.0||
+Prague|CZ||50.1|14.3||
+Budapest|HU||47.4|19.3||
+Warsaw|PL||52.2|21.0||
+Krakow|PL||50.1|19.8||auschwitz,zakopane
+Bratislava|SK||48.2|17.2||
+Ljubljana|SI||46.2|14.5||lake bled
+Zagreb|HR||45.7|16.1||plitvice
+Split|HR||43.5|16.3||hvar
+Dubrovnik|HR||42.6|18.3||
+Belgrade|RS||44.8|20.3||serbia
+Sarajevo|BA||43.8|18.3||mostar
+Tirana|AL||41.4|19.7||albania
+Podgorica|ME||42.4|19.3||kotor,budva,montenegro
+Bucharest|RO||44.6|26.1||transylvania,brasov
+Sofia|BG||42.7|23.4||
+Copenhagen|DK||55.6|12.7|as|cph
+Stockholm|SE||59.7|17.9||
+Gothenburg|SE||57.7|12.3||
+Oslo|NO||60.2|11.1||
+Bergen|NO||60.3|5.2||fjords
+Tromso|NO||69.7|18.9||northern lights,lofoten
+Helsinki|FI||60.3|25.0||
+Rovaniemi|FI||66.6|25.8||lapland,santa claus village
+Reykjavik|IS||64.0|-22.6||iceland,blue lagoon
+Tallinn|EE||59.4|24.8||
+Riga|LV||56.9|24.0||
+Vilnius|LT||54.6|25.3||
+Valletta|MT||35.9|14.5||malta
+Larnaca|CY||34.9|33.6||cyprus,paphos
+Moscow|RU||55.8|37.5||
+Saint Petersburg|RU||59.8|30.3||
+Kyiv|UA||50.3|30.9||
+# USA and Canada
+New York|US|New York|40.7|-73.9|as|nyc,jfk,newark,manhattan,brooklyn,ewr,new jersey
+San Francisco|US|California|37.6|-122.4|as|sfo,silicon valley,san jose,napa,yosemite
+Chicago|US|Illinois|42.0|-87.9|a|ord
+Los Angeles|US|California|33.9|-118.4|s|lax,hollywood,anaheim,disneyland california
+Seattle|US|Washington|47.4|-122.3|s|
+San Diego|US|California|32.7|-117.2||
+Las Vegas|US|Nevada|36.1|-115.2||grand canyon
+Phoenix|US|Arizona|33.4|-112.0||sedona
+Portland|US|Oregon|45.6|-122.6||
+Salt Lake City|US|Utah|40.8|-112.0||zion,moab,yellowstone
+Denver|US|Colorado|39.9|-104.7||aspen
+Honolulu|US|Hawaii|21.3|-157.9||hawaii,maui,waikiki
+Anchorage|US|Alaska|61.2|-150.0||alaska
+Washington DC|US|District of Columbia|38.9|-77.5||washington,dulles,iad,baltimore
+Boston|US|Massachusetts|42.4|-71.0||
+Philadelphia|US|Pennsylvania|39.9|-75.2||
+Buffalo|US|New York|42.9|-78.7||niagara falls
+Miami|US|Florida|25.8|-80.3||key west,fort lauderdale
+Orlando|US|Florida|28.4|-81.3||disney world,universal orlando
+Tampa|US|Florida|28.0|-82.5||
+Atlanta|US|Georgia|33.6|-84.4||
+Charlotte|US|North Carolina|35.2|-80.9||raleigh
+Nashville|US|Tennessee|36.1|-86.7||
+New Orleans|US|Louisiana|30.0|-90.3||
+Houston|US|Texas|30.0|-95.3||
+Dallas|US|Texas|32.9|-97.0||dfw,fort worth
+Austin|US|Texas|30.2|-97.7||san antonio
+Detroit|US|Michigan|42.2|-83.4||
+Minneapolis|US|Minnesota|44.9|-93.2||
+St Louis|US|Missouri|38.7|-90.4||
+Toronto|CA|Ontario|43.7|-79.6|a|yyz,mississauga,brampton
+Vancouver|CA|British Columbia|49.2|-123.2|a|yvr,whistler,victoria
+Montreal|CA|Quebec|45.5|-73.7||
+Quebec City|CA|Quebec|46.8|-71.4||
+Ottawa|CA|Ontario|45.3|-75.7||
+Calgary|CA|Alberta|51.1|-114.0||banff,jasper,lake louise
+Halifax|CA|Nova Scotia|44.9|-63.5||
+# Latin America and the Caribbean
+Mexico City|MX||19.4|-99.1||
+Cancun|MX||21.0|-86.9||tulum,playa del carmen
+Havana|CU||23.0|-82.4||cuba
+Nassau|BS||25.0|-77.5||bahamas
+Montego Bay|JM||18.5|-77.9||jamaica,kingston
+Punta Cana|DO||18.6|-68.4||
+San Jose|CR||10.0|-84.2||costa rica
+Panama City|PA||9.1|-79.4||
+Bogota|CO||4.7|-74.1||
+Cartagena|CO||10.4|-75.5||
+Quito|EC||-0.1|-78.4||galapagos
+Lima|PE||-12.0|-77.1||
+Cusco|PE||-13.5|-71.9||machu picchu
+La Paz|BO||-16.5|-68.2||uyuni
+Santiago|CL||-33.4|-70.8||
+Buenos Aires|AR||-34.8|-58.5||
+Patagonia|AR||-50.3|-72.1||el calafate,ushuaia
+Rio de Janeiro|BR||-22.8|-43.2||
+Sao Paulo|BR||-23.4|-46.5||
+Iguazu Falls|BR||-25.6|-54.5||foz do iguacu

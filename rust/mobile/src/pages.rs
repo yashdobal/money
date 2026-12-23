@@ -1,5 +1,6 @@
 //! Activity, Rewards, Trips and Settings for the phone: the website's pages (rust/app/src/activity.rs, rewards.rs,
 //! trips.rs, settings.rs) worked out as JSON, with the same words and figures. The phone lays them out.
+use money_core::engine::{find_places, km, lead_words, no_award_words, place_ideas, place_note, price_links, worth_words, BookWay, Place, ABOUT_BOOK};
 use money_core::engine::rulebook::{rulebook, RewCard};
 use money_core::engine::{add_months, month_name, parse_float, rew_parse, rew_rate_text, Engine, Row as Tx, Spend, TripModel, TripRow, Way, Worth};
 use money_core::fmt::{exact_s, locale_in, money, nice, plural, round, ym_short};
@@ -369,72 +370,93 @@ fn tpts(n: f64) -> String { locale_in(round(n)) }
 fn span(m: i32) -> String { if m < 12 { plural(m as i64, "month") } else if m % 12 != 0 { format!("{} yr {} mo", m / 12, m % 12) } else { plural((m / 12) as i64, "year") } }
 fn lakh(n: f64) -> String { format!("₹{}L", locale_in(round(n / 10000.0) / 10.0)) }
 fn people(n: i32) -> String { format!("{} {}", n, if n == 1 { "person" } else { "people" }) }
-fn trip_where(m: &TripModel) -> String { let n = &m.need; format!("{} · {} · {} · {}", n.country.name, people(n.people), plural(n.nights as i64, "night"), if n.cabin == "j" { "Business" } else { "Economy" }) }
+fn trip_where(m: &TripModel) -> String { let n = &m.need; format!("{} to {} · {} · {} · {}", n.from.name, n.to.name, people(n.people), plural(n.nights as i64, "night"), if n.cabin == "j" { "Business" } else { "Economy" }) }
 fn trip_ratio(r: f64) -> String { if r == 1.0 { "1 for 1".into() } else if r.fract() == 0.0 { format!("{} make 1", r) } else { format!("{} make 2", r * 2.0) } }
 fn trip_rate(r: f64) -> String { format!("{}", round(r * 100.0) / 100.0) }
 fn trip_kind_name(k: &str) -> &str { match k { "fuel" => "fuel", "utilities" => "bills", "rent" => "rent", "insurance" => "insurance", "education" => "school fees", "govt" => "taxes", "wallets" => "wallet loads", "jewellery" => "jewellery", k => k } }
 fn badge_of(x: &TripRow, invite: bool) -> &'static str { if x.owned { "Yours" } else if invite && x.card.status != "open" { "Invite only" } else { "" } }
 
-/// Trips: your trip, the airline, the points it takes, the best cards for that airline and the cards you can get.
+fn place_row(p: &Place) -> Value { json!({ "id": p.id, "name": p.name, "sub": p.sub(), "air": place_note(p) }) }
+/// The place search: what fits what you typed, or a few ideas before you type.
+pub fn places(q: &str) -> Value {
+    let rows = if q.trim().is_empty() { place_ideas() } else { find_places(q, 12) };
+    json!({ "rows": rows.into_iter().map(place_row).collect::<Vec<_>>(), "ideas": q.trim().is_empty() })
+}
+fn way_row(w: &BookWay, what: &str) -> Value {
+    json!({ "id": w.id, "kind": w.kind, "icon": w.icon(what), "title": w.title, "line": w.line, "pay": if w.pay > 0.0 { money(w.pay) } else { "Free".into() }, "save": w.save_words(), "code": w.code })
+}
+/// One way to book, step by step ("flight|points:ai:hsbc-travelone").
+pub fn trip_way(e: &Engine, key: &str) -> Value {
+    let (what, id) = key.split_once('|').unwrap_or(("", ""));
+    let m = e.trip_model();
+    let Some(b) = e.trip_book(&m).into_iter().find(|b| b.what == what) else { return json!({ "gone": true }) };
+    let Some(w) = b.way(id) else { return json!({ "gone": true }) };
+    let later = b.later.iter().any(|x| x.id == id);
+    json!({ "title": w.title, "where": trip_where(&m), "steps": w.steps, "notes": w.notes, "code": w.code, "later": later,
+        "sums": w.sums(b.price).into_iter().map(|(k, v, d)| kv(k, v, d)).collect::<Vec<_>>(), "price": b.price_words(&m.need) })
+}
+
+/// Trips: from where to where, the best way to book it, the points programmes there, and the best cards for them.
 pub fn trips(e: &Engine) -> Value {
     let rb = rulebook();
     let m = e.trip_model();
     let (p, n) = (&m.plan, &m.need);
     let now = e.now();
-    let air = rb.airline(&n.airline);
-    let cab = if n.cabin == "j" { "business" } else { "economy" };
+    let (lname, lunit) = lead_words(n);
     let touched = e.overrides.get("trip").and_then(|t| t.as_object()).map(|o| !o.is_empty()).unwrap_or(false);
-    let mut pnotes = vec!["Taxes and airport fees on award tickets are paid in cash and aren't counted.".to_string()];
-    if n.stay && n.country.rough && !n.typed { pnotes.push(format!("Room prices for {} are a rough guide. Type your own above if you know it.", n.country.name)); }
     let inc_from = m.income.from.clone().unwrap_or_default();
     let basis = if p.spend.is_some() || p.travel.is_some() { "the figures you typed".to_string() } else if m.prof.basis == "months" { format!("your last {}", plural(m.prof.n as i64, "full month")) } else if m.prof.basis == "month" { "this month so far".into() } else { String::new() };
+    let (flink, hlink) = price_links(n);
+    let sys = e.trip_systems(&m);
+    let sys_rows = |what: &str| sys.iter().filter(|s| s.what == what).map(|s| {
+        let yours: Vec<String> = s.feeds.iter().filter(|f| f.2).map(|f| format!("{} ({})", f.0, trip_ratio(f.1))).collect();
+        let others: Vec<String> = s.feeds.iter().filter(|f| !f.2).take(3).map(|f| format!("{} ({})", f.0, trip_ratio(f.1))).collect();
+        json!({ "id": s.id, "title": s.name, "price": s.price, "line": s.line, "worth": s.worth.map(worth_words).unwrap_or_default(), "rate": s.rate, "sure": s.sure,
+            "yours": if yours.is_empty() { Value::Null } else { Value::from(format!("Your cards: {}", yours.join(", "))) },
+            "others": if yours.is_empty() && !others.is_empty() { Value::from(format!("Cards that move there: {}", others.join(", "))) } else { Value::Null } })
+    }).collect::<Vec<_>>();
     json!({
         "trip": {
-            "touched": touched,
-            "countries": rb.countries.iter().map(|c| opt(&c.id, &c.name)).collect::<Vec<_>>(), "country": p.country,
+            "touched": touched, "from": place_row(n.from), "to": place_row(n.to), "km": if km(n.from, n.to) >= 1.0 { format!("{} km", tpts(km(n.from, n.to))) } else { String::new() },
             "stay": p.stay, "tiers": rb.hotel_tier.iter().enumerate().map(|(i, t)| opt(&i.to_string(), &cap(t))).collect::<Vec<_>>(), "hotel": p.hotel.to_string(),
-            "nightSub": if n.typed { format!("your price · usually {}", money(n.usual)) } else { format!("the usual {} price in {}", rb.hotel_tier[n.tier], n.country.name) },
+            "nightSub": if n.typed { format!("your price · usually {}", money(n.usual)) } else if n.rough { "our rough guess · type yours".into() } else { format!("the usual {} price in {}", rb.hotel_tier[n.tier], n.to.country()) },
             "night": if n.typed { p.night.map(|v| format!("{}", round(v) as i64)).unwrap_or_default() } else { String::new() }, "usual": money(n.usual),
+            "fare": p.fare.map(|v| format!("{}", round(v) as i64)).unwrap_or_default(), "fareUsual": money(n.fare_usual),
+            "fareSub": if n.fare_typed { format!("your price · our guess was {}", money(n.fare_usual)) } else { "our rough guess · type the fare you see".into() },
+            "flightLink": flink, "hotelLink": hlink, "flies": km(n.from, n.to) >= 200.0,
             "cabins": rb.cabins.iter().map(|(i, nm)| opt(i, nm)).collect::<Vec<_>>(), "cabin": p.cabin,
             "nights": p.nights, "people": p.people,
             "months": std::iter::once(opt("", "No date yet")).chain((0..48).map(|i| { let d = add_months(now, 1 + i); opt(&time::ym_of(d), &month_name(d)) })).collect::<Vec<_>>(),
             "when": p.when,
         },
-        "airline": {
-            "rows": n.airs.iter().map(|a| { let al = rb.airline(&a.id); json!({ "id": a.id, "on": a.id == n.airline, "preferred": a.id == n.preferred, "title": al.short,
-                "detail": format!("{} {} each way{}", tpts(a.one_way), al.unit, al.via.as_ref().map(|v| format!(" · {}", v)).unwrap_or_default()),
-                "text": tpts(a.total), "sub": format!("for {}", people(n.people)) }) }).collect::<Vec<_>>(),
-            "note": if n.airs.len() > 1 { format!("{} is preferred because it asks for the fewest points. Tap the other to plan with it instead.", rb.airline(&n.preferred).short) }
-                else { format!("Only {} has a confirmed {} price from Delhi to {}.", rb.airline(&n.airline).short, cab, n.country.city) },
-            "warn": if n.no_business { Value::from(format!("No confirmed business-class price to {} on either airline, so the flights are counted in economy.", n.country.name)) } else { Value::Null },
-        },
-        "points": {
-            "where": trip_where(&m), "fig": tpts(n.flight.total),
-            "line": format!("{} {} for the flights: {} each way × {}, Delhi to {} and back.", air.name, air.unit, tpts(n.flight.one_way), people(n.people), n.country.city),
-            "hotel": if n.stay { json!({ "title": format!("Hotel, {}{}", rb.hotel_tier[n.tier], if n.typed { " (your price)" } else { "" }),
-                "detail": format!("{} · {} at {} = {}", plural(n.nights as i64, "night"), plural(n.rooms as i64, "room"), money(n.nightly), money(n.hotel_cost)), "text": tpts(n.accor_pts), "sub": "Accor points" }) } else { Value::Null },
-            "soft": if n.stay { Value::Null } else { Value::from("The hotel isn't counted: you pay for the stay yourself.") },
-            "notes": pnotes,
-            "about": "Flights are the airline's own award price from Delhi, one way for one person, times two, times the travellers, in the class you picked. The hotel is priced through Accor (ibis, Novotel, Mercure, Pullman, Sofitel, Fairmont): 2,000 points take €40 off any stay, so the points follow the room price. One room for every two travellers. The usual valuations make Marriott and IHG cost more card points for the same room on every card here, so they are left out. Award seats are limited: having the points doesn't promise a seat on your dates, so aim to have them about two months early.",
-        },
+        "book": e.trip_book(&m).iter().map(|b| json!({
+            "what": b.what, "title": b.title(), "price": money(b.price), "priceSub": b.price_words(n), "typed": b.typed,
+            "best": b.ways.first().map(|w| way_row(w, b.what)), "ways": b.ways.iter().skip(1).map(|w| way_row(w, b.what)).collect::<Vec<_>>(),
+            "later": b.later.iter().map(|w| way_row(w, b.what)).collect::<Vec<_>>(), "tip": b.tip,
+            "get": b.get.as_ref().map(|g| json!({ "title": g.1, "line": format!("would save about {} more on this. Its fee is {} a year.", money(g.2), money(g.3)) })),
+        })).collect::<Vec<_>>(),
+        "warn": if n.no_business { Value::from("There's no business-class price in points for this route, so everything here is worked out in economy.") } else { Value::Null },
+        "about": ABOUT_BOOK,
+        "systems": { "flight": sys_rows("flight"), "hotel": sys_rows("hotel"), "none": no_award_words(n) },
         "best": {
-            "title": format!("Best cards for {}", air.short),
-            "note": format!("Best conversion first, whatever your income: the {} {} that ₹100 of everyday spending turns into.", air.short, air.unit),
+            "title": if n.lead().is_empty() { "Best cards".to_string() } else { format!("Best cards for {}", lname) },
+            "airs": if n.airs.len() > 1 { n.airs.iter().map(|a| opt(&a.id, &rb.airline(&a.id).short)).collect::<Vec<_>>() } else { vec![] }, "air": n.airline, "preferred": n.preferred,
+            "note": if n.lead().is_empty() { "Turn the hotel on above to rank the cards by hotel points.".to_string() } else { format!("Best conversion first: the {} {} that ₹100 of everyday spending turns into.", lname, lunit) },
             "rows": m.best.iter().map(|x| { let done = x.run.as_ref().map(|r| r.months.is_some()).unwrap_or(false);
                 json!({ "id": x.card.id, "title": x.card.name, "badge": badge_of(x, true),
-                    "detail": format!("{}{}", trip_ratio(x.fl.as_ref().unwrap().ratio), if done { let sp = x.run.as_ref().unwrap().spend; format!(" · {}", if sp != 0.0 { format!("{} to spend", lakh(sp)) } else { "you have the points".into() }) } else { String::new() }),
+                    "detail": format!("{}{}", trip_ratio(x.ratio.unwrap_or(1.0)), if done { let sp = x.run.as_ref().unwrap().spend; format!(" · {}", if sp != 0.0 { format!("{} to spend", lakh(sp)) } else { "you have the points".into() }) } else { String::new() }),
                     "text": trip_rate(x.rate), "sub": "per ₹100" }) }).collect::<Vec<_>>(),
-            "off": if m.off.is_empty() { Value::Null } else { Value::from(format!("Not listed because their points don't move to {}: {}.", air.short, m.off.iter().map(|x| x.card.name.clone()).collect::<Vec<_>>().join(", "))) },
+            "off": if m.off.is_empty() || n.lead().is_empty() { Value::Null } else { Value::from(format!("Not listed because their points don't move to {}: {}.", lname, m.off.iter().map(|x| x.card.name.clone()).collect::<Vec<_>>().join(", "))) },
         },
-        "get": {
+        "get": if n.lead().is_empty() { Value::Null } else { json!({
             "rows": m.get.iter().map(|x| json!({ "id": x.card.id, "title": x.card.name, "badge": badge_of(x, false) })).collect::<Vec<_>>(),
-            "empty": format!("None of the cards that move to {} is open to you on the income this goes by.", air.short),
+            "empty": format!("None of the cards that move to {} is open to you on the income this goes by.", lname),
             "note": format!("{} The bank still decides each application.", match inc_from.as_str() { "salary" => "Going by your salary, in the same order as above.", "you" => "Going by the income you set, in the same order as above.", _ => "Your income isn't set, so every card open to apply is listed." }),
             "income": if inc_from.is_empty() { "Set your income" } else { "Change the income used" },
-        },
+        }) },
         "foot": {
             "spend": if m.known { format!("The spending and time shown for each card use {} a month of card spending ({}).", money(m.mix.earning), basis) } else { format!("The spending shown for each card uses {} a month until you add your own.", money(50000.0)) },
-            "checked": format!("Card terms, transfer rates and award prices were checked on {}. They change often, award seats aren't always there, and the bank decides who gets a card. This is arithmetic to plan with, not financial advice.", time::parse_iso(&rb.trips_checked).map(time::fmt_y).unwrap_or_default()),
+            "checked": format!("Card terms, discount codes and points prices were checked on {}. They change often, seats on points aren't always there, and the bank decides who gets a card. This is arithmetic to plan with, not financial advice.", time::parse_iso(&rb.trips_checked).map(time::fmt_y).unwrap_or_default()),
         },
     })
 }
@@ -459,8 +481,9 @@ pub fn trip_card(e: &Engine, id: &str) -> Value {
         trip.push(kv(format!("Flights · {}", air.short), format!("{} {}", tpts(fl.pts), c.pts), format!("{} {}, {}", tpts(fl.miles), air.unit, trip_ratio(fl.ratio))));
     }
     if let Some(ht) = &x.ht { trip.push(kv("Hotel · Accor", format!("{} {}", tpts(ht.pts), c.pts), format!("{} Accor points, {}", tpts(ht.points), trip_ratio(ht.ratio)))); }
+    if x.fl.is_none() && x.ratio.is_some() { trip.insert(0, kv("Conversion", format!("{} Accor points per ₹100", trip_rate(x.rate)), format!("earns {} per ₹100", r2(c.earn.base)))); }
     if x.fl.is_some() && x.ht.is_some() { trip.push(kv("Together", format!("{} {}", tpts(x.total), c.pts), "")); }
-    if x.owned && x.fl.is_some() { trip.push(kv("You have", format!("{} · {} to go", tpts(x.have), tpts(x.left)), "")); }
+    if x.owned && x.ratio.is_some() { trip.push(kv("You have", format!("{} · {} to go", tpts(x.have), tpts(x.left)), "")); }
     let run: Vec<Value> = if done { let r = x.run.clone().unwrap(); let mut v = vec![
         kv("Points a month", tpts(r.per_month), ""), kv("Spending it takes", exact_s(r.spend, ""), ""),
         kv("Time", if r.months == Some(0) { "you have the points".to_string() } else if x.far { "more than 20 years".into() } else { format!("{}{}", span(r.months.unwrap()), x.ready.map(|d| format!(" · by {}", month_name(d))).unwrap_or_default()) }, ""),
