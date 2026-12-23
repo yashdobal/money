@@ -319,7 +319,7 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
             modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(end = S.page, bottom = BAR_H + S.l).offset { IntOffset(0, -lift.roundToPx()) },
             enter = scaleIn(Springs.press()) + fadeIn(), exit = scaleOut() + fadeOut()) {
-            Box(Modifier.size(56.dp).pressable { sheet = "add" }.semantics { contentDescription = "Add a payment" }.clip(CircleShape).background(p.ink),
+            Box(Modifier.size(56.dp).pressable { sheet = "add" }.semantics { contentDescription = "Add a payment" }.clip(CircleShape).background(p.ink).border(2.dp, p.page, CircleShape),
                 contentAlignment = Alignment.Center) {
                 Icon("plus", size = 24.dp, color = p.page, stroke = 2.2f)
             }
