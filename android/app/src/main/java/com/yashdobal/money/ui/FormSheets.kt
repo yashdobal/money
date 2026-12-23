@@ -325,9 +325,13 @@ fun EditCardSheet(d: JSONObject, save: Save, nextBill: suspend (String, String) 
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf("") }
+    // a bill due just after payday: which salary pays it is your choice
+    var early by rememberSaveable(g) { mutableStateOf(d.optBoolean("early")) }
+    var near by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(stmt, due) {
         val r = nextBill(stmt, due) ?: return@LaunchedEffect
         preview = r.str("text")
+        near = r.takeIf { it.optBoolean("nearPayday") }
         if (firstAuto && r.str("first").isNotEmpty()) first = r.str("first")
     }
     SheetBody("Edit card") {
@@ -342,6 +346,7 @@ fun EditCardSheet(d: JSONObject, save: Save, nextBill: suspend (String, String) 
         Pair2({ m -> Box(m) { InputField("Bill day", stmt, "1 to 31", numeric = true) { stmt = it.filter(Char::isDigit).take(2); err = null } } },
             { m -> Box(m) { InputField("Due, days after the bill", due, numeric = true) { due = it.filter(Char::isDigit).take(2); err = null } } })
         if (preview.isNotEmpty()) Note(preview)
+        near?.let { n -> Panel(null, Modifier.padding(top = S.m)) { ToggleRow("calendar", n.str("early"), n.str("earlySub"), on = early, label = n.str("early")) { early = it } } }
         InputField("Credit limit (₹)", lim, "not set", numeric = true) { lim = it; err = null }
         Label("Network", top = S.l)
         Chips(d.opts("nets"), net) { net = it }
@@ -371,7 +376,7 @@ fun EditCardSheet(d: JSONObject, save: Save, nextBill: suspend (String, String) 
         Primary("Save", busy) {
             busy = true
             save("editCard", JSONObject().put("g", g).put("name", name).put("issuer", issuer).put("catalog", catalog).put("stmt", stmt).put("due", due)
-                .put("limit", lim).put("net", net).put("numbers", JSONArray(nums)).put("more", more).put("first", first).put("closed", closed)) { busy = false; err = it.error }
+                .put("limit", lim).put("net", net).put("numbers", JSONArray(nums)).put("more", more).put("first", first).put("closed", closed).put("early", early)) { busy = false; err = it.error }
         }
     }
 }

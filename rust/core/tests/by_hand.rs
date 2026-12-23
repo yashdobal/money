@@ -7,7 +7,7 @@ use money_core::engine::rulebook::rulebook;
 use money_core::engine::*;
 use money_core::{shape, time, Engine};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod common;
 use common::root;
@@ -704,6 +704,48 @@ fn plan_lists_every_card_and_says_why_one_is_zero() {
     let (line, of) = w.lines(false);
     assert!(line.starts_with("Nothing spent yet\u{a0}· bills\u{a0}15\u{a0}"), "{line}");
     assert!(of.is_empty());
+}
+
+/// A bill due on the 30th, with payday on the last working day (the 29th in January): always the salary before's, one
+/// bill a salary, with none doubled or left out as payday moves. A bill due on the 31st stays where it was.
+#[test]
+fn a_bill_due_around_payday_keeps_to_one_salary() {
+    let ym = |d: i64| time::ym_of(d);
+    let day = |s: &str| time::parse_iso(s).unwrap() + 12 * 3_600_000;
+    let mut e = make();
+    assert_eq!(e.add_card("Late One", "Axis", "4218", "Visa", 10, 20, "", false, None), "");
+    assert_eq!(e.add_card("Month End", "SBI", "4219", "Visa", 11, 20, "", false, None), "");
+    let row = |e: &Engine, cyc: &money_core::engine::Cyc, k: &str| { let v: Vec<_> = e.month_plan(cyc).cards.into_iter().filter(|b| b.key == k).collect(); assert_eq!(v.len(), 1, "{} in {}", k, time::iso(cyc.p0)); v[0].clone() };
+    // 23 December 2026, looking at the salary of the 31st: the bill due 30 January is in it, and spending on it counts
+    e.clock = Some(day("2026-12-23"));
+    let cyc = e.next_cycle(&e.pay_cycle()); assert_eq!((time::iso(cyc.p0), time::iso(cyc.p1)), ("2026-12-31".into(), "2027-01-29".into()));
+    let b = row(&e, &cyc, "late-one"); assert_eq!((time::iso(b.stmt), time::iso(b.due)), ("2027-01-10".into(), "2027-01-30".into()));
+    assert_eq!(time::iso(row(&e, &cyc, "month-end").due), "2026-12-31");
+    let before = e.month_plan(&cyc);
+    assert_eq!(e.add_manual("Shoes", "3000", "Shopping", "2026-12-20", "late-one", ""), "");
+    let after = e.month_plan(&cyc);
+    assert_eq!(row(&e, &cyc, "late-one").amt, 3000.0); near(before.spend - after.spend, 3000.0, 0.5, "it comes off what's yours");
+    let jan = e.next_cycle(&cyc); let b = row(&e, &jan, "late-one"); assert_eq!((time::iso(b.stmt).as_str(), b.amt), ("2027-02-10", 0.0), "counted once");
+    // every few days for over a year: one bill of each card in this salary and in the next, each a month after the last
+    let mut seen: BTreeMap<(String, &str), String> = BTreeMap::new();
+    for i in 0..85 {
+        e.clock = Some(day("2026-12-23") + i * 5 * time::DAY);
+        let cur = e.pay_cycle();
+        for c in [cur, e.next_cycle(&cur)] { for k in ["late-one", "month-end"] {
+            // (a bill already replaced by a newer statement isn't listed any more)
+            if k == "month-end" && c == cur && !e.month_plan(&c).cards.iter().any(|b| b.key == k) { continue; }
+            let b = row(&e, &c, k);
+            let was = seen.entry((ym(c.p0), k)).or_insert_with(|| ym(b.stmt)); assert_eq!(*was, ym(b.stmt), "{} moved between salaries", k);
+            assert_eq!(ym(b.stmt), if k == "late-one" { time::ym_add(&ym(c.p0), 1) } else { ym(c.p0) });
+            if k == "month-end" { assert!(b.due >= c.p0 && b.due < c.p1, "where it was before: {}", time::iso(b.due)); }
+        } }
+    }
+    // the switch in Edit card: this one from the salary before too
+    e.clock = Some(day("2026-12-23"));
+    assert!(e.due_near_payday(11, 20) && !e.due_near_payday(10, 20) && !e.due_near_payday(21, 20));
+    let mut ed = e.card_edit_of("month-end").unwrap(); ed.pay_early = true; assert_eq!(e.edit_card("month-end", &ed), "");
+    assert_eq!(time::iso(row(&e, &cyc, "month-end").due), "2027-01-31"); assert!(e.card_edit_of("month-end").unwrap().pay_early);
+    ed.pay_early = false; assert_eq!(e.edit_card("month-end", &ed), ""); assert_eq!(time::iso(row(&e, &cyc, "month-end").due), "2026-12-31");
 }
 
 /* ---------------- a card bill paid through an app that doesn't say "card"; money sent to family ---------------- */

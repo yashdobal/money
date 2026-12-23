@@ -4,6 +4,11 @@
 use super::*;
 use crate::time::{add_days, days, iso, local, month_days, on_day, parse_iso, parse_iso_at, parts, sod};
 
+/// The switch in Edit card for a bill due in the days just after payday.
+pub const PAY_EARLY: (&str, &str) = ("Paid from the salary before", "it's due just after payday, so choose which salary pays it");
+/// "Just after payday": a bill due on payday or in the few days after it can be paid from the salary before.
+const NEAR_PAYDAY: i32 = 6;
+
 /// A pay cycle: payday p0 up to (not including) the next payday p1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cyc { pub p0: Ms, pub p1: Ms, pub upcoming: bool, pub ahead: bool, pub days_left: i32, pub cycle_days: i32, pub day_of: i32 }
@@ -252,37 +257,52 @@ impl Engine {
     }
     fn bills_from_salary(&self, cyc: &Cyc) -> bool { iso(cyc.p0) >= self.rule.bills_from }
     pub fn cards_paid_later(&self, cyc: &Cyc) -> bool { iso(cyc.p1) >= self.rule.bills_from }
-    /// The card bills a salary pays: each open card's bill due from its payday to the day before the next one.
+    /// Which salary pays a card's bills: the one of the statement's month (0), the month before (-1) or after (1).
+    ///
+    /// Payday moves (the last working day), so matching each due date to the paydays around it would give a bill due on
+    /// the 30th to the salary of the 29th one month and to the one before the next: a salary with two of the card's
+    /// bills, then one with none. So it's settled once for the card, as in a 31-day month with payday on its nominal
+    /// day: a bill due before that day is paid from the salary before, every month.
+    fn bill_shift(&self, stmt_day: i32, due_after: i32, early: bool) -> i32 {
+        (stmt_day + due_after - self.nominal_payday() - if early { NEAR_PAYDAY } else { 0 }).div_euclid(31)
+    }
+    fn nominal_payday(&self) -> i32 { if self.settings.pay_day > 0 { self.settings.pay_day } else { 31 } }
+    /// A card billed on this day is due on payday or in the days right after it, so which salary pays it is a choice.
+    pub fn due_near_payday(&self, stmt_day: i32, due_after: i32) -> bool { (stmt_day + due_after - self.nominal_payday()).rem_euclid(31) < NEAR_PAYDAY }
+    /// The card bills a salary pays: one from each open card (see bill_shift).
     pub fn card_bills_for(&self, cyc: &Cyc) -> Vec<CardBill> {
         if !self.bills_from_salary(cyc) { return vec![]; }
         let now = self.today();
         let (lo, hi) = (cyc.p0, cyc.p1);
-        let in_win = |d: Ms| d >= lo && d < hi;
         let states: Vec<CardState> = self.open_groups(None).iter().map(|g| self.group_state(g, now)).collect();
         let back = self.owed_back(&states).parts;
         let back_of = |g: &str, billed: bool| back.iter().filter(|p| p.card == g && p.billed == billed).map(|p| p.amt).sum::<f64>();
         let mut out = vec![];
         for st in &states {
             let g = &st.key; let c = st.c; let cfg_g = &self.groups[g];
+            let shift = self.bill_shift(cfg_g.stmt_day, cfg_g.due_after, cfg_g.pay_early);
+            let month = |d: Ms| { let p = parts(d); p.y * 12 + p.m };
+            // by the month of the statement
+            let ours = |stmt: Ms| month(stmt) + shift == month(cyc.p0);
+            let emis = |stmt: Ms| self.scheduled.iter().filter(|t| self.card_cfg.get(&t.account).map(|x| x.group == *g).unwrap_or(false)
+                && iso(cycle_for(cfg_g, sod(t.ts)).next_stmt) == iso(stmt)).map(|t| t.amt).sum::<f64>();
             let mut mine: Vec<CardBill> = vec![];
-            if !st.pre_first && in_win(c.due) && st.billed >= 0.5 {
+            if !st.pre_first && ours(c.stmt) && st.billed >= 0.5 {
                 mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: st.billed, left: (st.billed_left - st.prev_unpaid).max(0.0), due: c.due, stmt: c.stmt, billed: true, ..Default::default() });
             }
-            if in_win(c.next_due) {
-                let mut amt = st.unbilled;
-                for t in &self.scheduled {           // card EMIs the bank will put on that statement
-                    if self.card_cfg.get(&t.account).map(|x| x.group != *g).unwrap_or(true) { continue; }
-                    let cc = cycle_for(cfg_g, sod(t.ts));
-                    if iso(add_days(cc.next_stmt, cfg_g.due_after)) == iso(c.next_due) { amt += t.amt; }
-                }
+            if ours(c.next_stmt) {
+                let amt = st.unbilled + emis(c.next_stmt);   // with the card EMIs the bank will put on that statement
                 if amt >= 0.5 { mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: amt, left: (amt - st.to_unbilled).max(0.0), due: c.next_due, stmt: c.next_stmt, billed: false, ..Default::default() }); }
             }
             // nothing spent on it yet (or its alerts haven't come in): the card still shows, at ₹0, with the bill it's on
             if mine.is_empty() {
                 let first = cfg_g.first_stmt.as_deref().and_then(parse_iso).filter(|f| *f > c.next_stmt);
                 let (stmt, due) = match first { Some(f) => (f, add_days(f, cfg_g.due_after)), None => (c.next_stmt, c.next_due) };
-                if in_win(due) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due, stmt, ..Default::default() }); }
-                else if !st.pre_first && in_win(c.due) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due: c.due, stmt: c.stmt, billed: true, ..Default::default() }); }
+                // the statement after that one: next month's, when this month's is paid from the salary before
+                let q = parts(stmt); let later = on_day(q.y, q.m + 1, cfg_g.stmt_day);
+                if ours(stmt) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due, stmt, ..Default::default() }); }
+                else if ours(later) { let amt = emis(later); mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: amt, left: amt, due: add_days(later, cfg_g.due_after), stmt: later, ..Default::default() }); }
+                else if !st.pre_first && ours(c.stmt) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due: c.due, stmt: c.stmt, billed: true, ..Default::default() }); }
             }
             let mut paid: f64 = self.eff_payments.iter().filter(|x| x.group == *g && x.ts >= lo && x.ts < hi).map(|x| x.amt).sum();
             for mut b in mine {

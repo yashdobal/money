@@ -50,10 +50,12 @@ pub const IN_PICK: [(&str, &str); 5] = [("Salary", "Salary"), ("Money in", "From
 /// A card account's settings, as the edit form has them (see `Engine::edit_card`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardEdit { pub name: String, pub issuer: String, pub stmt_day: i32, pub due_after: i32, pub net: String, pub catalog: String,
-    pub limit: Option<f64>, pub first_stmt: String, pub closed: String, pub numbers: Vec<String> }
+    pub limit: Option<f64>, pub pay_early: bool, pub first_stmt: String, pub closed: String, pub numbers: Vec<String> }
 /// A billing account: cards that share one limit and one statement.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Group { pub short: String, pub sub: String, pub issuer: String, pub stmt_day: i32, pub due_after: i32, pub first_stmt: Option<String>, pub closed: Option<String>, pub catalog: String }
+pub struct Group { pub short: String, pub sub: String, pub issuer: String, pub stmt_day: i32, pub due_after: i32, pub first_stmt: Option<String>, pub closed: Option<String>, pub catalog: String,
+    /// Its bill, due in the days just after a payday, is paid from the salary before (Edit card).
+    pub pay_early: bool }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardCfg { pub group: String, pub last4: String, pub short: String }
 #[derive(Clone, Debug)]
@@ -188,7 +190,8 @@ impl Engine {
                 let short = st(g.get("short"));
                 self.groups.insert(k.clone(), Group { short: if short.is_empty() { k.clone() } else { short }, sub: st(g.get("sub")), issuer: st(g.get("issuer")),
                     stmt_day: sd as i32, due_after: num(g.get("dueAfter")).filter(|d| *d != 0.0).unwrap_or(20.0) as i32,
-                    first_stmt: iso_or(g.get("firstStmt")), closed: iso_or(g.get("closed")), catalog: st(g.get("catalog")) });
+                    first_stmt: iso_or(g.get("firstStmt")), closed: iso_or(g.get("closed")), catalog: st(g.get("catalog")),
+                    pay_early: g.get("payEarly").and_then(|v| v.as_bool()).unwrap_or(false) });
                 self.group_order.push(k.clone());
             }
         }

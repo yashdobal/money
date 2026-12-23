@@ -591,6 +591,7 @@ pub fn EditCardSheet(g: String) -> Element {
     let mut first_auto = use_signal(|| !c.first_stmt.is_empty() && c.first_stmt == time::iso(next_bill(today, c.stmt_day, c.due_after).0));
     let mut closed = use_signal(|| c.closed.clone());
     let mut err = use_signal(String::new);
+    let mut early = use_signal(|| c.pay_early);
     let had_first = !c0.first_stmt.is_empty();
     let prefix = BANKS.iter().find(|b| issuer().trim().to_lowercase().starts_with(&b.0.to_lowercase()) && !b.1.is_empty()).map(|b| b.1).unwrap_or("");
     let known = known_cards(prefix);
@@ -603,13 +604,15 @@ pub fn EditCardSheet(g: String) -> Element {
     let sd: i32 = stmt().trim().parse().unwrap_or(0);
     let da: i32 = due().trim().parse().unwrap_or(0);
     let preview = if (1..=31).contains(&sd) && (5..=35).contains(&da) { let (b, d) = next_bill(today, sd, da); format!("Next bill on {}, due {}.", time::fmt(b), time::fmt(d)) } else { String::new() };
+    // a bill due just after payday: which salary pays it is your choice
+    let near = !preview.is_empty() && eng(|e| e.due_near_payday(sd, da));
     let gg = g.clone();
     let save = move |_| {
         let l = lim().trim().to_string();
         let mut list = nums();
         let m = more().trim().to_string();
         if !m.is_empty() { list.push(m); }
-        let ed = money_core::engine::CardEdit { name: name(), issuer: issuer(), stmt_day: stmt().trim().parse().unwrap_or(0), due_after: due().trim().parse().unwrap_or(0), net: net(),
+        let ed = money_core::engine::CardEdit { name: name(), issuer: issuer(), stmt_day: stmt().trim().parse().unwrap_or(0), due_after: due().trim().parse().unwrap_or(0), pay_early: early(), net: net(),
             catalog: catalog(), limit: if l.is_empty() { None } else { Some(money_core::engine::parse_float(&l)) }, first_stmt: first(), closed: closed(), numbers: list };
         let r = act(|e| e.edit_card(&gg, &ed));
         if !r.is_empty() { err.set(r); return; }
@@ -634,6 +637,7 @@ pub fn EditCardSheet(g: String) -> Element {
             Field { label: "Due, days after the bill", value: due(), numeric: true, oninput: move |t: String| { due.set(t.chars().filter(|c| c.is_ascii_digit()).take(2).collect()); err.set(String::new()); } }
         }
         if !preview.is_empty() { p { class: "f-hint ec-preview", "{preview}" } }
+        if near { SwRow { title: money_core::engine::PAY_EARLY.0, detail: money_core::engine::PAY_EARLY.1, on: early(), onchange: move |v: bool| early.set(v) } }
         Field { label: "Credit limit (₹)", value: lim(), numeric: true, placeholder: "not set", oninput: move |t| { lim.set(t); err.set(String::new()); } }
         div { class: "f-label", style: "margin-top:14px", "Network" }
         Chips { small: true, value: net().to_lowercase(), options: nets, onchange: move |v: String| net.set(v) }

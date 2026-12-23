@@ -175,7 +175,8 @@ pub fn next_bill_text(e: &Engine, a: &Value) -> Value {
     let da: i32 = s(a, "due").trim().parse().unwrap_or(0);
     let today = e.today();
     let text = if (1..=31).contains(&sd) && (5..=35).contains(&da) { let (bl, d) = next_bill(today, sd, da); format!("Next bill on {}, due {}.", time::fmt(bl), time::fmt(d)) } else { String::new() };
-    json!({ "text": text, "first": if (1..=31).contains(&sd) { time::iso(next_bill(today, sd, 20).0) } else { String::new() } })
+    json!({ "first": if (1..=31).contains(&sd) { time::iso(next_bill(today, sd, 20).0) } else { String::new() },
+        "nearPayday": !text.is_empty() && e.due_near_payday(sd, da), "text": text, "early": money_core::engine::PAY_EARLY.0, "earlySub": money_core::engine::PAY_EARLY.1 })
 }
 
 /// Editing a card: what it is now, and the choices.
@@ -193,7 +194,7 @@ pub fn edit_card(e: &Engine, g: &str) -> Value {
         "stmt": c.stmt_day.to_string(), "due": c.due_after.to_string(), "limit": c.limit.map(|l| format!("{}", l)).unwrap_or_default(),
         "net": c.net.to_lowercase(), "nets": nets, "numbers": c.numbers, "first": c.first_stmt, "hadFirst": !c.first_stmt.is_empty(),
         "firstAuto": !c.first_stmt.is_empty() && c.first_stmt == time::iso(next_bill(today, c.stmt_day, c.due_after).0),
-        "closed": c.closed, "closedText": time::parse_iso(&c.closed).map(|d| format!("closed on {}", time::fmt(d))).unwrap_or_default(), "today": time::iso(today),
+        "early": c.pay_early, "closed": c.closed, "closedText": time::parse_iso(&c.closed).map(|d| format!("closed on {}", time::fmt(d))).unwrap_or_default(), "today": time::iso(today),
     })
 }
 
@@ -347,6 +348,7 @@ pub fn act(e: &mut Engine, name: &str, a: &Value) -> Option<Value> {
             let more = digits(&s(a, "more"), 4);
             if !more.is_empty() { numbers.push(more); }
             let ed = CardEdit { name: s(a, "name"), issuer: s(a, "issuer"), stmt_day: s(a, "stmt").trim().parse().unwrap_or(0), due_after: s(a, "due").trim().parse().unwrap_or(0),
+                pay_early: a.get("early").and_then(|v| v.as_bool()).unwrap_or(false),
                 net: s(a, "net"), catalog: s(a, "catalog"), limit: if l.is_empty() { None } else { Some(parse_float(&l)) }, first_stmt: s(a, "first"), closed: s(a, "closed"), numbers };
             let m = e.edit_card(&s(a, "g"), &ed);
             if !m.is_empty() { return Some(json!({ "error": m, "field": "" })); }

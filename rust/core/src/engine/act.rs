@@ -314,7 +314,7 @@ impl Engine {
         let s = |k: &str| p.and_then(|x| x.get(k)).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let mut numbers: Vec<String> = self.card_order.iter().filter_map(|a| self.card_cfg.get(a)).filter(|c| c.group == g).map(|c| c.last4.clone()).collect();
         numbers.dedup();
-        Some(CardEdit { name: grp.short.clone(), issuer: grp.issuer.clone(), stmt_day: grp.stmt_day, due_after: grp.due_after, net: s("net"), catalog: grp.catalog.clone(),
+        Some(CardEdit { name: grp.short.clone(), issuer: grp.issuer.clone(), stmt_day: grp.stmt_day, due_after: grp.due_after, pay_early: grp.pay_early, net: s("net"), catalog: grp.catalog.clone(),
             limit: self.overrides.get(&format!("limit|{}", g)).and_then(|v| v.as_f64()), first_stmt: grp.first_stmt.clone().unwrap_or_default(),
             closed: grp.closed.clone().unwrap_or_default(), numbers })
     }
@@ -349,6 +349,7 @@ impl Engine {
         put("issuer", Some(c.issuer.trim()).filter(|x| !x.is_empty()).map(Value::from));
         put("stmtDay", Some(Value::from(c.stmt_day)));
         put("dueAfter", Some(Value::from(c.due_after)));
+        put("payEarly", Some(Value::from(true)).filter(|_| c.pay_early));
         put("net", Some(c.net.trim().to_lowercase()).filter(|x| !x.is_empty()).map(Value::from));
         put("catalog", Some(c.catalog.trim()).filter(|x| !x.is_empty()).map(Value::from));
         put("firstStmt", Some(c.first_stmt.as_str()).filter(|x| !x.is_empty()).map(Value::from));
