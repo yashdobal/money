@@ -122,6 +122,24 @@ await ok("add a payment, find it by searching, edit it", async () => {
   await healthy(phone, "Activity");
 });
 
+await ok("Activity: the payments of one card", async () => {
+  await tab(phone, "Activity"); await phone.waitForTimeout(500);
+  const chip = (t) => phone.locator(".page .chip").filter({ hasText: new RegExp("^" + t + "$") });
+  const rows = () => phone.locator(".page .day-card .row").allInnerTexts();
+  assert.strictEqual(await phone.locator(".act-cards").count(), 0, "only under Cards");
+  await chip("Cards").click(); await phone.waitForTimeout(300);
+  assert.ok(await phone.locator(".act-cards .chip").count() >= 3, "all cards, then each card");
+  const all = await rows();
+  await chip("Lotus Orbit").click(); await phone.waitForTimeout(300);
+  const one = await rows();
+  assert.ok(one.length && one.every((r) => r.includes("Lotus Orbit ·")) && !all.every((r) => r.includes("Lotus Orbit ·")), "only that card's payments");
+  assert.strictEqual(await chip("Lotus Orbit").count(), 1, "the card is said once");
+  await shot(phone, "phone-light-activity-card"); await healthy(phone, "Activity, one card");
+  await chip("Bank").click(); await phone.waitForTimeout(300);
+  assert.ok((await rows()).length, "leaving Cards drops the card"); assert.strictEqual(await phone.locator(".act-cards, .active-f").count(), 0);
+  await chip("All").click(); await phone.waitForTimeout(200);
+});
+
 await ok("money in on a card: a refund, and a bill payment", async () => {
   await tab(phone, "Activity"); await phone.waitForTimeout(500);
   const addIn = async () => {
@@ -646,6 +664,11 @@ await ok("a laptop: payments as a table, one open beside the list, the keys", as
   const rows = lap.locator(".txt-row");
   assert.ok((await rows.count()) > 10, "the payments as a table");
   assert.match(await lap.locator(".txt-head").innerText(), /Payee[\s\S]*Category[\s\S]*Account[\s\S]*Amount/);
+  const fchip = (t) => lap.locator(".wide-act .chip").filter({ hasText: new RegExp("^" + t + "$") });
+  await fchip("Cards").click(); await fchip("Lotus Orbit").click(); await lap.waitForTimeout(300);
+  assert.deepStrictEqual([...new Set(await lap.locator(".txt-row .c-acct").allInnerTexts())], ["Lotus Orbit"], "one card's payments");
+  await shot(lap, "laptop-activity-card");
+  await fchip("All").click(); await lap.waitForTimeout(300);
   await rows.nth(0).click(); await sheet(lap).waitFor();
   const first = await lap.locator(".sheet .tx-payee").innerText();
   await rows.nth(1).click(); await lap.waitForTimeout(400);

@@ -40,6 +40,21 @@ pub fn tx_matches(e: &Engine, p: &ActParams, q: &str) -> Vec<Tx> {
     }).collect()
 }
 
+/// Choose a filter. The card picked under Cards goes when you leave Cards (and no card has bank payments).
+fn pick_filter(v: String) {
+    let mut a = ACT.write();
+    let f = if v == "all" { String::new() } else { v };
+    if f != a.f && (a.f == "cards" || f == "bank") { a.card.clear(); }
+    a.f = f;
+}
+
+/// Under the Cards filter: all your cards, or just one.
+#[component]
+fn CardPick(cards: Vec<(String, String)>, value: String, onpick: EventHandler<()>) -> Element {
+    let options: Vec<Opt> = std::iter::once(opt("", "All cards")).chain(cards.iter().map(|(g, n)| opt(g, n))).collect();
+    rsx! { div { class: "act-cards", Chips { scroll: true, small: true, value, options, onchange: move |v: String| { onpick.call(()); ACT.write().card = v; } } } }
+}
+
 /// Where a payment was made, short: the card's account, or the bank's name.
 pub fn acct_short(e: &Engine, x: &Tx) -> String {
     if let Some(c) = &x.card { return e.card_short(c); }
@@ -191,7 +206,9 @@ pub fn Activity() -> Element {
     }
     let mut active: Vec<(&'static str, String)> = vec![];
     if !p.cat.is_empty() { active.push(("cat", p.cat.clone())); }
-    if !p.card.is_empty() { active.push(("card", eng(|e| e.card_short(&p.card)))); }
+    // under Cards, a second line of chips: your cards. The one picked is lit there, so it isn't an active chip as well
+    let cards = if p.f == "cards" { eng(|e| e.activity_cards()) } else { vec![] };
+    if !p.card.is_empty() && !cards.iter().any(|c| c.0 == p.card) { active.push(("card", eng(|e| e.card_short(&p.card)))); }
     if !p.acct.is_empty() { active.push(("acct", p.acct.clone())); }
     if !p.m.is_empty() { active.push(("m", time::ym_name(&p.m))); }
     if !p.d.is_empty() { active.push(("d", time::parse_iso(&p.d).map(|d| day_name(today, d)).unwrap_or_default())); }
@@ -225,8 +242,9 @@ pub fn Activity() -> Element {
                     }
                     Chips { small: true, value: if p.f.is_empty() { "all".to_string() } else { p.f.clone() },
                         options: FILTERS.iter().map(|(v, l)| opt(v, l)).collect::<Vec<_>>(),
-                        onchange: move |v: String| { shown.set(60); ACT.write().f = if v == "all" { String::new() } else { v }; } }
+                        onchange: move |v: String| { shown.set(60); pick_filter(v); } }
                 }
+                if !cards.is_empty() { CardPick { cards, value: p.card.clone(), onpick: move |_| shown.set(60) } }
                 if !active.is_empty() {
                     div { class: "active-f",
                         for (k, v) in active.into_iter() {
@@ -281,8 +299,9 @@ pub fn Activity() -> Element {
             div { class: "rise", style: "--i:1;margin-bottom:6px",
                 Chips { scroll: true, small: true, value: if p.f.is_empty() { "all".to_string() } else { p.f.clone() },
                     options: FILTERS.iter().map(|(v, l)| opt(v, l)).collect::<Vec<_>>(),
-                    onchange: move |v: String| { shown.set(60); ACT.write().f = if v == "all" { String::new() } else { v }; } }
+                    onchange: move |v: String| { shown.set(60); pick_filter(v); } }
             }
+            if !cards.is_empty() { CardPick { cards, value: p.card.clone(), onpick: move |_| shown.set(60) } }
             if !active.is_empty() {
                 div { class: "active-f",
                     for (k, v) in active.into_iter() {

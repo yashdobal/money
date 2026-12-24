@@ -230,6 +230,14 @@ impl Engine {
             Some(gr) => match &gr.closed { None => true, Some(c) => time::iso(time::sod(d.unwrap_or_else(|| self.now()))) < *c },
         }
     }
+    /// The cards to choose from under Activity's Cards filter: (its key, its name), your open cards and any closed one
+    /// that still has payments. Empty when there's only one, as there's nothing to choose.
+    pub fn activity_cards(&self) -> Vec<(String, String)> {
+        let used: HashSet<String> = self.all_tx().into_iter().filter_map(|x| x.card).collect();
+        let (open, closed): (Vec<&String>, Vec<&String>) = self.group_order.iter().filter(|g| self.is_open(g, None) || used.contains(*g)).partition(|g| self.is_open(g, None));
+        if open.len() + closed.len() < 2 { return vec![]; }
+        open.into_iter().chain(closed).map(|g| (g.clone(), self.card_short(g))).collect()
+    }
     pub fn open_groups(&self, d: Option<Ms>) -> Vec<String> { self.group_order.iter().filter(|g| self.is_open(g, d)).cloned().collect() }
     pub fn acct_name(&self, a: &str) -> String { self.card_cfg.get(a).map(|c| self.groups[&c.group].short.clone()).unwrap_or_else(|| a.to_string()) }
     pub fn to_group(&self, v: &str) -> Option<String> {

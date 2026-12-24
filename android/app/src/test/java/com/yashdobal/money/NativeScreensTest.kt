@@ -373,6 +373,18 @@ class NativeScreensTest {
     @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
     @Test fun activity() = page("native-activity", figures = { Engine.get("activity") }) { ActivityScreen(it, JSONObject(), {}) { _, _ -> } }
 
+    /** Under Cards: a second line of chips, one card picked, and only its payments; leaving Cards drops the card. */
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun activityOneCard() {
+        val args = JSONObject().put("f", "cards").put("card", "orbit")
+        var asked: JSONObject? = null
+        page("native-activity-card", figures = { Engine.get("activity", args) }) { ActivityScreen(it, args, { a -> asked = a }) { _, _ -> } }
+        rule.onNodeWithText("All cards").performClick(); rule.mainClock.advanceTimeBy(500)
+        assertEquals("cards|", asked!!.getString("f") + "|" + asked!!.getString("card"))
+        rule.onNodeWithText("Money out").performClick(); rule.mainClock.advanceTimeBy(500)
+        assertEquals("out|", asked!!.getString("f") + "|" + asked!!.getString("card"))
+    }
+
     @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     @Test fun activityFiltered() = page("native-activity-food", dark = true, figures = { Engine.get("activity", JSONObject().put("f", "out").put("q", "swiggy")) }) {
         ActivityScreen(it, JSONObject().put("f", "out").put("q", "swiggy"), {}) { _, _ -> }

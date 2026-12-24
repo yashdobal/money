@@ -75,7 +75,18 @@ fun ActivityScreen(d: JSONObject, args: JSONObject, query: (JSONObject) -> Unit,
         Spacer(Modifier.height(S.m))
         Rise(1, "act-filters") {
             val f = args.str("f").ifEmpty { "all" }
-            ChipLine(d.opts("filters"), f) { v -> query(JSONObject(args.toString()).put("f", if (v == "all") "" else v).put("limit", 60)) }
+            ChipLine(d.opts("filters"), f) { v ->
+                val a = JSONObject(args.toString()).put("f", if (v == "all") "" else v).put("limit", 60)
+                // the card picked under Cards goes when you leave Cards (and no card has bank payments)
+                if (v != f && (f == "cards" || v == "bank")) a.put("card", "")
+                query(a)
+            }
+        }
+        // under Cards: which card
+        val cards = d.opts("cards")
+        if (cards.isNotEmpty()) {
+            Spacer(Modifier.height(S.s))
+            ChipLine(cards, args.str("card")) { v -> query(JSONObject(args.toString()).put("card", v).put("limit", 60)) }
         }
         val active = d.objs("active")
         if (active.isNotEmpty()) {

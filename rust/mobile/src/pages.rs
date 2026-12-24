@@ -117,13 +117,16 @@ pub fn activity(e: &Engine, a: &Value) -> Value {
     let mut active: Vec<Value> = vec![];
     let (cat, card, acct, m, d) = (s(a, "cat"), s(a, "card"), s(a, "acct"), s(a, "m"), s(a, "d"));
     if !cat.is_empty() { active.push(json!({ "k": "cat", "label": cat })); }
-    if !card.is_empty() { active.push(json!({ "k": "card", "label": e.card_short(&card) })); }
+    // under Cards, a second line of chips: your cards. The one picked is lit there, so it isn't an active chip as well
+    let cards = if s(a, "f") == "cards" { e.activity_cards() } else { vec![] };
+    if !card.is_empty() && !cards.iter().any(|c| c.0 == card) { active.push(json!({ "k": "card", "label": e.card_short(&card) })); }
     if !acct.is_empty() { active.push(json!({ "k": "acct", "label": acct })); }
     if !m.is_empty() { active.push(json!({ "k": "m", "label": time::ym_name(&m) })); }
     if !d.is_empty() { active.push(json!({ "k": "d", "label": time::parse_iso(&d).map(|d| day_name(today, d)).unwrap_or_default() })); }
     let more = n.saturating_sub(limit);
     json!({
         "filters": FILTERS.iter().map(|(v, l)| opt(v, l)).collect::<Vec<_>>(),
+        "cards": if cards.is_empty() { vec![] } else { std::iter::once(opt("", "All cards")).chain(cards.iter().map(|(g, n)| opt(g, n))).collect() },
         "active": active, "n": n, "days": days,
         "more": if more > 0 { Value::from(format!("Show {} more of {}", more.min(120), n)) } else { Value::Null },
         "empty": if e.data_in { "Nothing matches." } else { "Loading…" },

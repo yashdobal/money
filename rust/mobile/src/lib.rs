@@ -382,6 +382,22 @@ mod tests {
         let swig = get("activity", json!({ "q": "swiggy" }));
         assert!(swig["n"].as_u64().unwrap() >= 1);
         assert_eq!(get("activity", json!({ "cat": "Food" }))["active"][0]["label"], "Food");
+        // Cards: which card, and only that card's payments; the card isn't said twice
+        assert_eq!(a["cards"], json!([]), "only under Cards");
+        let all = get("activity", json!({ "f": "cards", "limit": 1000 }));
+        let picks = all["cards"].as_array().unwrap();
+        assert!(picks.len() >= 3 && picks[0] == json!({ "value": "", "label": "All cards" }), "{}", all["cards"]);
+        let mut sum = 0;
+        for c in &picks[1..] {
+            let one = get("activity", json!({ "f": "cards", "card": c["value"], "limit": 1000 }));
+            assert_eq!((&one["active"], &one["cards"]), (&json!([]), &all["cards"]));
+            for r in one["days"].as_array().unwrap().iter().flat_map(|d| d["rows"].as_array().unwrap()) {
+                assert!(r["detail"].as_str().unwrap().starts_with(&format!("{} · ", c["label"].as_str().unwrap())), "{} in {}", r["detail"], c["label"]);
+            }
+            sum += one["n"].as_u64().unwrap();
+        }
+        assert_eq!(sum, all["n"].as_u64().unwrap(), "every card payment is under one of the cards");
+        assert_eq!(get("activity", json!({ "card": picks[1]["value"] }))["active"][0]["k"], "card", "from a card's sheet: a chip to take off");
         // Rewards
         let r = get("rewards", json!({}));
         assert!(r.get("error").is_none(), "{}", r);
