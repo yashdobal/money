@@ -46,8 +46,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -266,9 +269,19 @@ private fun ForecastChart(c: Chart, go: (String) -> Unit) {
                         progressBarRangeInfo = ProgressBarRangeInfo(sel.toFloat(), -1f..last.toFloat(), last)
                         setProgress { pick(it.roundToInt()); true }
                     }
-                    .pointerInput(g) { detectTapGestures { pick(g.dayAt(it.x)) } }
-                    // sideways only, so scrolling the page over the graph still scrolls the page
-                    .pointerInput(g) { detectHorizontalDragGestures(onDragStart = { pick(g.dayAt(it.x)) }) { ch, _ -> ch.consume(); pick(g.dayAt(ch.position.x)) } },
+                    .pointerInput(g) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            // sideways only, so scrolling the page over the graph still scrolls the page
+                            val slide = awaitHorizontalTouchSlopOrCancellation(down.id) { ch, _ -> ch.consume() }
+                            if (slide != null) {
+                                pick(g.dayAt(slide.position.x))
+                                horizontalDrag(slide.id) { ch -> ch.consume(); pick(g.dayAt(ch.position.x)) }
+                            } else currentEvent.changes.firstOrNull { it.id == down.id && it.changedToUp() }?.let { up ->
+                                up.consume(); pick(g.dayAt(up.position.x))      // lifted without sliding: a tap
+                            }
+                        }
+                    },
             ) {
                 val dp = density
                 fun words(t: String, x: Float, y: Float, color: Color, align: Float = 0.5f) {

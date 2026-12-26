@@ -79,6 +79,7 @@ android {
         // the engine built for this computer (buildHostEngine), so the native screens' tests run on the real figures
         unitTests.all {
             it.systemProperty("money.engine", repo.resolve("rust/target/mobile/libmoney.so").absolutePath)
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL      // the log says why a test failed
             it.forkEvery = 1      // each test file in its own run: Compose left running by one can't stall the next
         }
     }

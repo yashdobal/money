@@ -40,11 +40,13 @@ adb logcat -c
 # the native screens, opened as the launcher does (a cold start of HomeActivity): Today on the demo data
 adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-native-today 10
 # the balance graph: slide a finger along it, and the day under it shows (not "In the bank now" any more)
-XY=$(spot "Your bank balance, day by day")
+XY=$(spot "Your bank balance, day by day"); D0=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
 if [ -n "$XY" ]; then
   read -r X Y <<<"$XY"
   adb shell input swipe 200 $Y $(( X + 60 )) $Y 700; shot phone-native-today-day 2
   if [ -n "$(spot "In the bank now")" ]; then echo "::error::FAIL sliding on the graph didn't pick a day"; fail=1; else echo "::notice::PASS the graph follows a finger"; fi
+  adb shell input tap $(( 40 * D0 / 160 )) $Y; sleep 1
+  if [ -n "$(spot "In the bank now")" ]; then echo "::notice::PASS a tap at the left edge goes back to now"; else echo "::error::FAIL a tap on the graph did nothing"; fail=1; fi
 else echo "::error::FAIL no graph on Today"; fail=1; fi
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
 # the bottom bar (Today, Plan, Cards in the middle, Activity, Spending), 70dp up from the bottom
