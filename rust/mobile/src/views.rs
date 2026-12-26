@@ -42,6 +42,8 @@ fn cal(g: &DayGroup, e: &CalEv) -> Value {
 fn chart_days(e: &Engine, h: &Hero) -> (Value, Vec<Value>, Vec<Value>) {
     let Some(f) = &h.f else { return (Value::Null, vec![], vec![]) };
     let c = &h.chart;
+    // a short name: "Phone EMI 3 of 3 (3,196.80 + 47.90 interest…" is "Phone EMI 3 of 3"
+    let title = |x| { let t = e.ev_row(x).title; t.split(" (").next().unwrap_or(&t).to_string() };
     let (low, buf) = (amt(c.low.1), rup(c.buffer));
     let note = if c.low.1 < c.buffer { format!("Your balance falls to {} on {}, under the {} you keep.", low, time::fmt(c.low.0), buf) }
         else if c.buffer >= 1.0 { format!("It never falls below {}, on {}. That's {} more than the {} you always keep.", low, time::fmt(c.low.0), rup(c.low.1 - c.buffer), buf) }
@@ -59,10 +61,10 @@ fn chart_days(e: &Engine, h: &Hero) -> (Value, Vec<Value>, Vec<Value>) {
         // a quiet day says what's next
         let next = f.ev.iter().filter(|x| x.d > d).min_by_key(|x| x.d).map(|x| {
             let big = f.ev.iter().filter(|y| y.d == x.d).max_by(|a, b| a.amt.abs().partial_cmp(&b.amt.abs()).unwrap()).unwrap();
-            format!(" Next: {}, {}.", e.ev_row(big).title, time::fmt_d(x.d))
+            format!(" Next: {}, {}.", title(big), time::fmt_d(x.d))
         }).unwrap_or_default();
         days.push(json!({ "name": name, "v": round(bal), "text": amt(bal), "note": if evs.is_empty() { format!("Nothing comes in or goes out.{}", next) } else { String::new() },
-            "items": evs.iter().map(|x| json!({ "title": e.ev_row(x).title, "text": amt_s(x.amt, "plus"), "in": x.amt > 0.0, "card": x.card })).collect::<Vec<_>>() }));
+            "items": evs.iter().map(|x| json!({ "title": title(x), "text": amt_s(x.amt, "plus"), "in": x.amt > 0.0, "card": x.card })).collect::<Vec<_>>() }));
     }
     (now, days, paydays)
 }

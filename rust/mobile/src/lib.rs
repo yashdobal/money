@@ -200,7 +200,7 @@ mod tests {
         let mut moves = 0;
         for d in days {
             let items = d["items"].as_array().unwrap();
-            for i in items { bal += num(&i["text"]); assert_eq!(i["in"], num(&i["text"]) > 0.0); moves += 1; }
+            for i in items { bal += num(&i["text"]); assert_eq!(i["in"], num(&i["text"]) > 0.0); assert!(!i["title"].as_str().unwrap().contains('('), "{}", i); moves += 1; }
             assert!((bal - d["v"].as_f64().unwrap()).abs() <= 3.0, "{} is {}, the payments make it {}", d["name"], d["v"], bal);
             assert_eq!(items.is_empty(), !d["note"].as_str().unwrap().is_empty(), "{}", d);
         }
