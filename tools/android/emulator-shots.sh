@@ -68,7 +68,7 @@ adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
 XY=$(spot "Show Lotus Orbit")
 if [ -n "$XY" ]; then
   read -r X Y <<<"$XY"; DY=$(( Y - 150 * D / 160 ))
-  adb shell input swipe $(( W * 8 / 10 )) $DY $(( W * 2 / 10 )) $DY 1500 & sleep 1.1; adb exec-out screencap -p > "$OUT/phone-native-cards-moving.png"; wait
+  adb shell input swipe $(( W * 8 / 10 )) $DY $(( W * 2 / 10 )) $DY 1500 & sleep 1.1; adb exec-out screencap -p > "$OUT/phone-native-cards-moving.png"; wait $!
   shot phone-native-cards-second 2
   adb shell input tap $(( W / 2 )) $DY; shot phone-native-card-open 3
   if [ -n "$(spot "Tap the card to see its details")" ]; then echo "::notice::PASS a tap on the front card opens it"; else echo "::error::FAIL the front card didn't open"; fail=1; fi
