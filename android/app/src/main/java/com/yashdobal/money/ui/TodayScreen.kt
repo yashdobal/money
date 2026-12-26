@@ -234,7 +234,7 @@ private fun ForecastChart(c: Chart, go: (String) -> Unit) {
     val view = LocalView.current
     val pickNow: (Int) -> Unit = { i ->
         val n = i.coerceIn(-1, last)
-        if (n != sel) { picked = n; if (n in stops) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        if (n != picked) { picked = n; if (n in stops) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     }
     val pick by rememberUpdatedState(pickNow)      // the finger keeps the newest one
     val reveal = remember { Animatable(0f) }

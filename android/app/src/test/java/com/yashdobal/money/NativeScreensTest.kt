@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
@@ -141,20 +139,24 @@ class NativeScreensTest {
         rule.onNodeWithText("How it's worked out").performClick(); rule.mainClock.advanceTimeBy(300)
         assertEquals("explain", went)
         val graph = rule.onNodeWithContentDescription("Your bank balance, day by day")
-        fun on(d: com.yashdobal.money.ui.ChartDay) = graph.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "${d.name}, ${d.text}"))
+        fun on(what: String, d: com.yashdobal.money.ui.ChartDay) {
+            val at = graph.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+            if (at != "${d.name}, ${d.text}") { println("GRAPH $what: on '$at', not '${d.name}, ${d.text}'"); shot("native-today-wrong") }
+            assertEquals(what, "${d.name}, ${d.text}", at)
+        }
         val stops = c.days.indices.filter { c.days[it].items.isNotEmpty() }
         val payday = c.paydays.first().first
         repeat(stops.indexOf(payday) + 1) { rule.onNodeWithContentDescription("Next day money moves").performClick(); rule.mainClock.advanceTimeBy(400) }
-        on(c.days[payday])
+        on("the arrows to payday", c.days[payday])
         assertTrue(c.days[payday].name.endsWith("payday") && c.days[payday].items.first().into)
         rule.onAllNodesWithText(c.days[payday].items.first().text)[0].assertExists()
         shot("native-today-payday")
         // sliding to the end shows the last day; a tap at the left edge goes back to now
         graph.performTouchInput { down(center); moveTo(androidx.compose.ui.geometry.Offset(width * 0.7f, centerY)); moveTo(androidx.compose.ui.geometry.Offset(width - 1f, centerY)); up() }
         rule.mainClock.advanceTimeBy(1_000)
-        on(c.days.last())
+        on("a slide to the end", c.days.last())
         graph.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, centerY)) }; rule.mainClock.advanceTimeBy(1_000)
-        on(c.now)
+        on("a tap at the left edge", c.now)
         // a card's bill on its day opens the card
         val bill = c.days.first { d -> d.items.any { it.card != null } }
         repeat(stops.indexOf(c.days.indexOf(bill)) + 1) { rule.onNodeWithContentDescription("Next day money moves").performClick(); rule.mainClock.advanceTimeBy(400) }

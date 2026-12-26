@@ -39,6 +39,13 @@ adb logcat -c
 
 # the native screens, opened as the launcher does (a cold start of HomeActivity): Today on the demo data
 adb shell "am start -W -n $PKG/.ui.HomeActivity" >/dev/null; shot phone-native-today 10
+# the balance graph: slide a finger along it, and the day under it shows (not "In the bank now" any more)
+XY=$(spot "Your bank balance, day by day")
+if [ -n "$XY" ]; then
+  read -r X Y <<<"$XY"
+  adb shell input swipe 200 $Y $(( X + 60 )) $Y 700; shot phone-native-today-day 2
+  if [ -n "$(spot "In the bank now")" ]; then echo "::error::FAIL sliding on the graph didn't pick a day"; fail=1; else echo "::notice::PASS the graph follows a finger"; fi
+else echo "::error::FAIL no graph on Today"; fail=1; fi
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-today-more 2
 # the bottom bar (Today, Plan, Cards in the middle, Activity, Spending), 70dp up from the bottom
 read -r W H < <(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')
@@ -50,9 +57,21 @@ adb shell input swipe 500 1800 500 400 300;   shot phone-native-spend-more 2
 XY=$(spot "Add a payment"); [ -n "$XY" ] || XY="$(( W - 48 * D / 160 )) $(( H - 145 * D / 160 ))"
 echo "the + is at $XY"
 adb shell input tap $XY;                      shot phone-native-add 3
-adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+# the keyboard waits until the amount is tapped
+if adb shell dumpsys input_method | grep -q "mInputShown=true"; then echo "::error::FAIL the keyboard opened by itself in Add a payment"; fail=1; else echo "::notice::PASS no keyboard until it's asked for"; fi
+adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
+# the row of cards: swipe to the second, tap it, and its page opens
+XY=$(spot "Show Lotus Orbit")
+if [ -n "$XY" ]; then
+  read -r X Y <<<"$XY"; DY=$(( Y - 150 * D / 160 ))
+  adb shell input swipe $(( W * 8 / 10 )) $DY $(( W * 2 / 10 )) $DY 1500 & sleep 1.1; adb exec-out screencap -p > "$OUT/phone-native-cards-moving.png"; wait
+  shot phone-native-cards-second 2
+  adb shell input tap $(( W / 2 )) $DY; shot phone-native-card-open 3
+  if [ -n "$(spot "Tap the card to see its details")" ]; then echo "::notice::PASS a tap on the front card opens it"; else echo "::error::FAIL the front card didn't open"; fail=1; fi
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+else echo "::error::FAIL no row of cards"; fail=1; fi
 calm; adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-plan 4
 # the More menu: the pill at the top right drops down Rewards, Trips and Settings; Back closes it
 XY=$(spot "More pages"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more 2; adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -63,9 +82,8 @@ adb shell input swipe 500 1800 500 400 300;   shot phone-native-plan-more2 2
 for i in 1 2 3 4; do XY=$(spot 'Goals[^"]*'); [ -n "$XY" ] && break; adb shell input swipe 500 1800 500 900 300; sleep 1; done
 [ -n "$XY" ] && adb shell input tap $XY; shot phone-native-plan-goals 2
 for i in 1 2 3 4 5 6 7; do XY=$(spot "Set this month"); [ -n "$XY" ] && break; adb shell input swipe 500 1800 500 600 300; sleep 1; done
-# (the amount box opens the keyboard: the first Back closes it, the second the sheet)
 if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-goal-month 3
-  adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1
 else echo "::warning::no Set this month on Plan's goals"; fi
 # the slider: drag the first one a little (the plan works itself out again as it moves)
 adb shell input swipe $(( W / 3 )) $(( H / 2 )) $(( W / 2 )) $(( H / 2 )) 600; sleep 1
