@@ -155,7 +155,9 @@ class NativeScreensTest {
         graph.performTouchInput { down(center); moveTo(androidx.compose.ui.geometry.Offset(width * 0.7f, centerY)); moveTo(androidx.compose.ui.geometry.Offset(width - 1f, centerY)); up() }
         rule.mainClock.advanceTimeBy(1_000)
         on("a slide to the end", c.days.last())
-        graph.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, centerY)) }; rule.mainClock.advanceTimeBy(1_000)
+        graph.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, centerY)) }
+        rule.waitForIdle()      // the clock is ours: let the tap reach the screen before moving it on
+        rule.mainClock.advanceTimeBy(1_000)
         on("a tap at the left edge", c.now)
         // a card's bill on its day opens the card
         val bill = c.days.first { d -> d.items.any { it.card != null } }

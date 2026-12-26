@@ -25,7 +25,7 @@ at() { grep -E "(text|content-desc)=\"$1\"" | grep -o 'bounds="[^"]*"' | head -1
 calm() {
   local X; X=$(ui)
   if echo "$X" | grep -q "isn't responding"; then
-    echo "::warning::the emulator showed: $(echo "$X" | grep -o "text=\"[^\"]*isn't responding\"" | head -1)"
+    echo "::warning::the emulator showed: $(echo "$X" | grep -o "text=\"[^\"]*isn't responding\"" | head -1)" >&2      # not into the numbers spot gives
     local XY; XY=$(echo "$X" | at "Wait"); [ -n "$XY" ] && adb shell input tap $XY || adb shell input keyevent KEYCODE_BACK; sleep 1
   fi
 }
