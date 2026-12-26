@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +42,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,7 +68,7 @@ import org.json.JSONObject
 
 data class Face(val key: String, val name: String, val label: String, val owed: String, val badge: String, val tone: String,
                 val nums: String, val net: String, val colors: List<Color>, val ink: Color,
-                val stmtDay: String = "", val dueDay: String = "", val limit: String = "")
+                val stmtDay: String = "", val dueDay: String = "", val limit: String = "", val short: String = "")
 data class Unmatched(val id: String, val title: String, val detail: String, val text: String, val choices: List<Opt>)
 data class Named(val key: String, val name: String, val when_: String)
 data class CardSummary(val head: String, val allPaid: Boolean, val value: Double, val text: String, val late: Boolean, val line: String,
@@ -67,7 +84,7 @@ fun parseFace(o: JSONObject): Face {
     val cs = o.optJSONArray("colors")
     return Face(o.s("key"), o.s("name"), o.s("label"), o.s("owed"), o.s("badge"), o.s("tone"), o.s("nums"), o.s("net"),
         if (cs == null) listOf(Color(0xFF45474D), Color(0xFF25262A), Color(0xFF0F1012)) else (0 until cs.length()).map { hex(cs.getString(it)) },
-        hex(o.s("ink").ifEmpty { "#F5F5F3" }), o.s("stmtDay"), o.s("dueDay"), o.s("limit"))
+        hex(o.s("ink").ifEmpty { "#F5F5F3" }), o.s("stmtDay"), o.s("dueDay"), o.s("limit"), o.s("short"))
 }
 
 fun parseCards(o: JSONObject): CardsView {
@@ -88,7 +105,8 @@ fun parseCards(o: JSONObject): CardsView {
 
 /**
  * Cards & bills: card payments that need their card, bills to pay now, cards not used lately, what's to pay across
- * the cards, the best card to use today, and every card as a wallet (tap one for everything about it).
+ * the cards, the best card to use today, and every card in a row you swipe through (tap the one in
+ * front for everything about it).
  * `open` opens a sheet ("card:miles", "pay:miles", "limit:miles"); `act` makes a change through the engine.
  */
 @Composable
@@ -113,7 +131,7 @@ fun CardsScreen(v: CardsView, open: (String) -> Unit, addCard: () -> Unit, act: 
             Column {
                 Text("Your cards", style = Type.heading, color = p.ink, modifier = Modifier.padding(start = 4.dp, bottom = S.s))
                 if (v.cards.isEmpty()) Text("No cards yet.", style = Type.body, color = p.ink2, modifier = Modifier.padding(4.dp))
-                else Wallet(v.cards) { open("card:$it") }
+                else Deck(v.cards) { open("card:$it") }
                 Spacer(Modifier.height(S.m))
                 Row(Modifier.fillMaxWidth().clip(Round).border(1.dp, p.line2, Round).pressable(onClick = addCard).padding(S.l),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -214,21 +232,73 @@ private fun BestToday(b: Best, open: (String) -> Unit) {
 }
 
 /**
- * Every card as a wallet: the cards overlap, each showing its top edge (its name and where its bill stands), the last
- * one whole. They deal in from above, one after another.
+ * Every card in a row you swipe through: the one in front stands out, the others shrink, turn away and tuck in behind
+ * it. Tapping one at the side brings it to the front; tapping the one in front lifts it out and opens it.
  */
 @Composable
-private fun Wallet(cards: List<Face>, open: (String) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardH = maxWidth / 1.586f
-        val peek = 66.dp
-        Box(Modifier.fillMaxWidth().height(peek * (cards.size - 1) + cardH)) {
+private fun Deck(cards: List<Face>, open: (String) -> Unit) {
+    val p = P
+    val pager = rememberPagerState { cards.size }
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val pop = remember { Animatable(0f) }
+    val deal = remember { Animatable(0f) }      // they slide in from the right, one behind another, as the page opens
+    LaunchedEffect(Unit) { deal.animateTo(1f, spring(0.78f, 180f)) }
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.drop(1).collect { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalPager(pager,
+            // out to the edges of the screen, with room above and below for the front card's shadow
+            modifier = Modifier.layout { m, k ->
+                val more = S.page.roundToPx()
+                val wide = k.maxWidth + 2 * more
+                val pl = m.measure(k.copy(minWidth = wide, maxWidth = wide))
+                layout(k.maxWidth, pl.height) { pl.place(-more, 0) }
+            },
+            contentPadding = PaddingValues(start = 34.dp, end = 34.dp, top = 12.dp, bottom = 26.dp), beyondViewportPageCount = 2, key = { cards.getOrNull(it)?.key ?: it }) { i ->
+            val f = cards[i]
+            val front = i == pager.currentPage
+            CardFace(f.copy(name = f.short.ifEmpty { f.name }), Modifier
+                .zIndex(if (front) 1f else -abs(i - pager.currentPage).toFloat())
+                .graphicsLayer {
+                    // how far this card is from the middle, in cards (to the right is more than 0)
+                    val d = (i - pager.currentPage) - pager.currentPageOffsetFraction
+                    val a = abs(d); val n = a.coerceAtMost(1f)
+                    val up = if (front) pop.value else 0f
+                    translationX = -sign(d) * (if (a <= 1f) a * 0.13f else 0.13f + (a - 1f) * 0.9f) * size.width + (1f - deal.value) * (0.6f + 0.5f * a) * size.width
+                    translationY = (n * 10f - 6f - 26f * up).dp.toPx()
+                    rotationY = -sign(d) * n * 24f
+                    rotationX = 9f * up
+                    val k = 1.03f - n * 0.17f + 0.06f * up
+                    scaleX = k; scaleY = k
+                    cameraDistance = 12f * density
+                    shape = RoundedCornerShape(20.dp)
+                    shadowElevation = ((1f - n) * 14f + 14f * up).dp.toPx()
+                }
+                .drawWithContent {
+                    drawContent()
+                    val n = abs((i - pager.currentPage) - pager.currentPageOffsetFraction).coerceAtMost(1f)
+                    if (n > 0f) drawRoundRect(Color.Black.copy(alpha = 0.42f * n), cornerRadius = CornerRadius(20.dp.toPx()))
+                }) {
+                scope.launch {
+                    if (i != pager.currentPage) pager.animateScrollToPage(i, animationSpec = Springs.move())
+                    else {
+                        // it lifts out of the row, and lands in its own page (FlipCard)
+                        val lift = launch { pop.animateTo(1f, spring(0.55f, 700f)) }
+                        delay(130)
+                        open(f.key)
+                        delay(450); lift.cancel(); pop.animateTo(0f, Springs.move())
+                    }
+                }
+            }
+        }
+        if (cards.size > 1) Row {
             cards.forEachIndexed { i, f ->
-                val a = remember { Animatable(0f) }
-                LaunchedEffect(Unit) { kotlinx.coroutines.delay(70L * i); a.animateTo(1f, Springs.move()) }
-                CardFace(f, Modifier.offset(y = peek * i).graphicsLayer {
-                    alpha = a.value.coerceIn(0f, 1f); translationY = (1f - a.value) * -40.dp.toPx()
-                }) { open(f.key) }
+                val on = i == pager.currentPage
+                val w by animateDpAsState(if (on) 24.dp else 8.dp, Springs.move(), label = "dot")
+                Box(Modifier.height(36.dp).pressable { scope.launch { pager.animateScrollToPage(i, animationSpec = Springs.move()) } }
+                    .semantics { contentDescription = "Show ${f.short.ifEmpty { f.name }}"; selected = on }.padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = w, height = 8.dp).clip(CircleShape).background(if (on) p.ink else p.line2))
+                }
             }
         }
     }
@@ -317,13 +387,19 @@ private fun BackRow(k: String, v: String, ink: Color) {
     }
 }
 
-/** The card, which turns over when tapped to show its back. */
+/** The card, which turns over when tapped to show its back. It lands as its page opens: from below, tilted, then still. */
 @Composable
 fun FlipCard(f: Face) {
     var flipped by rememberSaveable(f.key) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (flipped) 180f else 0f, Springs.move(), label = "flip")
+    val land = remember(f.key) { Animatable(0f) }
+    LaunchedEffect(f.key) { land.animateTo(1f, spring(0.68f, 260f)) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().graphicsLayer { rotationY = turn; cameraDistance = 14f * density }.pressable { flipped = !flipped }) {
+        Box(Modifier.fillMaxWidth().graphicsLayer {
+            val away = 1f - land.value
+            translationY = 90.dp.toPx() * away; rotationX = 16f * away; rotationZ = -3f * away; scaleX = 1f - 0.1f * away; scaleY = scaleX
+            rotationY = turn; cameraDistance = 14f * density
+        }.pressable { flipped = !flipped }) {
             if (turn <= 90f) CardFace(f) else CardBack(f, Modifier.graphicsLayer { rotationY = 180f })
         }
         Spacer(Modifier.height(S.s))

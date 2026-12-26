@@ -37,10 +37,41 @@ fn cal(g: &DayGroup, e: &CalEv) -> Value {
         "amt": e.amt.map(|a| if e.soft { amt(a.abs()) } else { amt_s(a, "plus") }) })
 }
 
+/// Every day of the balance graph: what's in the bank at the end of it, and what comes in and goes out. "now" is the
+/// balance before any of it. The phone shows the day under your finger.
+fn chart_days(e: &Engine, h: &Hero) -> (Value, Vec<Value>, Vec<Value>) {
+    let Some(f) = &h.f else { return (Value::Null, vec![], vec![]) };
+    let c = &h.chart;
+    let (low, buf) = (amt(c.low.1), rup(c.buffer));
+    let note = if c.low.1 < c.buffer { format!("Your balance falls to {} on {}, under the {} you keep.", low, time::fmt(c.low.0), buf) }
+        else if c.buffer >= 1.0 { format!("It never falls below {}, on {}. That's {} more than the {} you always keep.", low, time::fmt(c.low.0), rup(c.low.1 - c.buffer), buf) }
+        else { format!("It never falls below {}, on {}.", low, time::fmt(c.low.0)) };
+    let now = json!({ "name": "In the bank now", "v": round(f.b.bal), "text": amt(f.b.bal), "note": note, "items": [] });
+    let (mut days, mut paydays) = (vec![], vec![]);
+    for i in 0..time::days(c.from, c.to) {
+        let d = time::add_days(c.from, i);
+        let bal = f.segs.iter().filter(|g| g.d <= d).last().map(|g| g.bal).unwrap_or(f.b.bal);
+        let mut evs: Vec<_> = f.ev.iter().filter(|x| x.d == d).collect();
+        evs.sort_by(|a, b| b.amt.abs().partial_cmp(&a.amt.abs()).unwrap());
+        let payday = i > 0 && evs.iter().any(|x| x.kind == "salary");
+        if payday { paydays.push(json!([i, time::fmt(d)])); }
+        let name = if i == 0 { if evs.is_empty() { "Today".to_string() } else { "Today, after what's due".into() } } else { format!("{}{}", time::fmt_d(d), if payday { " · payday" } else { "" }) };
+        // a quiet day says what's next
+        let next = f.ev.iter().filter(|x| x.d > d).min_by_key(|x| x.d).map(|x| {
+            let big = f.ev.iter().filter(|y| y.d == x.d).max_by(|a, b| a.amt.abs().partial_cmp(&b.amt.abs()).unwrap()).unwrap();
+            format!(" Next: {}, {}.", e.ev_row(big).title, time::fmt_d(x.d))
+        }).unwrap_or_default();
+        days.push(json!({ "name": name, "v": round(bal), "text": amt(bal), "note": if evs.is_empty() { format!("Nothing comes in or goes out.{}", next) } else { String::new() },
+            "items": evs.iter().map(|x| json!({ "title": e.ev_row(x).title, "text": amt_s(x.amt, "plus"), "in": x.amt > 0.0, "card": x.card })).collect::<Vec<_>>() }));
+    }
+    (now, days, paydays)
+}
+
 /// The Safe to spend card: the figure, the line under it, the chart and the tiles.
 fn hero(e: &Engine, h: &Hero) -> Value {
     let c = &h.chart;
     let start = h.f.as_ref().map(|f| f.b.bal).unwrap_or(0.0);
+    let (now, chart_days, pay_at) = chart_days(e, h);
     let mut tiles = vec![
         json!({ "label": "A day", "value": amt(h.tiles.rest.per_day), "sub": format!("for {}", plural(h.tiles.rest.days as i64, "day")) }),
         json!({ "label": "Next month", "value": amt(h.tiles.next.total), "sub": format!("{} a day", amt(h.tiles.next.per_day)) }),
@@ -59,7 +90,8 @@ fn hero(e: &Engine, h: &Hero) -> Value {
             "from": c.from, "to": c.to, "start": round(start), "buffer": round(c.buffer),
             "pts": c.pts.iter().map(|p| json!([p.0, round(p.1)])).collect::<Vec<_>>(),
             "low": [c.low.0, round(c.low.1)], "lowText": amt(c.low.1), "lowDay": time::fmt(c.low.0),
-            "paydays": c.paydays }) },
+            "paydays": c.paydays, "now": now, "days": chart_days, "payAt": pay_at, "lowAt": time::days(c.from, c.low.0),
+            "end": time::fmt(time::add_days(c.to, -1)) }) },
     })
 }
 

@@ -114,8 +114,8 @@ impl Engine {
         self.changed();
     }
     pub fn reset_plan(&mut self) { let k = Self::plan_key(&self.plan_cycle_view()); self.overrides.remove(&k); self.changed(); }
-    /// "cur" (the salary you're living on) or "next" on the Plan screen; anything else lets it choose.
-    pub fn set_plan_view(&mut self, v: &str) { self.plan_view = if v == "next" || v == "cur" { Some(v.into()) } else { None }; self.resolve_payments(); }
+    /// "cur" (the salary you're living on), "next" or "after" (the one after next) on the Plan screen; anything else lets it choose.
+    pub fn set_plan_view(&mut self, v: &str) { self.plan_view = if ["cur", "next", "after"].contains(&v) { Some(v.into()) } else { None }; self.resolve_payments(); }
     /// inc (take-home), payDay, buffer or joined.
     pub fn set_setting(&mut self, k: &str, v: &str) {
         match k {

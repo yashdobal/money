@@ -217,7 +217,7 @@ impl Engine {
         let base = self.plan_cycle();
         if base.upcoming { return base; }
         let v = self.plan_view.clone().unwrap_or_else(|| self.plan_view_auto().to_string());
-        if v == "next" { let mut n = self.next_cycle(&base); n.ahead = true; n } else { base }
+        if v == "next" || v == "after" { let mut n = self.next_cycle(&base); if v == "after" { n = self.next_cycle(&n); } n.ahead = true; n } else { base }
     }
     pub fn plan_key(cyc: &Cyc) -> String { format!("plan|{}", iso(cyc.p0)) }
     /// A goal's month runs from the 1st: what's moved, what's needed and the amount you set all go by it, so this
@@ -305,7 +305,9 @@ impl Engine {
                 let first = cfg_g.first_stmt.as_deref().and_then(parse_iso).filter(|f| *f > c.next_stmt);
                 let (stmt, due) = match first { Some(f) => (f, add_days(f, cfg_g.due_after)), None => (c.next_stmt, c.next_due) };
                 // the statement after that one: next month's, when this month's is paid from the salary before
-                let q = parts(stmt); let later = on_day(q.y, q.m + 1, cfg_g.stmt_day);
+                // (or the month after, when you look two salaries ahead)
+                let q = parts(stmt); let far = on_day(q.y, q.m + 2, cfg_g.stmt_day);
+                let later = if ours(far) { far } else { on_day(q.y, q.m + 1, cfg_g.stmt_day) };
                 if ours(stmt) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due, stmt, ..Default::default() }); }
                 else if ours(later) { let amt = emis(later); mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: amt, left: amt, due: add_days(later, cfg_g.due_after), stmt: later, ..Default::default() }); }
                 else if !st.pre_first && ours(c.stmt) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due: c.due, stmt: c.stmt, billed: true, ..Default::default() }); }

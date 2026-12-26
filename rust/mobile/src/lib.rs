@@ -190,6 +190,24 @@ mod tests {
         assert!(h["text"].as_str().unwrap().starts_with('₹'));
         assert!(h["tiles"].as_array().unwrap().len() >= 2);
         assert!(h["chart"]["pts"].as_array().unwrap().len() > 2);
+        // the graph's days add up: each day's balance is the one before it with what came in and went out
+        let c = &h["chart"];
+        let days = c["days"].as_array().unwrap();
+        assert!(days.len() > 28, "{} days", days.len());
+        let num = |s: &Value| { let s = s.as_str().unwrap(); let n: f64 = s.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap(); if s.starts_with('−') { -n } else { n } };
+        let mut bal = c["now"]["v"].as_f64().unwrap();
+        assert_eq!(bal, c["start"].as_f64().unwrap());
+        let mut moves = 0;
+        for d in days {
+            let items = d["items"].as_array().unwrap();
+            for i in items { bal += num(&i["text"]); assert_eq!(i["in"], num(&i["text"]) > 0.0); moves += 1; }
+            assert!((bal - d["v"].as_f64().unwrap()).abs() <= 3.0, "{} is {}, the payments make it {}", d["name"], d["v"], bal);
+            assert_eq!(items.is_empty(), !d["note"].as_str().unwrap().is_empty(), "{}", d);
+        }
+        assert!(moves > 5);
+        assert_eq!(days[c["lowAt"].as_u64().unwrap() as usize]["text"], c["lowText"]);
+        let pay = &days[c["payAt"][0][0].as_u64().unwrap() as usize];
+        assert!(pay["name"].as_str().unwrap().ends_with("· payday") && pay["items"][0]["title"] == "Salary", "{}", pay);
         assert!(t["comingUp"].as_array().is_some());
         println!("{}", serde_json::to_string_pretty(&t).unwrap());
     }
@@ -327,6 +345,20 @@ mod tests {
             let n = get("plan", json!({ "view": "next" }));
             assert_eq!(n["planner"]["view"], "next");
         }
+        // once a salary is split and sent, Plan offers the next two; a pick that dropped off becomes the nearest one
+        assert_eq!(load_fixture(&fixture(), AT + 4 * 86_400_000), r#"{"ok":true}"#);   // 8 December
+        let v = |v: &str| get("plan", json!({ "view": v }))["planner"].clone();
+        let p = v("");
+        assert_eq!(p["views"], json!([{ "value": "next", "label": "Next · 31 Dec" }, { "value": "after", "label": "Then · 29 Jan" }]));
+        assert_eq!((v("cur")["view"].as_str(), v("after")["view"].as_str()), (Some("next"), Some("after")));
+        let shopper = |p: &Value| p["cards"].as_array().unwrap().iter().find(|c| c["title"] == "Lotus Shopper").unwrap()["detail"].as_str().unwrap().replace('\u{a0}', " ");
+        assert_eq!(shopper(&v("after")), "For spends 16 Dec to 15 Jan · due 2 Feb");
+        let dec = v("next")["sliders"].clone();
+        doit("plan", json!({ "k": "family", "v": 15000, "view": "after" }));
+        assert_eq!(v("after")["sliders"][0]["v"], 15000.0);
+        assert_eq!(v("next")["sliders"], dec, "the two salaries are planned apart");
+        doit("planReset", json!({ "view": "after" }));
+        assert_eq!(load_fixture(&fixture(), AT), r#"{"ok":true}"#);
         // goals
         let r = doit("addGoal", json!({ "name": "Laptop", "target": "120000", "start": "0", "date": "2027-12-01", "prio": "2" }));
         assert_eq!(r["toast"], "Goal added", "{}", r);

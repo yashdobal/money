@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +23,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.yashdobal.money.ui.AddSheet
 import com.yashdobal.money.ui.CardForm
 import com.yashdobal.money.ui.CardSheet
@@ -120,6 +125,44 @@ class NativeScreensTest {
     @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     @Test fun todayDark() = today(true, "native-today-dark")
 
+    /** The balance graph: the arrows step through the days money moves, a tap picks a day, and a card's bill opens the card. */
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun todayGraph() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val t = parseToday(Engine.get("today"))
+        val c = t.hero.chart!!
+        var went = ""
+        rule.mainClock.autoAdvance = false
+        rule.setContent { MoneyTheme(dark = false) { Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) { TodayScreen(t, go = { went = it }, explain = { went = "explain" }) } } }
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithText("In the bank now").assertExists()
+        rule.onAllNodesWithText("How?").assertCountEquals(0)
+        rule.onNodeWithText("How it's worked out").performClick(); rule.mainClock.advanceTimeBy(300)
+        assertEquals("explain", went)
+        val graph = rule.onNodeWithContentDescription("Your bank balance, day by day")
+        fun on(d: com.yashdobal.money.ui.ChartDay) = graph.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "${d.name}, ${d.text}"))
+        val stops = c.days.indices.filter { c.days[it].items.isNotEmpty() }
+        val payday = c.paydays.first().first
+        repeat(stops.indexOf(payday) + 1) { rule.onNodeWithContentDescription("Next day money moves").performClick(); rule.mainClock.advanceTimeBy(400) }
+        on(c.days[payday])
+        assertTrue(c.days[payday].name.endsWith("payday") && c.days[payday].items.first().into)
+        rule.onAllNodesWithText(c.days[payday].items.first().text)[0].assertExists()
+        shot("native-today-payday")
+        // sliding to the end shows the last day; a tap at the left edge goes back to now
+        graph.performTouchInput { down(center); moveTo(androidx.compose.ui.geometry.Offset(width * 0.7f, centerY)); moveTo(androidx.compose.ui.geometry.Offset(width - 1f, centerY)); up() }
+        rule.mainClock.advanceTimeBy(1_000)
+        on(c.days.last())
+        graph.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, centerY)) }; rule.mainClock.advanceTimeBy(1_000)
+        on(c.now)
+        // a card's bill on its day opens the card
+        val bill = c.days.first { d -> d.items.any { it.card != null } }
+        repeat(stops.indexOf(c.days.indexOf(bill)) + 1) { rule.onNodeWithContentDescription("Next day money moves").performClick(); rule.mainClock.advanceTimeBy(400) }
+        val m = bill.items.first { it.card != null }
+        rule.onAllNodesWithText(m.title)[0].performClick(); rule.mainClock.advanceTimeBy(300)
+        assertEquals("cards:${m.card}", went)
+    }
+
     @Test fun signIn() {
         val m = MoneyModel(ApplicationProvider.getApplicationContext())
         rule.mainClock.autoAdvance = false      // the blinking cursor never stops, so the clock moves only when told
@@ -184,6 +227,13 @@ class NativeScreensTest {
     @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
     @Test fun addIn() = add("native-add-in", tap = "Money in")
 
+    /** The keyboard waits until you tap a box: nothing is focused when these open. */
+    @Test fun addWaitsForATap() { add("native-add-short"); rule.onAllNodes(androidx.compose.ui.test.isFocused()).assertCountEquals(0) }
+    @Test fun placesWaitForATap() {
+        page("native-trips-places-short", sheet = true, figures = { Engine.get("places", JSONObject().put("q", "")) }) { d -> PlaceSheet("to", { d }) {} }
+        rule.onAllNodes(androidx.compose.ui.test.isFocused()).assertCountEquals(0)
+    }
+
     /** Adding through the engine: Spending shows it at once, and the settings to save come back. */
     @Test fun addingAPayment() {
         assumeTrue("the engine for this computer wasn't built", Engine.ready)
@@ -228,6 +278,35 @@ class NativeScreensTest {
 
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun cardsDark() = cards(true, "native-cards-dark")
+
+    /** The row of cards: a swipe brings the next one to the front, a tap at the front opens it, a tap at the side only moves. */
+    @Test fun cardsRow() {
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), demoAt)
+        val cv = parseCards(Engine.get("cards"))
+        var opened = ""
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = false) { Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) {
+                CardsScreen(cv.copy(unmatched = emptyList(), due = emptyList(), idle = emptyList(), best = null), open = { opened = it }, addCard = {}) { _, _ -> }
+            } }
+        }
+        rule.mainClock.advanceTimeBy(2_500)
+        fun card(i: Int) = rule.onNodeWithContentDescription("${cv.cards[i].short}, ${cv.cards[i].badge}", substring = true)
+        card(0).performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-width * 0.04f, 0f)) } }
+        rule.mainClock.advanceTimeBy(100); shot("native-cards-swipe")
+        card(0).performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-width * 0.04f, 0f)) }; up() }
+        rule.mainClock.advanceTimeBy(2_000)
+        assertEquals("", opened)
+        rule.onNodeWithContentDescription("Show ${cv.cards[1].short}").assertIsSelected()
+        shot("native-cards-second")
+        // the dots move it too
+        rule.onNodeWithContentDescription("Show ${cv.cards[0].short}").performClick(); rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithContentDescription("Show ${cv.cards[0].short}").assertIsSelected()
+        card(0).performClick(); rule.mainClock.advanceTimeBy(120); shot("native-cards-lift")
+        rule.mainClock.advanceTimeBy(1_500)
+        assertEquals("card:${cv.cards[0].key}", opened)
+    }
 
     private fun cardSheet(key: String, name: String, dark: Boolean = false, flip: Boolean = false) {
         assumeTrue("the engine for this computer wasn't built", Engine.ready)
@@ -335,6 +414,15 @@ class NativeScreensTest {
 
     @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
     @Test fun planDark() = page("native-plan-dark", dark = true, figures = { folds("flow", "cal", "goals", "emis", "subs"); Engine.get("plan") }) { PlanScreen(it, noPlan) }
+
+    /** Plan on 8 December: the salary already sent is gone, the next two are there, with the bill due after the second. */
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Test fun planNextTwo() {
+        page("native-plan-after", figures = { Engine.get("plan", JSONObject().put("view", "after")) }) { PlanScreen(it, noPlan) }
+        rule.onNodeWithText("Next · 31 Dec").assertExists()
+        rule.onNodeWithText("Then · 29 Jan").assertExists()
+        rule.onAllNodesWithText("This month", substring = true).assertCountEquals(0)
+    }
 
     /** A slider moved through the engine changes what's left for you, and Reset puts it back. */
     @Test fun planSliders() {

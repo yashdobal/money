@@ -33,8 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -339,9 +337,7 @@ fun PlaceSheet(end: String, search: suspend (String) -> JSONObject?, pick: (Stri
     val p = P
     var q by rememberSaveable { mutableStateOf("") }
     var d by remember { mutableStateOf<JSONObject?>(null) }
-    val focus = remember { FocusRequester() }
     LaunchedEffect(q) { d = search(q) }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val rows = d?.objs("rows").orEmpty()
     SheetBody(if (end == "from") "Where from?" else "Where to?") {
         val shape = RoundedCornerShape(14.dp)
@@ -353,7 +349,7 @@ fun PlaceSheet(end: String, search: suspend (String) -> JSONObject?, pick: (Stri
                 BasicTextField(q, { q = it.take(40) }, singleLine = true, textStyle = Type.input.copy(color = p.ink), cursorBrush = SolidColor(p.accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (q.isNotBlank()) rows.firstOrNull()?.let { pick(it.str("id")) } }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search a city" })
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search a city" })
             }
         }
         if (d != null && rows.isEmpty()) Note("No place called “${q.trim()}” in the list. Try the nearest bigger city, or its older name.", modifier = Modifier.padding(top = S.l))

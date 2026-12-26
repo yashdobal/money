@@ -40,8 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -196,12 +194,10 @@ internal fun FieldError(text: String) {
     Text(text, style = Type.small, color = P.alert, modifier = Modifier.padding(top = S.xs, start = 2.dp))
 }
 
-/** The amount, big: a small ₹ and the figure in the serif. Opens with the number keys up. */
+/** The amount, big: a small ₹ and the figure in the serif. The number keys come up when you tap it. */
 @Composable
 internal fun AmountField(value: String, bad: Boolean, onChange: (String) -> Unit) {
     val p = P
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val shape = RoundedCornerShape(16.dp)
     Row(Modifier.fillMaxWidth().clip(shape).background(p.sheet).border(1.dp, if (bad) p.alert else p.line2, shape).padding(horizontal = S.l, vertical = S.m),
         verticalAlignment = Alignment.CenterVertically) {
@@ -212,7 +208,7 @@ internal fun AmountField(value: String, bad: Boolean, onChange: (String) -> Unit
             if (value.isEmpty()) Text("0", style = big, color = p.ink3)
             BasicTextField(value, onChange, singleLine = true, textStyle = big.copy(color = p.ink), cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                modifier = Modifier.fillMaxWidth())
         }
     }
 }

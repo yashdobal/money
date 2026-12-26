@@ -726,12 +726,13 @@ fn a_bill_due_around_payday_keeps_to_one_salary() {
     let after = e.month_plan(&cyc);
     assert_eq!(row(&e, &cyc, "late-one").amt, 3000.0); near(before.spend - after.spend, 3000.0, 0.5, "it comes off what's yours");
     let jan = e.next_cycle(&cyc); let b = row(&e, &jan, "late-one"); assert_eq!((time::iso(b.stmt).as_str(), b.amt), ("2027-02-10", 0.0), "counted once");
-    // every few days for over a year: one bill of each card in this salary and in the next, each a month after the last
+    // every few days for over a year: one bill of each card in this salary and the next two, each a month after the last
     let mut seen: BTreeMap<(String, &str), String> = BTreeMap::new();
     for i in 0..85 {
         e.clock = Some(day("2026-12-23") + i * 5 * time::DAY);
         let cur = e.pay_cycle();
-        for c in [cur, e.next_cycle(&cur)] { for k in ["late-one", "month-end"] {
+        let next = e.next_cycle(&cur);   // and the one after that, which Plan offers too
+        for c in [cur, next, e.next_cycle(&next)] { for k in ["late-one", "month-end"] {
             let b = row(&e, &c, k);
             let was = seen.entry((ym(c.p0), k)).or_insert_with(|| ym(b.stmt)); assert_eq!(*was, ym(b.stmt), "{} moved between salaries", k);
             assert_eq!(ym(b.stmt), if k == "late-one" { time::ym_add(&ym(c.p0), 1) } else { ym(c.p0) });

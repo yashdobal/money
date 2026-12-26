@@ -17,8 +17,13 @@ fn day_name(today: Ms, d: Ms) -> String {
 /// "cur", "next" or "" (let it choose): the phone keeps which salary you're looking at, since a reload starts afresh.
 pub fn view(e: &mut Engine, a: &Value) {
     let v = a.get("view").and_then(|v| v.as_str()).unwrap_or("");
+    // the salaries on offer move along (see `planner`): a pick that has dropped off becomes the nearest one still there
+    let v = match (v, old_salary_done(e)) { ("cur", true) => "next", ("after", false) => "next", (v, _) => v };
     if e.plan_view.as_deref().unwrap_or("") != v { e.set_plan_view(v); }
 }
+
+/// The salary you got is split and sent (or payday was more than 3 days ago), so Plan looks at the next two.
+fn old_salary_done(e: &Engine) -> bool { !e.plan_cycle().upcoming && e.plan_view_auto() == "next" }
 
 /// The whole Plan page.
 pub fn plan(e: &mut Engine, a: &Value) -> Value {
@@ -35,7 +40,8 @@ pub fn folds(v: &[money_core::engine::Fold]) -> Value { Value::Object(v.iter().m
 fn planner(e: &Engine) -> Value {
     let Some(inc) = e.settings.inc.filter(|i| *i != 0.0) else { return json!({ "setUp": true }) };
     let (base, view, fam) = (e.plan_cycle(), e.plan_cycle_view(), e.family_title());
-    let next_p0 = e.next_cycle(&base).p0;
+    let next = e.next_cycle(&base); let after = e.next_cycle(&next);
+    let is_after = view.p0 == after.p0;
     let mp = e.month_plan(&view);
     let (sal, a) = (&mp.sal, mp.amt);
     let ex = &sal.exp;
@@ -64,7 +70,14 @@ fn planner(e: &Engine) -> Value {
     let fixed: Vec<Value> = mp.fixed.iter().map(|p| json!({
         "title": p.name, "detail": format!("{} · comes off first", time::parse_iso(&p.due).map(time::fmt).unwrap_or_default()), "text": amt_s(p.amt, "out"),
     })).collect();
-    let cards: Vec<Value> = mp.cards.iter().map(|c| { let (line, of) = c.lines(false); json!({
+    let cards: Vec<Value> = mp.cards.iter().map(|c| { let (mut line, of) = c.lines(false);
+        // a bill that hasn't started: say which days' spending will be on it
+        if is_after && c.total < 0.5 && !c.billed {
+            let p = time::parts(c.stmt); let from = time::add_days(time::on_day(p.y, p.m - 1, e.groups[&c.key].stmt_day), 1);
+            let f = |d: Ms| time::fmt(d).replace(' ', "\u{a0}");
+            line = format!("For spends {} to\u{a0}{}\u{a0}· due\u{a0}{}", f(from), f(c.stmt), f(c.due));
+        }
+        json!({
         "title": c.name, "detail": line, "text": amt_s(c.amt, "out"), "of": of, "soft": c.amt < 0.5,
     }) }).collect();
     let yours_sub = if mp.spend < 0.0 { if mp.cards_total >= 1.0 { "card bills and the split are more than the salary".to_string() } else { "the split is more than the salary".into() } }
@@ -74,12 +87,13 @@ fn planner(e: &Engine) -> Value {
         .into_iter().filter(|x| x.1 >= 1.0).map(|(n, v, k)| json!({ "name": n, "v": round(v), "kind": k, "pct": pct_of(v, a) })).collect();
     json!({
         "setUp": false, "title": title, "chip": chip, "tone": tone, "note": note,
-        // the salary you're living on, or the next one (not offered before the first salary)
-        "views": if base.upcoming { Value::Null } else { json!([
-            { "value": "cur", "label": format!("This month · {}", time::fmt(base.p0)) },
-            { "value": "next", "label": format!("Next · {}", time::fmt(next_p0)) },
-        ]) },
-        "view": if view.ahead { "next" } else { "cur" },
+        // two salaries to plan. The one you got goes once it's split and sent; the one after next takes its place, for
+        // the card bills due after the next payday (not offered before the first salary)
+        "views": if base.upcoming { Value::Null } else { {
+            let opt = |v: &str, l: &str, c: &money_core::engine::Cyc| json!({ "value": v, "label": format!("{} · {}", l, time::fmt(c.p0)) });
+            if old_salary_done(e) { json!([opt("next", "Next", &next), opt("after", "Then", &after)]) } else { json!([opt("cur", "This month", &base), opt("next", "Next", &next)]) }
+        } },
+        "view": if is_after { "after" } else if view.ahead { "next" } else { "cur" },
         "salary": slider("sal", "Salary", "ink"),
         "fixed": fixed, "left": if mp.fixed.is_empty() { Value::Null } else { Value::from(amt(a - mp.fixed_total)) },
         "sliders": [slider("family", &fam, "family"), slider("sip", "SIP", "sip"), slider("ef", "Emergency fund", "ef")],

@@ -38,6 +38,38 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -45,8 +77,11 @@ import org.json.JSONObject
 
 data class HeroRow(val title: String, val detail: String, val text: String, val tone: String, val total: Boolean)
 data class Tile(val label: String, val value: String, val sub: String)
-data class Chart(val from: Long, val to: Long, val start: Double, val buffer: Double, val pts: List<Pair<Long, Double>>,
-                 val low: Pair<Long, Double>, val lowText: String, val lowDay: String, val paydays: List<Long>)
+/** What comes in or goes out on a day of the graph. */
+data class Move(val title: String, val text: String, val into: Boolean, val card: String?)
+/** A day of the graph: its name, the balance at the end of it, and its moves (or, on a quiet day, a line saying so). */
+data class ChartDay(val name: String, val v: Double, val text: String, val note: String, val items: List<Move>)
+data class Chart(val buffer: Double, val now: ChartDay, val days: List<ChartDay>, val paydays: List<Pair<Int, String>>, val low: Int, val lowText: String, val end: String)
 data class Hero(val ok: Boolean, val value: Double, val text: String, val line: String, val tone: String, val explain: String,
                 val rows: List<HeroRow>, val tiles: List<Tile>, val chart: Chart?)
 data class Attn(val tone: String, val icon: String, val title: String, val detail: String, val amt: String?, val go: String)
@@ -62,20 +97,22 @@ private fun JSONObject.s(k: String) = if (isNull(k)) "" else optString(k)
 private fun JSONObject.sn(k: String): String? = if (isNull(k) || !has(k)) null else optString(k)
 private fun <T> JSONArray?.map(f: (JSONObject) -> T): List<T> = if (this == null) emptyList() else (0 until length()).map { f(getJSONObject(it)) }
 
+private fun day(d: JSONObject) = ChartDay(d.s("name"), d.optDouble("v", 0.0), d.s("text"), d.s("note"),
+    d.optJSONArray("items").map { Move(it.s("title"), it.s("text"), it.optBoolean("in"), it.sn("card")) })
+
 fun parseToday(o: JSONObject): Today {
     val h = o.getJSONObject("hero")
     val c = h.optJSONObject("chart")
-    val pair = { a: JSONArray -> a.getLong(0) to a.getDouble(1) }
     return Today(
         date = o.s("date"),
         hero = Hero(
             ok = h.optBoolean("ok"), value = h.optDouble("value", 0.0), text = h.s("text"), line = h.s("line"), tone = h.s("tone"), explain = h.s("explain"),
             rows = h.optJSONArray("rows").map { HeroRow(it.s("title"), it.s("detail"), it.s("text"), it.s("tone"), it.optBoolean("total")) },
             tiles = h.optJSONArray("tiles").map { Tile(it.s("label"), it.s("value"), it.s("sub")) },
-            chart = c?.let { ch ->
-                val pts = ch.getJSONArray("pts")
-                Chart(ch.getLong("from"), ch.getLong("to"), ch.optDouble("start"), ch.optDouble("buffer"), (0 until pts.length()).map { pair(pts.getJSONArray(it)) },
-                    pair(ch.getJSONArray("low")), ch.s("lowText"), ch.s("lowDay"), ch.getJSONArray("paydays").let { a -> (0 until a.length()).map { a.getLong(it) } })
+            chart = c?.takeIf { it.optJSONObject("now") != null }?.let { ch ->
+                val pay = ch.getJSONArray("payAt")
+                Chart(ch.optDouble("buffer"), day(ch.getJSONObject("now")), ch.optJSONArray("days").map(::day),
+                    (0 until pay.length()).map { pay.getJSONArray(it).let { a -> a.getInt(0) to a.getString(1) } }, ch.getInt("lowAt"), ch.s("lowText"), ch.s("end"))
             },
         ),
         attention = o.optJSONArray("attention").map { Attn(it.s("tone"), it.s("icon"), it.s("title"), it.s("detail"), it.sn("amt"), it.s("go")) },
@@ -96,7 +133,7 @@ private fun iconOf(k: String) = when (k) { "goal", "plan", "bank", "mail", "db",
 fun TodayScreen(t: Today, go: (String) -> Unit, explain: () -> Unit) {
     val p = P
     Column(Modifier.fillMaxWidth().padding(horizontal = S.page), verticalArrangement = Arrangement.spacedBy(S.xl)) {
-        Rise(0, "today-hero") { HeroBlock(t.hero, explain) }
+        Rise(0, "today-hero") { HeroBlock(t.hero, go, explain) }
         if (t.attention.isNotEmpty()) Rise(1, "today-attn") {
             Panel("Needs attention") {
                 t.attention.forEachIndexed { i, a ->
@@ -142,23 +179,20 @@ private fun BankBlock(b: BankPanel, go: (String) -> Unit) {
 
 /** Safe to spend, on the page itself: the label, the big rolling figure, its line, the chart and the tiles. */
 @Composable
-private fun HeroBlock(h: Hero, explain: () -> Unit) {
+private fun HeroBlock(h: Hero, go: (String) -> Unit, explain: () -> Unit) {
     val p = P
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Safe to spend until payday", style = Type.eyebrow, color = p.ink2, modifier = Modifier.weight(1f))
-            Row(Modifier.pressable(onClick = explain).padding(S.xs), verticalAlignment = Alignment.CenterVertically) {
-                Text("How?", style = Type.small, color = p.accent)
-                Spacer(Modifier.width(4.dp))
-                Icon("info", size = 16.dp, color = p.accent)
-            }
+            Text("How it's worked out", style = Type.small.copy(fontWeight = Type.bodyStrong.fontWeight), color = p.accent,
+                modifier = Modifier.pressable(onClick = explain).padding(vertical = S.s, horizontal = S.xs))
         }
         Spacer(Modifier.height(S.s))
         if (h.ok) {
             RollingAmount(h.value, Type.display, color = if (h.value < 0) p.alert else p.ink)
             Spacer(Modifier.height(S.s))
             Text(h.line, style = Type.body, color = toneColor(p, h.tone).let { if (h.tone.isEmpty()) p.ink2 else it })
-            if (h.chart != null) { Spacer(Modifier.height(S.l)); ForecastChart(h.chart) }
+            if (h.chart != null) { Spacer(Modifier.height(S.l)); ForecastChart(h.chart, go) }
             Spacer(Modifier.height(S.l))
             HeroTiles(h.tiles)
         } else {
@@ -185,45 +219,154 @@ private fun HeroTiles(tiles: List<Tile>) {
     }
 }
 
-/** The bank balance day by day until the salary after next: a step at each date money moves, the buffer as a dashed
- *  line, paydays as ticks, and the lowest point marked. It draws itself in from the left once. */
+/**
+ * The bank balance day by day until the salary after next. Slide along it (or tap it, or use the arrows) and it says what
+ * you'd have that day and what comes in and goes out. Paydays and the lowest point are marked; it draws itself in once.
+ */
 @Composable
-private fun ForecastChart(c: Chart) {
+private fun ForecastChart(c: Chart, go: (String) -> Unit) {
     val p = P
+    val last = c.days.lastIndex
+    var picked by rememberSaveable { mutableIntStateOf(-1) }      // -1 is now, before any of it; otherwise days from today
+    val sel = if (picked > last) -1 else picked
+    val d = if (sel < 0) c.now else c.days[sel]
+    val stops = remember(c) { listOf(-1) + c.days.indices.filter { c.days[it].items.isNotEmpty() } }
+    val view = LocalView.current
+    val pickNow: (Int) -> Unit = { i ->
+        val n = i.coerceIn(-1, last)
+        if (n != sel) { picked = n; if (n in stops) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    }
+    val pick by rememberUpdatedState(pickNow)      // the finger keeps the newest one
     val reveal = remember { Animatable(0f) }
-    LaunchedEffect(c) { reveal.snapTo(0f); reveal.animateTo(1f, Springs.move()) }
-    Column {
-        Canvas(Modifier.fillMaxWidth().height(96.dp)) {
-            val span = (c.to - c.from).coerceAtLeast(1).toFloat()
-            val vals = c.pts.map { it.second } + c.start + c.buffer + 0.0
-            val hi = vals.max(); val lo = vals.min()
-            val range = (hi - lo).takeIf { it > 0 } ?: 1.0
-            fun x(t: Long) = ((t - c.from) / span).coerceIn(0f, 1f) * size.width
-            fun y(v: Double) = (size.height - 6.dp.toPx()) * (1f - ((v - lo) / range).toFloat()) + 3.dp.toPx()
-            // paydays
-            for (d in c.paydays) drawLine(p.line2, Offset(x(d), 0f), Offset(x(d), size.height), strokeWidth = 1.dp.toPx())
-            // the buffer you keep
-            if (c.buffer > 0) drawLine(p.ink3, Offset(0f, y(c.buffer)), Offset(size.width, y(c.buffer)), strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
-            // the balance as steps
-            val line = Path(); val area = Path()
-            var lastY = y(c.start)
-            line.moveTo(0f, lastY); area.moveTo(0f, size.height); area.lineTo(0f, lastY)
-            for ((t, v) in c.pts) {
-                val px = x(t); val py = y(v)
-                line.lineTo(px, lastY); line.lineTo(px, py)
-                area.lineTo(px, lastY); area.lineTo(px, py)
-                lastY = py
+    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    val measurer = rememberTextMeasurer()
+    val label = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp)
+    Column(Modifier.fillMaxWidth().clip(Round).background(p.sheet).border(1.dp, p.line, Round).padding(S.l)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(d.name, style = Type.small, color = p.ink2, maxLines = 1)
+                SerifAmount(d.text, Type.figure.copy(fontSize = 34.sp, lineHeight = 40.sp), color = if (d.v < c.buffer) p.alert else p.ink)
             }
-            line.lineTo(size.width, lastY); area.lineTo(size.width, lastY); area.lineTo(size.width, size.height); area.close()
-            clipRect(right = size.width * reveal.value) {
-                drawPath(area, Brush.verticalGradient(listOf(p.accent.copy(alpha = 0.16f), p.accent.copy(alpha = 0f))))
-                drawPath(line, p.accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawCircle(if (c.low.second < c.buffer) p.alert else p.ink, radius = 3.5.dp.toPx(), center = Offset(x(c.low.first), y(c.low.second)))
+            Step("back", "Earlier", stops.any { it < sel }) { stops.lastOrNull { it < sel }?.let { pick(it) } }
+            Spacer(Modifier.width(S.s))
+            Step("chev", "Next day money moves", stops.any { it > sel }) { stops.firstOrNull { it > sel }?.let { pick(it) } }
+        }
+        Spacer(Modifier.height(S.s))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val dens = LocalDensity.current
+            val w = with(dens) { maxWidth.toPx() }
+            val g = remember(c, w, dens) { Graph(c, w, dens.density) }
+            val dotX by animateFloatAsState(g.x(sel), spring(0.8f, 900f), label = "day")
+            val dotY by animateFloatAsState(g.y(d.v), spring(0.8f, 900f), label = "balance")
+            Canvas(
+                Modifier.fillMaxWidth().height(188.dp)
+                    .semantics {
+                        contentDescription = "Your bank balance, day by day"
+                        stateDescription = "${d.name}, ${d.text}"
+                        progressBarRangeInfo = ProgressBarRangeInfo(sel.toFloat(), -1f..last.toFloat(), last)
+                        setProgress { pick(it.roundToInt()); true }
+                    }
+                    .pointerInput(g) { detectTapGestures { pick(g.dayAt(it.x)) } }
+                    // sideways only, so scrolling the page over the graph still scrolls the page
+                    .pointerInput(g) { detectHorizontalDragGestures(onDragStart = { pick(g.dayAt(it.x)) }) { ch, _ -> ch.consume(); pick(g.dayAt(ch.position.x)) } },
+            ) {
+                val dp = density
+                fun words(t: String, x: Float, y: Float, color: Color, align: Float = 0.5f) {
+                    val m = measurer.measure(t, label.copy(color = color))
+                    drawText(m, topLeft = Offset((x - m.size.width * align).coerceIn(0f, (size.width - m.size.width).coerceAtLeast(0f)), y))
+                }
+                val dash = PathEffect.dashPathEffect(floatArrayOf(3 * dp, 4 * dp))
+                for ((i, _) in c.paydays) drawLine(p.line2, Offset(g.x(i), g.top - 14 * dp), Offset(g.x(i), g.base), strokeWidth = dp, pathEffect = dash)
+                drawLine(p.line2, Offset(g.x(-1), g.base), Offset(g.right, g.base), strokeWidth = dp)
+                clipRect(right = size.width * reveal.value) {
+                    drawPath(g.area, Brush.verticalGradient(listOf(p.accent.copy(alpha = 0.30f), p.accent.copy(alpha = 0.03f)), startY = g.top, endY = g.base))
+                    drawPath(g.line, p.accent, style = Stroke(width = 2.5f * dp, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    // a filled dot where money comes in, a hollow one where it goes out
+                    for (i in stops) if (i >= 0) {
+                        val o = Offset(g.x(i), g.y(c.days[i].v))
+                        val up = c.days[i].v > (if (i == 0) c.now.v else c.days[i - 1].v)
+                        drawCircle(if (up) p.sheet else p.accent, 6 * dp, o)
+                        drawCircle(if (up) p.accent else p.sheet, if (up) 4.5f * dp else 4 * dp, o)
+                    }
+                }
+                val lowY = g.y(c.days[c.low.coerceIn(0, last)].v)
+                val under = g.base - lowY >= 26 * dp
+                words("Lowest ${c.lowText}", g.x(c.low), if (under) lowY + 7 * dp else lowY - 26 * dp, if (c.days[c.low.coerceIn(0, last)].v < c.buffer) p.alert else p.ink)
+                words("Now", 0f, g.base + 6 * dp, p.ink3, 0f)
+                words(c.end, size.width, g.base + 6 * dp, p.ink3, 1f)
+                for ((i, day) in c.paydays) {
+                    words("Payday", g.x(i), 0f, p.ink2)
+                    if (g.x(i) > 72 * dp && g.x(i) < size.width - 84 * dp) words(day, g.x(i), g.base + 6 * dp, p.ink3)
+                }
+                // the day you're on
+                drawLine(p.ink, Offset(dotX, g.top - 14 * dp), Offset(dotX, dotY), strokeWidth = 1.5f * dp)
+                drawCircle(p.ink.copy(alpha = 0.14f), 13 * dp, Offset(dotX, dotY))
+                drawCircle(p.sheet, 8 * dp, Offset(dotX, dotY))
+                drawCircle(p.ink, 6 * dp, Offset(dotX, dotY))
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text("Lowest ${c.lowText} on ${c.lowDay}", style = Type.small, color = p.ink3)
+        Spacer(Modifier.height(S.s))
+        androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = p.line)
+        Column(Modifier.fillMaxWidth().animateContentSize(Springs.move()).heightIn(min = 66.dp).padding(top = S.s)) {
+            d.items.forEach { m ->
+                val row = Modifier.fillMaxWidth().then(if (m.card != null) Modifier.pressable { go("cards:${m.card}") } else Modifier).padding(vertical = 9.dp)
+                Row(row, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (m.into) p.accent else p.ink3))
+                    Spacer(Modifier.width(S.m))
+                    Text(m.title, style = Type.body, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(S.s))
+                    Text(m.text, style = Type.amount, color = if (m.into) p.accent else p.ink)
+                }
+            }
+            if (d.note.isNotEmpty()) Text(d.note, style = Type.small, color = p.ink2)
+            if (sel < 0) Text("Slide along the graph to see any day.", style = Type.small, color = p.ink3, modifier = Modifier.padding(top = S.xs))
+        }
+    }
+}
+
+/** A round arrow button beside the graph's figure. */
+@Composable
+private fun Step(icon: String, desc: String, enabled: Boolean, onClick: () -> Unit) {
+    val p = P
+    Box(Modifier.size(44.dp).pressable(enabled = enabled, onClick = onClick).semantics { contentDescription = desc }.clip(CircleShape).border(1.dp, p.line2, CircleShape),
+        contentAlignment = Alignment.Center) { Icon(icon, size = 18.dp, color = if (enabled) p.ink else p.line2, stroke = 2f) }
+}
+
+/** Where everything on the graph goes: "now" at the left edge, then the days evenly; the line steps with soft corners. */
+private class Graph(private val c: Chart, w: Float, private val dp: Float) {
+    val top = 34 * dp
+    val base = 164 * dp
+    val right = w - 8 * dp
+    private val x0 = 8 * dp
+    private val x1 = 26 * dp
+    private val n = (c.days.size - 1).coerceAtLeast(1)
+    private val hi = maxOf(c.now.v, c.days.maxOfOrNull { it.v } ?: 0.0, 1.0)
+    private val lo = minOf(0.0, c.now.v, c.days.minOfOrNull { it.v } ?: 0.0)
+    private val moves = c.days.indices.filter { c.days[it].items.isNotEmpty() }
+    fun x(d: Int): Float = if (d < 0) x0 else x1 + d.toFloat() / n * (right - x1)
+    fun y(v: Double): Float = base - ((v - lo) / (hi - lo)).toFloat() * (base - top)
+    /** The day under a finger. A day when money moves pulls it in a little. */
+    fun dayAt(px: Float): Int {
+        if (px < (x0 + x1) / 2) return -1
+        val near = moves.minByOrNull { abs(x(it) - px) }
+        if (near != null && abs(x(near) - px) < 9 * dp) return near
+        return ((px - x1) / (right - x1) * n).roundToInt().coerceIn(0, c.days.lastIndex)
+    }
+    val line = Path()
+    val area = Path()
+    init {
+        var px = x0; var py = y(c.now.v)
+        line.moveTo(px, py)
+        moves.forEachIndexed { i, d ->
+            val nx = x(d); val ny = y(c.days[d].v); val after = if (i < moves.lastIndex) x(moves[i + 1]) else right
+            val r = minOf(6 * dp, abs(ny - py) / 2, minOf((nx - px) / 2, (after - nx) / 2)).coerceAtLeast(0f)
+            val s = if (ny >= py) 1f else -1f
+            line.lineTo(nx - r, py); line.quadraticTo(nx, py, nx, py + s * r)
+            line.lineTo(nx, ny - s * r); line.quadraticTo(nx, ny, nx + r, ny)
+            px = nx; py = ny
+        }
+        line.lineTo(right, py)
+        area.addPath(line); area.lineTo(right, base); area.lineTo(x0, base); area.close()
     }
 }
 
