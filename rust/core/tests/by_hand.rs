@@ -763,6 +763,31 @@ fn a_confirmation_email_never_takes_a_payment_off_a_card() {
     near(owed(&e, "test-one"), 8000.0, 0.5, "the email says the other card"); e.assign_payment("pay-1", "test-one"); near(owed(&e, "test-one"), 750.0, 0.5, "your pick wins over it");
 }
 
+/// Someone paying you back doesn't turn their spending into yours: the card still shows your own part, and what they
+/// paid is kept for its bill, so what's yours to spend is the same before and after.
+#[test]
+fn being_paid_back_leaves_your_part_of_a_card_alone() {
+    let mut e = make(); e.notes.clear(); at(&mut e, "2026-12-27");      // (without the demo's own shared spending)
+    let [_, dec, _] = three(&e);
+    assert_eq!(e.add_card("Test One", "Heron", "4210", "Visa", 21, 20, "", false, None), "");
+    let card = e.members_of("test-one")[0].clone(); let spend = e.tx.iter().find(|t| t.out() && !e.is_bank(t)).unwrap().clone();
+    let day = |s: &str| time::parse_iso(s).unwrap() + 12 * 3_600_000;
+    // ₹8,000 on the bill of the 21st: ₹900 of it yours, the rest a friend's
+    for (id, amt) in [("mine", 900.0), ("theirs", 7100.0)] { let mut t = spend.clone(); t.id = id.into(); t.account = card.clone(); t.ts = day("2026-12-10"); t.amt = amt; e.tx.push(t); }
+    let mark = |e: &mut Engine, id: &str, other: bool, back: bool| { e.notes_ok = true; e.notes.insert(id.into(), money_core::shape::Note { for_someone_else: other, paid_back: back, ..Default::default() }); e.resolve_payments(); };
+    mark(&mut e, "theirs", true, false);
+    let row = |e: &Engine| { let b = card_row(e, &dec, "test-one"); (b.total, b.amt, b.back, b.repaid) };
+    assert_eq!(row(&e), (8000.0, 900.0, 7100.0, 0.0));
+    let (yours, pool) = (e.month_plan(&dec).spend, e.forecast(&e.all_cards()).unwrap().pool); near(yours, pool, 0.5, "the same sum");
+    // they pay ₹2,000 of it into your bank
+    let mut t = e.tx.iter().find(|t| e.is_bank(t) && t.dir == "in").unwrap().clone(); t.id = "back".into(); t.ts = day("2026-12-26"); t.amt = 2000.0; t.desc = "UPI from a friend".into(); t.raw = t.desc.clone(); t.cat = "Money in".into(); e.tx.push(t);
+    mark(&mut e, "back", false, true);
+    assert_eq!(row(&e), (8000.0, 900.0, 5100.0, 2000.0), "still ₹900 of yours");
+    let m = e.month_plan(&dec); near(m.spend, yours, 0.5, "yours to spend hasn't moved"); near(e.forecast(&e.all_cards()).unwrap().pool, m.spend, 0.5, "nor Safe to spend's month");
+    assert!(m.bank_lines(false).contains(&("Others paid you back".into(), "kept for Test One".into(), -2000.0)), "{:?}", m.bank_lines(false));
+    assert_eq!(card_row(&e, &dec, "test-one").lines(false).0.replace('\u{a0}', " "), "Bill of 21 Dec · due 10 Jan · ₹5,100 is coming back from others · others have paid you ₹2,000");
+}
+
 /// The bank balance is part of the plan, and Plan, Safe to spend and where you stand are the same sum.
 #[test]
 fn the_bank_balance_counts_in_the_plan() {
@@ -770,7 +795,7 @@ fn the_bank_balance_counts_in_the_plan() {
     let [nov, dec, _] = three(&e);
     let m = e.month_plan(&dec); let b = m.bank.clone().expect("the balance is set");
     near(b.now, e.bank_balance().unwrap().bal, 0.01, "your balance, as it is");
-    near(b.adds, b.now - b.to_go, 0.01, "less what still has to go");
+    near(b.adds, b.now - b.to_go - b.held, 0.01, "less what still has to go");
     near(m.spend, m.amt + b.adds - m.family - m.sip - m.ef - m.fixed_total - m.cards_total, 0.01, "yours to spend");
     let l = m.bank_lines(false); assert_eq!(l[0], ("Money in bank".into(), "your balance now".into(), b.now));
     // ₹1,000 less spent, from the bank or on a card: Plan has ₹1,000 more, and so has Safe to spend's month

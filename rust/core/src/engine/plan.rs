@@ -20,11 +20,12 @@ pub struct Salary { pub amt: f64, pub credited: Option<Ms>, pub bank: Option<Str
 pub struct Split { pub amt: f64, pub savings: f64, pub ef: f64, pub family: f64, pub spend: f64, pub cap: f64, pub ef_saved: f64, pub ef_full: bool,
     pub ef_rule: f64, pub ef_take: f64, pub sav_take: f64 }
 /// What one card takes from a salary: everything spent on it before that salary came in, whatever its due date.
-/// `amt` is what the salary pays (what's coming back from others is off it), `left` what's still to pay. When part of it
+/// `amt` is your own part of it: what you spent for someone else is off it, whether it's still coming back (`back`) or
+/// they've paid you already (`repaid`: it's in your bank, set aside for this card). `left` is what's still to pay. When part of it
 /// is on a later bill, `later` is that part, due on `later_due`. `by` is the day the salary came in, once it has.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardBill { pub key: String, pub name: String, pub total: f64, pub left: f64, pub due: Ms, pub stmt: Ms, pub billed: bool, pub back: f64, pub amt: f64, pub paid: bool,
-    pub later: f64, pub later_due: Ms, pub by: Option<Ms> }
+    pub later: f64, pub later_due: Ms, pub by: Option<Ms>, pub repaid: f64 }
 impl CardBill {
     /// Plan's line under the card's name, and (under its amount) the whole sum when the salary pays only part of it:
     /// "Spent so far · bills 21 Dec · due 10 Jan · ₹900 is coming back from others" and "of ₹900" (the spaces in
@@ -44,6 +45,7 @@ impl CardBill {
         if self.by.is_none() && self.paid && self.total >= 0.5 { line += "\u{a0}· paid"; }
         if self.by.is_some() && !self.paid && self.total - self.left >= 0.5 { line += &format!("\u{a0}· {} paid", m(self.total - self.left)); }
         if self.back >= 0.5 { line += &format!("\u{a0}· {} is coming back from others", m(self.back)); }
+        if self.repaid >= 0.5 { line += &format!("\u{a0}· others have paid you {}", m(self.repaid)); }
         let of = if self.total >= 0.5 && (self.total - self.amt).abs() >= 0.5 { format!("of {}", m(self.total)) } else { String::new() };
         (line, of)
     }
@@ -51,7 +53,9 @@ impl CardBill {
 /// The money already in your bank that a salary adds to. Before the salary comes in: your balance now, less what still
 /// has to leave before payday. After: what was there when it came in.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct InBank { pub now: f64, pub to_go: f64, pub to_go_names: Vec<String>, pub adds: f64, pub came: bool }
+pub struct InBank { pub now: f64, pub to_go: f64, pub to_go_names: Vec<String>, pub adds: f64, pub came: bool,
+    /// what others have paid you back for spending still on your cards, and the cards it's for: it goes to those bills
+    pub held: f64, pub held_for: Vec<String> }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanDef { pub sal: f64, pub family: f64, pub sip: f64, pub ef: f64 }
 #[derive(Clone, Debug, PartialEq)]
@@ -65,9 +69,11 @@ impl MonthPlan {
     /// The bank's lines on Plan: (title, detail, amount), for the phone and the website.
     pub fn bank_lines(&self, hide: bool) -> Vec<(String, String, f64)> {
         let Some(b) = &self.bank else { return vec![] };
-        if b.came { return vec![("In the bank before it came in".into(), format!("{} is there now", if hide { "••••".to_string() } else { crate::fmt::money(b.now) }), b.adds)]; }
+        let held = (b.held >= 0.5).then(|| ("Others paid you back".to_string(), format!("kept for {}", crate::fmt::and_list(&b.held_for)), -b.held));
+        if b.came { let mut v = vec![("In the bank before it came in".to_string(), format!("{} is there now", if hide { "••••".to_string() } else { crate::fmt::money(b.now) }), b.adds + b.held)]; v.extend(held); return v; }
         let mut v = vec![("Money in bank".to_string(), "your balance now".to_string(), b.now)];
         if b.to_go >= 0.5 { v.push((format!("Still to go before {}", time::fmt(self.cyc.p0)), crate::fmt::and_list(&b.to_go_names), -b.to_go)); }
+        v.extend(held);
         v
     }
     /// The line over (or in place of) the card bills: which spending this salary pays.
@@ -339,6 +345,7 @@ impl Engine {
         let states = self.all_cards();
         let back = self.owed_back(&states).parts;
         let since = self.money_from(cyc);
+        let banked = self.bank_balance().is_some();
         let mut out = vec![];
         for st in &states {
             let g = &st.key; let c = st.c; let cfg = &self.groups[g];
@@ -366,12 +373,17 @@ impl Engine {
             let owed_back: f64 = back.iter().filter(|p| p.card == *g).map(|p| p.amt).sum();
             let back_new = to.map(|t| others(t).min(newer)).unwrap_or(0.0).min(owed_back);
             let b = from.map(|t| others(t).min(owed_back)).unwrap_or(owed_back - back_new).min(left);
+            // and what they've already paid you for it: it's in your bank, for this bill, not yours to find again
+            let all_others = st.others_billed + st.others_unbilled;
+            let all_new = to.map(|t| others(t).min(newer)).unwrap_or(0.0).min(all_others);
+            let gross = from.map(|t| others(t).min(all_others)).unwrap_or(all_others - all_new).min(left);
+            let repaid = if banked { (gross - b).max(0.0) } else { 0.0 };
 
             let first = cfg.first_stmt.as_deref().and_then(parse_iso).filter(|f| *f > c.next_stmt);
             let (nstmt, ndue) = match first { Some(f) => (f, add_days(f, cfg.due_after)), None => match emi.first().filter(|_| on_next < 0.5) {
                 Some(t) => { let x = cycle_for(cfg, sod(t.ts)); (x.next_stmt, x.next_due) } None => (c.next_stmt, c.next_due) } };
             let total = left + emis + paid;
-            let mut row = CardBill { key: g.clone(), name: self.card_short(g), total, left: left + emis, back: b, amt: total - b, paid: total >= 0.5 && left + emis < 0.5,
+            let mut row = CardBill { key: g.clone(), name: self.card_short(g), total, left: left + emis, back: b, repaid, amt: total - b - repaid, paid: total >= 0.5 && left + emis < 0.5,
                 due: ndue, stmt: nstmt, billed: false, by: if is_live { to } else { None }, ..Default::default() };
             if on_bill >= 0.5 {
                 row.billed = true; row.stmt = c.stmt; row.due = c.due;
@@ -392,6 +404,8 @@ impl Engine {
     fn in_bank(&self, m: &MonthPlan) -> Option<InBank> {
         let bal = self.bank_balance()?.bal;
         let live = self.live_salary(); let cyc = &m.cyc;
+        let for_cards: Vec<&CardBill> = m.cards.iter().filter(|c| c.repaid >= 0.5).collect();
+        let (held, held_for): (f64, Vec<String>) = (for_cards.iter().map(|c| c.repaid).sum(), for_cards.iter().map(|c| c.name.clone()).collect());
         if cyc.p0 == live.p0 {
             // back to the moment before it came in: today's balance without what has moved since
             let from = self.money_from(cyc);
@@ -400,7 +414,10 @@ impl Engine {
             // the split's transfers made in the days before payday are this salary's too
             let ahead: f64 = bank.iter().filter(|t| t.t.ts >= cyc.p0 - 5 * D && t.t.ts < from && t.t.out() && self.planned_tx.get(&t.t.id).map(|n| *n == self.family_item() || n == "SIP" || n == "Emergency fund").unwrap_or(false)).map(|t| t.t.amt).sum();
             let adds = bal - moved + ahead - if m.sal.in_balance { m.sal.amt } else { 0.0 };
-            return Some(InBank { now: bal, adds, came: true, ..Default::default() });
+            // only what they paid before it came in is part of that; money since then isn't counted in the first place
+            let early: f64 = self.bank_tx().iter().filter(|t| t.t.ts < from && t.t.dir == "in" && (self.paid_back(&t.t.id) || (t.man && t.t.cat == "Paid back"))).map(|t| t.t.amt).sum();
+            let held = held.min(early);
+            return Some(InBank { now: bal, adds: adds - held, came: true, held, held_for, ..Default::default() });
         }
         if cyc.p0 != self.next_cycle(&live).p0 { return None; }
         let sal = self.salary_for(&live);
@@ -416,7 +433,7 @@ impl Engine {
         let cards: f64 = if self.hands_over(&live) { 0.0 } else { self.card_bills_for(&live).iter().map(|c| (c.left - c.back).max(0.0)).sum() };
         if cards >= 0.5 { go.push((format!("card bills from the {} salary", time::fmt(live.p0)), cards)); }
         let to_go: f64 = go.iter().map(|x| x.1).sum();
-        Some(InBank { now: bal, to_go, to_go_names: go.into_iter().map(|x| x.0).collect(), adds: bal - to_go, came: false })
+        Some(InBank { now: bal, to_go, to_go_names: go.into_iter().map(|x| x.0).collect(), adds: bal - to_go - held, came: false, held, held_for })
     }
     /// What a month's split still has to take out of your account.
     pub fn still_to_set_aside(&self, mp: &MonthPlan) -> Vec<SetAside> {

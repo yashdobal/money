@@ -349,7 +349,8 @@ mod tests {
         assert_eq!(load_fixture(&fixture(), AT + 4 * 86_400_000), r#"{"ok":true}"#);   // 8 December: November's still has card bills to pay
         let p8 = get("plan", json!({}))["planner"].clone();
         assert_eq!(p8["views"], json!([{ "value": "cur", "label": "This month · 30 Nov" }, { "value": "next", "label": "Next · 31 Dec" }]));
-        assert_eq!(p8["bank"], json!([{ "title": "In the bank before it came in", "detail": "₹46,931 is there now", "text": "₹5,220", "out": false }]));
+        assert_eq!(p8["bank"], json!([{ "title": "In the bank before it came in", "detail": "₹46,931 is there now", "text": "₹5,220", "out": false },
+            { "title": "Others paid you back", "detail": "kept for Lotus Orbit", "text": "−₹1,250", "out": true }]));
         assert_eq!(load_fixture(&fixture(), AT + 23 * 86_400_000), r#"{"ok":true}"#);  // 27 December: nearly payday
         let v = |v: &str| get("plan", json!({ "view": v }))["planner"].clone();
         let p = v("");
@@ -359,8 +360,9 @@ mod tests {
         let line = |p: &Value, c: &str| p["cards"].as_array().unwrap().iter().find(|x| x["title"] == c).unwrap()["detail"].as_str().unwrap().replace('\u{a0}', " ");
         assert_eq!(line(&v("next"), "Harbour Miles"), "₹18,450 due 1 Dec · ₹12,070 more due 31 Dec");
         assert_eq!(v("next")["cardsNote"], "Everything on your cards today, whatever its due date.");
-        assert_eq!(v("next")["bank"], json!([{ "title": "Money in bank", "detail": "your balance now", "text": "₹46,931", "out": false }, { "title": "Still to go before 31 Dec", "detail": "SIP", "text": "−₹8,510", "out": true }]));
-        assert_eq!((v("next")["left"].as_str(), v("next")["yours"]["text"].as_str()), (Some("₹1,23,021"), Some("₹40,088")));
+        assert_eq!(v("next")["bank"], json!([{ "title": "Money in bank", "detail": "your balance now", "text": "₹46,931", "out": false }, { "title": "Still to go before 31 Dec", "detail": "SIP", "text": "−₹8,510", "out": true },
+            { "title": "Others paid you back", "detail": "kept for Lotus Orbit", "text": "−₹1,250", "out": true }]));
+        assert_eq!((v("next")["left"].as_str(), v("next")["yours"]["text"].as_str()), (Some("₹1,21,771"), Some("₹40,088")));
         // and January's has none yet
         assert_eq!((v("after")["cards"].clone(), v("after")["bank"].clone()), (json!([]), json!([])));
         assert_eq!(v("after")["cardsNote"], "No card bills yet. What you spend on cards after 31 Dec is paid from this salary.");
