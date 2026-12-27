@@ -95,7 +95,7 @@ fn planner(e: &Engine) -> Value {
         "salary": slider("sal", "Salary", "ink"),
         "fixed": fixed, "left": if mp.fixed.is_empty() && !banked { Value::Null } else { Value::from(amt(pot - mp.fixed_total)) },
         // your bank balance, part of what this salary's plan shares out
-        "bank": mp.bank_lines().into_iter().map(|(t, d, v)| json!({ "title": t, "detail": d, "text": amt(v), "out": v < 0.0 })).collect::<Vec<_>>(),
+        "bank": mp.bank_lines(false).into_iter().map(|(t, d, v)| json!({ "title": t, "detail": d, "text": amt(v), "out": v < 0.0 })).collect::<Vec<_>>(),
         "sliders": [slider("family", &fam, "family"), slider("sip", "SIP", "sip"), slider("ef", "Emergency fund", "ef")],
         "cards": cards, "cardsTotal": amt(-mp.cards_total), "cardsNote": if mp.cards.is_empty() { String::new() } else { mp.cards_note(prev) },
         "yours": { "text": amt(mp.spend), "over": mp.spend < 0.0, "sub": yours_sub, "parts": parts },

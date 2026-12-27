@@ -63,9 +63,9 @@ impl MonthPlan {
     /// The salary less its split and fixed payments, before card bills and the bank balance.
     pub fn after_split(&self) -> f64 { self.amt - self.family - self.sip - self.ef - self.fixed_total }
     /// The bank's lines on Plan: (title, detail, amount), for the phone and the website.
-    pub fn bank_lines(&self) -> Vec<(String, String, f64)> {
+    pub fn bank_lines(&self, hide: bool) -> Vec<(String, String, f64)> {
         let Some(b) = &self.bank else { return vec![] };
-        if b.came { return vec![("In the bank before it came in".into(), "what you had left over".into(), b.adds)]; }
+        if b.came { return vec![("In the bank before it came in".into(), format!("{} is there now", if hide { "••••".to_string() } else { crate::fmt::money(b.now) }), b.adds)]; }
         let mut v = vec![("Money in bank".to_string(), "your balance now".to_string(), b.now)];
         if b.to_go >= 0.5 { v.push((format!("Still to go before {}", time::fmt(self.cyc.p0)), crate::fmt::and_list(&b.to_go_names), -b.to_go)); }
         v

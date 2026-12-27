@@ -730,7 +730,7 @@ fn the_bank_balance_counts_in_the_plan() {
     near(b.now, e.bank_balance().unwrap().bal, 0.01, "your balance, as it is");
     near(b.adds, b.now - b.to_go, 0.01, "less what still has to go");
     near(m.spend, m.amt + b.adds - m.family - m.sip - m.ef - m.fixed_total - m.cards_total, 0.01, "yours to spend");
-    let l = m.bank_lines(); assert_eq!(l[0], ("Money in bank".into(), "your balance now".into(), b.now));
+    let l = m.bank_lines(false); assert_eq!(l[0], ("Money in bank".into(), "your balance now".into(), b.now));
     // ₹1,000 less spent, from the bank or on a card: Plan has ₹1,000 more, and so has Safe to spend's month
     let pool = |e: &Engine| e.forecast(&e.all_cards()).unwrap().pool;
     let (y0, p0) = (m.spend, pool(&e)); near(y0, p0, 0.5, "the same sum");

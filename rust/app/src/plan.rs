@@ -116,7 +116,7 @@ fn Planner() -> Element {
             p { class: "pl-note", "{note}" }
             {one(sliders[0].0, sliders[0].1.clone(), sliders[0].2)}
             // your bank balance counts too: what you don't spend before payday adds to it
-            for (k, (t, d, v)) in mp.bank_lines().into_iter().enumerate() {
+            for (k, (t, d, v)) in mp.bank_lines(hidden).into_iter().enumerate() {
                 div { key: "b{k}", class: "fixed",
                     i { class: "sw", style: if v < 0.0 { "background:var(--ink3)" } else { "background:var(--n-yours)" } }
                     div { class: "grow", div { class: "sl-l", "{t}" } div { class: "sl-s", "{d}" } }

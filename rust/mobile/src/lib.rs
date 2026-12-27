@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(load_fixture(&fixture(), AT + 4 * 86_400_000), r#"{"ok":true}"#);   // 8 December: November's still has card bills to pay
         let p8 = get("plan", json!({}))["planner"].clone();
         assert_eq!(p8["views"], json!([{ "value": "cur", "label": "This month · 30 Nov" }, { "value": "next", "label": "Next · 31 Dec" }]));
-        assert_eq!(p8["bank"][0]["title"], "In the bank before it came in", "{}", p8["bank"]);
+        assert_eq!(p8["bank"], json!([{ "title": "In the bank before it came in", "detail": "₹46,931 is there now", "text": "₹5,220", "out": false }]));
         assert_eq!(load_fixture(&fixture(), AT + 23 * 86_400_000), r#"{"ok":true}"#);  // 27 December: nearly payday
         let v = |v: &str| get("plan", json!({ "view": v }))["planner"].clone();
         let p = v("");
