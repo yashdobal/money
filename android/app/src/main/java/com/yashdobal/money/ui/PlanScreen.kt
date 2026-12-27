@@ -161,7 +161,7 @@ private fun Planner(pl: JSONObject, a: PlanActions) {
             }
             Text(pl.str("cardsNote"), style = Type.small, color = p.ink2, modifier = Modifier.padding(bottom = S.s))
             // each card's line wraps (it can be long: the bill, its due day, what's coming back from others), and under a
-            // part-paid amount sits the whole bill, "of ₹3,316"
+            // part-paid amount sits the whole bill, "of ₹900"
             cards.forEach { c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = S.s), verticalAlignment = Alignment.Top) {
                     Box(Modifier.padding(top = 5.dp)) { Swatch(partColor(p, "card")) }

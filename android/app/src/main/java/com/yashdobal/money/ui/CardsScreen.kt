@@ -219,7 +219,7 @@ private fun AlertLine(name: String, whenText: String, button: String?, onOpen: (
 private fun UnmatchedPanel(list: List<Unmatched>, act: (String, JSONObject) -> Unit) {
     val p = P
     Panel(if (list.size == 1) "A card payment needs its card" else "${list.size} card payments need their card") {
-        Text("These left your bank like a card bill, but no confirmation email said which card. Pick one.", style = Type.small, color = p.ink2,
+        Text("These left your bank like a card bill, but Money can't tell which card. Pick one.", style = Type.small, color = p.ink2,
             modifier = Modifier.padding(start = S.l, end = S.l, top = S.l))
         list.forEachIndexed { i, u ->
             if (i > 0) Divider()

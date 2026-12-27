@@ -9,7 +9,12 @@ pub struct EffPayment { pub id: String, pub group: String, pub ts: Ms, pub amt: 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PayDetail { pub confirmed: bool, pub other: Option<String>, pub srcs: Vec<String>, pub saved: f64 }
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct PayInfo { pub by_tx: HashMap<String, Option<String>>, pub unresolved: Vec<Tx>, pub detail: HashMap<String, PayDetail>, pub candidates: HashSet<String> }
+pub struct PayInfo { pub by_tx: HashMap<String, Option<String>>, pub unresolved: Vec<Tx>, pub detail: HashMap<String, PayDetail>, pub candidates: HashSet<String>,
+    /// Payments whose email names a card number Money doesn't know, waiting for you to say which card: debit id → the number.
+    pub ask: HashMap<String, String> }
+
+/// pay_assign's word for a payment to a card that isn't in Money.
+pub const OTHER_CARD: &str = "other";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AccountBalance { pub key: String, pub name: String, pub full: String, pub set: bool, pub bal: f64, pub ob: f64, pub since: f64, pub inn: f64, pub out: f64,
@@ -38,7 +43,7 @@ impl Row {
     pub fn of(t: &Tx) -> Row { Row { t: t.clone(), ..Default::default() } }
 }
 
-struct Conf { group: String, amt: f64, ts: Ms, srcs: Vec<String>, last4: String, tx: Option<Tx> }
+struct Conf { group: String, amt: f64, ts: Ms, srcs: Vec<String>, last4: String, issuer: String, tx: Option<Tx> }
 
 pub fn pay_re() -> &'static Regex {
     static R: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
@@ -189,7 +194,7 @@ impl Engine {
             if let Some(dup) = confs.iter_mut().find(|c| c.group == g && !c.srcs.contains(&e.src) && (c.amt - e.amt).abs() <= 1.0 && (c.ts - e.ts).abs() <= 3 * D) {
                 dup.srcs.push(e.src.clone()); continue;
             }
-            confs.push(Conf { group: g, amt: e.amt, ts: e.ts, srcs: vec![e.src.clone()], last4: e.last4.clone(), tx: None });
+            confs.push(Conf { group: g, amt: e.amt, ts: e.ts, srcs: vec![e.src.clone()], last4: e.last4.clone(), issuer: e.issuer.clone(), tx: None });
         }
         let mut taken: HashSet<String> = HashSet::new();
         let debits: Vec<&Tx> = self.tx.iter().filter(|t| self.is_bank(t) && t.out() && !self.self_tx.contains(&t.id)).collect();
@@ -219,8 +224,37 @@ impl Engine {
         let mut detail: HashMap<String, PayDetail> = HashMap::new();
         self.eff_payments = vec![];
 
-        for c in self.confirmations(true) {
+        let mut ask: HashMap<String, String> = HashMap::new();
+        let mut confs = self.confirmations(true);
+        // what you picked for a payment wins over its email; and a number you've matched once is that card's from then on
+        let pick = |t: &Option<Tx>| t.as_ref().and_then(|t| self.pay_assign.get(&t.id)).map(sv).filter(|v| v != "none").map(|v| if v == OTHER_CARD { v } else { self.to_group(&v).unwrap_or_default() }).filter(|v| !v.is_empty());
+        let mut numbers: HashMap<String, String> = HashMap::new();
+        for c in &confs { if c.group.starts_with("other:") { if let Some(g) = pick(&c.tx) { numbers.insert(c.last4.clone(), g); } } }
+        for c in confs.iter_mut() {
+            let known = !c.group.starts_with("other:");
+            if let Some(g) = pick(&c.tx).or_else(|| if known { None } else { numbers.get(&c.last4).cloned() }) { c.group = if g == OTHER_CARD { format!("other:{}", c.last4) } else { g }; }
+        }
+        confs.sort_by_key(|c| c.group.starts_with("other:"));      // the ones that say which card first (each in its own order)
+        for mut c in confs {
             let t = c.tx.clone();
+            // the bank's own email and CRED's for the same payment can name two numbers: the debit belongs to the one counted
+            if let (true, Some(d)) = (c.group.starts_with("other:"), t.as_ref()) {
+                if let Some(q) = self.eff_payments.iter_mut().find(|q| q.tx_id.is_none() && q.kind == "confirmed" && (q.amt - c.amt).abs() <= 1.0 && (q.ts - c.ts).abs() <= 3 * D) {
+                    q.tx_id = Some(d.id.clone()); q.debit = Some(d.amt); q.ts = d.ts;
+                    let g = q.group.clone();
+                    by_tx.insert(d.id.clone(), Some(g)); by_tx_order.push(d.id.clone()); detail.insert(d.id.clone(), PayDetail { confirmed: true, other: None, srcs: c.srcs.clone(), saved: (c.amt - d.amt).max(0.0) });
+                    continue;
+                }
+            }
+            if let (true, Some(d), false) = (c.group.starts_with("other:"), t.as_ref(), numbers.contains_key(&c.last4)) {
+                // an email naming a number Money doesn't know (a reissued card, an add-on, a RuPay twin): it mustn't take
+                // the payment off your card. With one card from that bank and a payment its bill has room for, it's that
+                // one; if it could be, you're asked. (Otherwise it's a card that isn't in Money.)
+                let mine: Vec<String> = self.open_groups(Some(c.ts)).into_iter().filter(|g| !c.issuer.is_empty() && self.groups[g].issuer.eq_ignore_ascii_case(&c.issuer)).collect();
+                let room = |g: &String| { let s = self.group_state(g, now); d.ts > s.c.stmt && c.amt <= s.billed_left + 10.0 };
+                if mine.len() == 1 && room(&mine[0]) { c.group = mine[0].clone(); }
+                else if !mine.is_empty() && d.ts > self.now() - 45 * D { ask.insert(d.id.clone(), c.last4.clone()); unresolved.push(d.clone()); continue; }
+            }
             if !self.groups.contains_key(&c.group) {
                 if let Some(t) = t { by_tx.insert(t.id.clone(), None); by_tx_order.push(t.id.clone()); detail.insert(t.id.clone(), PayDetail { confirmed: true, other: Some(c.last4.clone()), srcs: c.srcs.clone(), saved: 0.0 }); }
                 continue;
@@ -236,9 +270,13 @@ impl Engine {
         // Pay, PhonePe, a UPI ID that doesn't say "card"): its statement total, from the statement date
         // to a week after the due date
         let bill_hits = self.bill_amount_matches(&by_tx);
-        let mut cands: Vec<Tx> = self.tx.iter().filter(|t| !by_tx.contains_key(&t.id) && (self.looks_like_card_payment(t) || bill_hits.contains_key(&t.id))).cloned().collect();
+        let mut cands: Vec<Tx> = self.tx.iter().filter(|t| !by_tx.contains_key(&t.id) && !ask.contains_key(&t.id) && (self.looks_like_card_payment(t) || bill_hits.contains_key(&t.id))).cloned().collect();
         cands.sort_by_key(|t| t.ts);
         for t in cands {
+            if self.pay_assign.get(&t.id).and_then(|v| v.as_str()) == Some(OTHER_CARD) {
+                by_tx.insert(t.id.clone(), None); by_tx_order.push(t.id.clone()); detail.insert(t.id.clone(), PayDetail { confirmed: false, other: Some(String::new()), srcs: vec![], saved: 0.0 });
+                continue;
+            }
             let text = text_of(&t);
             let mut g = self.pay_assign.get(&t.id).map(sv).and_then(|v| self.to_group(&v));
             if g.is_none() { g = bill_hits.get(&t.id).cloned(); }
@@ -285,7 +323,7 @@ impl Engine {
         for m in mine { if !used.contains(&m.id) { self.eff_payments.push(m); } }
         let mut candidates: HashSet<String> = by_tx.keys().cloned().collect();
         candidates.extend(unresolved.iter().map(|t| t.id.clone()));
-        self.pay_info = PayInfo { by_tx, unresolved, detail, candidates };
+        self.pay_info = PayInfo { by_tx, unresolved, detail, candidates, ask };
 
         // money you logged as moved to a goal shouldn't also count as spending
         self.contrib_tx = HashSet::new();

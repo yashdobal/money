@@ -29,14 +29,15 @@ pub fn Cards() -> Element {
     let unmatched = rsx! {
             if n_un > 0 {
                 Panel { title: if n_un == 1 { "A card payment needs its card".to_string() } else { format!("{} card payments need their card", n_un) }, i: 0,
-                    Note { "These left your bank like a card bill, but no confirmation email said which card. Pick one." }
+                    Note { "These left your bank like a card bill, but Money can't tell which card. Pick one." }
                     for t in un.iter().rev().take(5).rev().cloned() {
                         div { key: "{t.id}", style: "margin-top:8px",
-                            div { class: "rows", Row { icon: rsx! { CatIc { cat: "Card payment" } }, title: t.desc.clone(), detail: format!("{} {}", time::fmt(t.ts), time::year(t.ts)), value: exact_s(t.amt, "") } }
+                            div { class: "rows", Row { icon: rsx! { CatIc { cat: "Card payment" } }, title: t.desc.clone(), detail: format!("{} {}{}", time::fmt(t.ts), time::year(t.ts), eng(|e| e.pay_info.ask.get(&t.id).cloned()).map(|n| format!(" · its email says card ·{}", n)).unwrap_or_default()), value: exact_s(t.amt, "") } }
                             div { class: "chips", style: "margin-top:8px",
                                 for (k, name) in eng(|e| e.open_groups(Some(t.ts)).into_iter().map(|k| (k.clone(), e.card_short(&k))).collect::<Vec<_>>()) {
                                     Chip { key: "{k}", small: true, label: name.clone(), onclick: { let (id, k, name) = (t.id.clone(), k.clone(), name.clone()); move |_| { act(|e| e.assign_payment(&id, &k)); toast(format!("Matched to {}", name), ""); } } }
                                 }
+                                if eng(|e| e.pay_info.ask.contains_key(&t.id)) { Chip { small: true, label: "A card not in Money", onclick: { let id = t.id.clone(); move |_| { act(|e| e.assign_payment(&id, "other")); toast("Marked as a card that isn't in Money", ""); } } } }
                                 Chip { small: true, dashed: true, label: "Not a card payment", onclick: { let id = t.id.clone(); move |_| { act(|e| e.assign_payment(&id, "none")); toast("Marked as not a card payment", ""); } } }
                             }
                         }

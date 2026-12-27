@@ -59,7 +59,7 @@ fn acct_short(e: &Engine, x: &Tx) -> String {
 fn flags(e: &Engine, x: &Tx, extra: String) -> (Option<String>, Vec<String>) {
     let paid = if x.t.cat == "Card payment" {
         Some(match (&x.pay_other, &x.pay_card) {
-            (Some(o), _) => format!("card ·{} (not tracked)", o),
+            (Some(o), _) => if o.is_empty() { "a card not in Money".to_string() } else { format!("card ·{} (not tracked)", o) },
             (None, Some(c)) => format!("paid {}{}", e.card_short(c), if x.pay_confirmed { ", confirmed" } else { "" }),
             _ => "which card?".into(),
         })

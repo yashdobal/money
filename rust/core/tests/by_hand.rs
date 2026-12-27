@@ -721,6 +721,48 @@ fn a_salary_pays_for_spending_before_it_whatever_the_due_date() {
     assert_eq!(e.plan_view_auto(), "next");
 }
 
+/// A payment stays on its card when its confirmation email comes late and names a number Money doesn't know; when it
+/// can't tell, it asks; and what you pick wins, and is remembered for that number.
+#[test]
+fn a_confirmation_email_never_takes_a_payment_off_a_card() {
+    let owed = |e: &Engine, k: &str| e.all_cards().into_iter().find(|c| c.key == k).unwrap().owed;
+    let base = make(); let day = |s: &str| time::parse_iso(s).unwrap() + 12 * 3_600_000;
+    let bank = base.tx.iter().find(|t| base.is_bank(t) && t.out()).unwrap().clone();
+    // one Heron card: ₹8,000 on the bill of the 21st, ₹7,250 paid from the bank on the 23rd, so ₹750 is left
+    let start = |cards: &[&str]| {
+        let mut e = make(); at(&mut e, "2026-12-27");
+        for (i, n) in cards.iter().enumerate() { assert_eq!(e.add_card(n, "Heron", &format!("421{}", i), "Visa", 21, 20, "", false, None), ""); }
+        assert_eq!(e.add_manual("Flights", "8000", "Travel", "2026-12-10", "test-one", ""), "");
+        e.pay_text.clear();      // the demo's own bank names: a debit's text is read by the cards' banks instead
+        let mut t = bank.clone(); t.id = "pay-1".into(); t.ts = day("2026-12-23"); t.amt = 7250.0; t.desc = "Heron credit card payment".into(); t.raw = t.desc.clone(); e.tx.push(t);
+        e.resolve_payments(); e
+    };
+    let mail = |e: &mut Engine, id: &str, src: &str, last4: &str, pay: &str, amt: f64| {
+        let mut x = e.events[0].clone(); x.id = id.into(); x.typ = "payment".into(); x.src = src.into(); x.issuer = "Heron".into(); x.last4 = last4.into(); x.amt = amt; x.ts = day(pay) + 3_600_000;
+        e.events.push(x); e.resolve_payments();
+    };
+    let mut e = start(&["Test One"]);
+    near(owed(&e, "test-one"), 750.0, 0.5, "before any email");
+    mail(&mut e, "m1", "Heron", "9999", "2026-12-23", 7250.0);
+    near(owed(&e, "test-one"), 750.0, 0.5, "the bank's email names another number: it stays on the card"); assert!(e.pay_info.unresolved.is_empty());
+    mail(&mut e, "m2", "CRED", "4210", "2026-12-23", 7250.0);
+    near(owed(&e, "test-one"), 750.0, 0.5, "CRED's names the right one: still counted once");
+    // you say it was something else: it comes off
+    e.not_card_payment("pay-1"); e.events.retain(|x| x.id != "m2"); e.resolve_payments(); near(owed(&e, "test-one"), 8000.0, 0.5, "your word");
+    // two cards from that bank: it asks, and what you pick is kept for the next one too
+    let mut e = start(&["Test One", "Test Two"]);
+    mail(&mut e, "m1", "Heron", "9999", "2026-12-23", 7250.0);
+    assert_eq!((e.pay_info.unresolved.len(), e.pay_info.ask.get("pay-1").map(|s| s.as_str())), (1, Some("9999")));
+    e.assign_payment("pay-1", "test-one"); near(owed(&e, "test-one"), 750.0, 0.5, "your pick"); assert!(e.pay_info.ask.is_empty());
+    let mut t = bank.clone(); t.id = "pay-2".into(); t.ts = day("2026-12-26"); t.amt = 500.0; t.desc = "Heron credit card payment".into(); t.raw = t.desc.clone(); e.tx.push(t);
+    mail(&mut e, "m3", "Heron", "9999", "2026-12-26", 500.0);
+    near(owed(&e, "test-one"), 250.0, 0.5, "remembered"); assert!(e.pay_info.ask.is_empty());
+    // a card that isn't in Money, and a pick that corrects an email naming the other card
+    e.assign_payment("pay-1", "other"); near(owed(&e, "test-one"), 8000.0, 0.5, "not your card"); assert!(e.pay_info.ask.is_empty());
+    let mut e = start(&["Test One", "Test Two"]); mail(&mut e, "m1", "Heron", "4211", "2026-12-23", 7250.0);
+    near(owed(&e, "test-one"), 8000.0, 0.5, "the email says the other card"); e.assign_payment("pay-1", "test-one"); near(owed(&e, "test-one"), 750.0, 0.5, "your pick wins over it");
+}
+
 /// The bank balance is part of the plan, and Plan, Safe to spend and where you stand are the same sum.
 #[test]
 fn the_bank_balance_counts_in_the_plan() {

@@ -27,7 +27,7 @@ pub struct CardBill { pub key: String, pub name: String, pub total: f64, pub lef
     pub later: f64, pub later_due: Ms, pub by: Option<Ms> }
 impl CardBill {
     /// Plan's line under the card's name, and (under its amount) the whole sum when the salary pays only part of it:
-    /// "Spent so far · bills 21 Dec · due 10 Jan · ₹3,316 is coming back from others" and "of ₹3,316" (the spaces in
+    /// "Spent so far · bills 21 Dec · due 10 Jan · ₹900 is coming back from others" and "of ₹900" (the spaces in
     /// "bills 21 Dec" and "due 10 Jan" don't break).
     pub fn lines(&self, hide: bool) -> (String, String) {
         let m = |n: f64| if hide { "••••".to_string() } else { crate::fmt::money(n) };

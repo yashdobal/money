@@ -39,8 +39,9 @@ pub fn cards(e: &mut Engine) -> Value {
     // payments that left a bank like a card bill, with no email saying which card
     let recent: Vec<_> = e.pay_info.unresolved.iter().filter(|t| t.ts > now - 60 * DAY).collect();
     let unmatched: Vec<Value> = recent[recent.len().saturating_sub(5)..].iter().map(|t| json!({
-        "id": t.id, "title": t.desc, "detail": format!("{} {}", time::fmt(t.ts), time::year(t.ts)), "text": exact_s(t.amt, ""),
-        "choices": e.open_groups(Some(t.ts)).into_iter().map(|k| json!({ "key": k, "label": e.card_short(&k) })).collect::<Vec<_>>(),
+        "id": t.id, "title": t.desc, "detail": format!("{} {}{}", time::fmt(t.ts), time::year(t.ts), e.pay_info.ask.get(&t.id).map(|n| format!(" · its email says card ·{}", n)).unwrap_or_default()), "text": exact_s(t.amt, ""),
+        "choices": e.open_groups(Some(t.ts)).into_iter().map(|k| json!({ "key": k, "label": e.card_short(&k) }))
+            .chain(e.pay_info.ask.contains_key(&t.id).then(|| json!({ "key": "other", "label": "A card not in Money" }))).collect::<Vec<_>>(),
     })).collect();
     let mut due: Vec<(&CardState, i32)> = cards.iter().filter(|c| standing(c).owe && c.due_in <= 3).map(|c| (c, c.due_in)).collect();
     due.sort_by_key(|d| d.1);
@@ -249,6 +250,7 @@ pub fn act(e: &mut Engine, name: &str, a: &Value) -> Option<Value> {
         "assign" => {
             let (tx, to) = (g("tx"), card.clone());
             if to == "none" { e.not_card_payment(&tx); json!({ "toast": "Marked as not a card payment" }) }
+            else if to == "other" { e.assign_payment(&tx, "other"); json!({ "toast": "Marked as a card that isn't in Money" }) }
             else { let n = e.card_short(&to); e.assign_payment(&tx, &to); json!({ "toast": format!("Matched to {}", n) }) }
         }
         "pay" => {

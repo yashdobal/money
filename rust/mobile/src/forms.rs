@@ -75,6 +75,7 @@ pub fn tx(e: &Engine, id: &str) -> Value {
     let mut whats = vec![opt("spend", "Spending"), opt("card", "A card bill")];
     if !e.family.is_empty() { whats.push(opt("family", &format!("Money to {}", fam_title.to_lowercase()))); }
     let mut groups: Vec<Value> = e.group_order.iter().filter(|k| e.is_open(k, Some(x.t.ts)) || Some((*k).clone()) == x.pay_card).map(|k| opt(k, &e.card_short(k))).collect();
+    if x.pay_other.is_some() || e.pay_info.ask.contains_key(id) { groups.push(opt("other", "A card not in Money")); }
     if !bank_out { groups.push(opt("none", "Not a card payment")); }
     let cats: Vec<Value> = if inn { IN_CATS.iter().map(|c| opt(c, c)).collect() }
         else { CATS.iter().filter(|c| !not_spending(c) && (!c.contains("unknown") || **c == x.t.cat)).map(|c| opt(c, c)).collect() };
@@ -95,7 +96,7 @@ pub fn tx(e: &Engine, id: &str) -> Value {
         "inn": inn, "bankOut": bank_out, "isPay": is_pay, "what": was, "whats": whats,
         "famAll": e.family_payee(id), "famAllTitle": format!("Always for {}", payee),
         "famAllDetail": format!("every payment to them counts towards {}'s share, not your spending", fam_title.to_lowercase()),
-        "card": x.pay_card.clone().unwrap_or_default(), "cards": groups, "payConfirmed": x.pay_confirmed,
+        "card": x.pay_card.clone().unwrap_or(if x.pay_other.is_some() { "other".to_string() } else { String::new() }), "cards": groups, "payConfirmed": x.pay_confirmed,
         "cat": x.t.cat, "cats": cats, "notSpend": if inn { vec![] } else { NOT_SPEND_PICK.iter().map(|c| opt(c, c)).collect::<Vec<_>>() },
         "folded": NOT_SPEND_PICK.contains(&x.t.cat.as_str()),
         "canRule": t.is_some(), "always": rule_on, "alwaysTitle": format!("Always use this for {}", payee),
