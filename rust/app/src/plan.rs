@@ -38,9 +38,13 @@ fn Planner() -> Element {
             }
         };
     }
-    let (base, view, fam, next_p0) = eng(|e| { let b = e.plan_cycle(); let v = e.plan_cycle_view(); (b, v, e.family_title(), e.next_cycle(&b).p0) });
+    let (base, view, fam, next_p0, after_p0, done) = eng(|e| { let b = e.plan_cycle(); let v = e.plan_cycle_view(); let n = e.next_cycle(&b);
+        (b, v, e.family_title(), n.p0, e.next_cycle(&n).p0, !b.upcoming && e.plan_view_auto() == "next") });
     let mp = memo("month_plan", |e| e.month_plan(&e.plan_cycle_view()));
-    let sal = &mp.sal; let ex = &sal.exp; let a = mp.amt;
+    let sal = &mp.sal; let ex = &sal.exp; let a = mp.amt; let pot = mp.pot();
+    let banked = mp.bank.as_ref().map(|b| b.adds.abs() >= 0.5).unwrap_or(false);
+    let cards_note = mp.cards_note(if view.p0 == after_p0 { next_p0 } else { base.p0 });
+    let no_cards = mp.cards.iter().all(|c| c.total < 0.5);
     let title = format!("Your {} salary", time::fmt(if sal.in_balance { mp.cyc.p0 } else { sal.credited.unwrap_or(mp.cyc.p0) }));
     let (chip, ctone) = if sal.credited.is_some() { ("Credited", "pos") } else if ex.partial && ex.assumed { ("Not confirmed", "warn") } else { ("Estimate", "") };
     let fmt = |d: Option<Ms>| d.map(time::fmt).unwrap_or_default();
@@ -93,8 +97,8 @@ fn Planner() -> Element {
         .into_iter().filter(|x| x.1 >= 1.0).collect();
     let base_total: f64 = parts.iter().map(|x| x.1.max(0.0)).sum::<f64>().max(1.0);
     let hidden = HIDDEN();
-    let yours_sub = if mp.spend < 0.0 { if mp.cards_total >= 1.0 { "card bills and the split are more than the salary".to_string() } else { "the split is more than the salary".into() } }
-        else if a > 0.0 { format!("{} of the salary{}", pct_of(mp.spend, a), if mp.cards_total >= 1.0 { ", after card bills" } else { "" }) } else { String::new() };
+    let yours_sub = if mp.spend < 0.0 { if mp.cards_total >= 1.0 { "card bills and the split are more than you have".to_string() } else { "the split is more than you have".into() } }
+        else if pot > 0.0 { format!("{} of the {}{}", pct_of(mp.spend, pot), if banked { "salary and your bank balance" } else { "salary" }, if mp.cards_total >= 1.0 { ", after card bills" } else { "" }) } else { String::new() };
     rsx! {
         Panel { kind: "w", i: 0,
             div { class: "pl-head",
@@ -103,12 +107,22 @@ fn Planner() -> Element {
             }
             if !base.upcoming {
                 div { style: "margin-top:12px",
-                    Seg { full: true, value: if view.ahead { "next".to_string() } else { "cur".to_string() }, onchange: move |v: String| act(|e| e.set_plan_view(&v)),
-                        options: vec![opt("cur", &format!("This month · {}", time::fmt(base.p0))), opt("next", &format!("Next · {}", time::fmt(next_p0)))] }
+                    // the salary you got goes once it's sent and its card bills are paid; the one after next takes its place
+                    Seg { full: true, value: if view.p0 == after_p0 { "after".to_string() } else if view.ahead { "next".to_string() } else { "cur".to_string() }, onchange: move |v: String| act(|e| e.set_plan_view(&v)),
+                        options: if done { vec![opt("next", &format!("Next · {}", time::fmt(next_p0))), opt("after", &format!("Then · {}", time::fmt(after_p0)))] }
+                            else { vec![opt("cur", &format!("This month · {}", time::fmt(base.p0))), opt("next", &format!("Next · {}", time::fmt(next_p0)))] } }
                 }
             }
             p { class: "pl-note", "{note}" }
             {one(sliders[0].0, sliders[0].1.clone(), sliders[0].2)}
+            // your bank balance counts too: what you don't spend before payday adds to it
+            for (k, (t, d, v)) in mp.bank_lines().into_iter().enumerate() {
+                div { key: "b{k}", class: "fixed",
+                    i { class: "sw", style: if v < 0.0 { "background:var(--ink3)" } else { "background:var(--n-yours)" } }
+                    div { class: "grow", div { class: "sl-l", "{t}" } div { class: "sl-s", "{d}" } }
+                    span { class: "r-val", {shown(&amt(v))} }
+                }
+            }
             for (k, p) in mp.fixed.iter().enumerate() {
                 div { key: "f{k}", class: "fixed",
                     i { class: "sw", style: "background:var(--n-emi)" }
@@ -116,13 +130,14 @@ fn Planner() -> Element {
                     span { class: "r-val", {shown(&amt_s(p.amt, "out"))} }
                 }
             }
-            if !mp.fixed.is_empty() { div { class: "pl-left", span { "Left to split" } b { {shown(&amt(a - mp.fixed_total))} } } }
+            if !mp.fixed.is_empty() || banked { div { class: "pl-left", span { "Left to split" } b { {shown(&amt(pot - mp.fixed_total))} } } }
             SubHead { text: "Split it" }
             for s in sliders.iter().skip(1) { {one(s.0, s.1.clone(), s.2)} }
             if !mp.cards.is_empty() {
-                div { class: "sub-h row-h", span { "Card bills · paid from this salary" } span { {shown(&amt(-mp.cards_total))} } }
+                div { class: "sub-h row-h", span { "Card bills · paid from this salary" } if !no_cards { span { {shown(&amt(-mp.cards_total))} } } }
+                p { class: "pl-note", style: "margin:0 0 4px", "{cards_note}" }
                 div { class: "rows plain",
-                    for (k, c) in mp.cards.iter().enumerate() {
+                    for (k, c) in mp.cards.iter().filter(|_| !no_cards).enumerate() {
                         {
                             let (line, of) = c.lines(hidden);
                             rsx! { Row { key: "c{k}", icon: rsx! { div { class: "ic sw-ic", i { class: "sw", style: "background:var(--n-card)" } } }, title: c.name.clone(),
@@ -140,7 +155,7 @@ fn Planner() -> Element {
                 div { class: "splitbar", style: "margin:12px 0 10px",
                     for (j, (n, v, c)) in parts.iter().enumerate() { i { key: "{n}", style: "flex:{v.max(0.0) / base_total};min-width:4px;border-radius:3px;background:{c};animation-delay:{80 + j * 90}ms", class: "grow-w2" } }
                 }
-                div { class: "legend small", for (n, v, c) in parts.iter() { span { key: "{n}", i { style: "background:{c}" } "{n} {pct_of(*v, a)}" } } }
+                div { class: "legend small", for (n, v, c) in parts.iter() { span { key: "{n}", i { style: "background:{c}" } "{n} {pct_of(*v, pot)}" } } }
             }
             div { class: "pl-foot",
                 if mp.edited { button { class: "btn b-link", onclick: move |_| act(|e| e.reset_plan()), if mp.rule { "Back to your rule" } else { "Back to the plan" } } } else { span {} }
@@ -172,7 +187,8 @@ fn Flow() -> Element {
     let inc = eng(|e| e.settings.inc.filter(|i| *i != 0.0));
     if inc.is_none() { return rsx! {} }
     let (mp, fam) = (memo("month_plan", |e| e.month_plan(&e.plan_cycle_view())), eng(|e| e.family_title()));
-    let a = mp.amt;
+    let a = mp.pot();
+    let banked = mp.bank.as_ref().map(|b| b.adds >= 0.5).unwrap_or(false);
     let parts: Vec<(String, f64, &str)> = vec![("EMI".to_string(), mp.fixed_total, "var(--n-emi)"), (fam, mp.family, "var(--n-family)"), ("SIP".into(), mp.sip, "var(--n-sip)"),
         ("Emergency fund".into(), mp.ef, "var(--n-ef)"), ("Card bills".into(), mp.cards_total, "var(--n-card)"), ("Yours to spend".into(), mp.spend.max(0.0), "var(--n-yours)")]
         .into_iter().filter(|x| x.1 >= 1.0).collect();
@@ -199,7 +215,7 @@ fn Flow() -> Element {
     let pct = |v: f64| format!("{}%", round(v / total * 100.0) as i64);
     rsx! {
         Fold { id: "flow", title: "Where it goes", folds: folds(), kind: "w", i: 1,
-            p { class: "pl-note", style: "margin:0 0 12px", "Your {time::fmt(mp.cyc.p0)} salary, stream by stream. Tap one to pick it out." }
+            p { class: "pl-note", style: "margin:0 0 12px", "Your {time::fmt(mp.cyc.p0)} salary" if banked { " and the money in your bank" } ", stream by stream. Tap one to pick it out." }
             div { class: "flow", style: "height:{h}px",
                 svg { width: "100%", height: "{h}", view_box: "0 0 {W} {h}", preserve_aspect_ratio: "none",
                     defs {

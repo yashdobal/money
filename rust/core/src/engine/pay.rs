@@ -334,7 +334,7 @@ impl Engine {
         struct Want { name: String, amt: f64, at: Ms, lo: i64, hi: i64 }
         let mut want: Vec<Want> = self.planned.iter().filter(|p| !self.is_family_item(p)).map(|p| Want { name: p.name.clone(), amt: p.amt, at: crate::time::parse_iso(&p.due).unwrap(), lo: 7, hi: 10 }).collect();
         for c in self.plan_cycles() {
-            let m = self.month_plan(&c);
+            let m = self.month_split(&c);
             for (name, amt) in [(self.family_item(), m.family), ("SIP".to_string(), m.sip), ("Emergency fund".to_string(), m.ef)] {
                 if amt >= 500.0 { want.push(Want { name, amt, at: c.p0, lo: 5, hi: 12 }); }
             }

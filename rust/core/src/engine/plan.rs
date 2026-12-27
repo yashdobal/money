@@ -4,10 +4,8 @@
 use super::*;
 use crate::time::{add_days, days, iso, local, month_days, on_day, parse_iso, parse_iso_at, parts, sod};
 
-/// The switch in Edit card for a bill due in the days just after payday.
-pub const PAY_EARLY: (&str, &str) = ("Paid from the salary before", "it's due just after payday, so choose which salary pays it");
-/// "Just after payday": a bill due on payday or in the few days after it can be paid from the salary before.
-const NEAR_PAYDAY: i32 = 6;
+/// In the last days before payday Plan looks ahead: what's still unpaid on your cards moves to the coming salary.
+const HAND_OVER: i32 = 7;
 
 /// A pay cycle: payday p0 up to (not including) the next payday p1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,31 +19,65 @@ pub struct Salary { pub amt: f64, pub credited: Option<Ms>, pub bank: Option<Str
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Split { pub amt: f64, pub savings: f64, pub ef: f64, pub family: f64, pub spend: f64, pub cap: f64, pub ef_saved: f64, pub ef_full: bool,
     pub ef_rule: f64, pub ef_take: f64, pub sav_take: f64 }
+/// What one card takes from a salary: everything spent on it before that salary came in, whatever its due date.
+/// `amt` is what the salary pays (what's coming back from others is off it), `left` what's still to pay. When part of it
+/// is on a later bill, `later` is that part, due on `later_due`. `by` is the day the salary came in, once it has.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct CardBill { pub key: String, pub name: String, pub total: f64, pub left: f64, pub due: Ms, pub stmt: Ms, pub billed: bool, pub back: f64, pub amt: f64, pub paid: bool }
+pub struct CardBill { pub key: String, pub name: String, pub total: f64, pub left: f64, pub due: Ms, pub stmt: Ms, pub billed: bool, pub back: f64, pub amt: f64, pub paid: bool,
+    pub later: f64, pub later_due: Ms, pub by: Option<Ms> }
 impl CardBill {
-    /// Plan's line under the card's name, and (under its amount) the whole bill when this salary pays only part of it:
+    /// Plan's line under the card's name, and (under its amount) the whole sum when the salary pays only part of it:
     /// "Spent so far · bills 21 Dec · due 10 Jan · ₹3,316 is coming back from others" and "of ₹3,316" (the spaces in
     /// "bills 21 Dec" and "due 10 Jan" don't break).
     pub fn lines(&self, hide: bool) -> (String, String) {
         let m = |n: f64| if hide { "••••".to_string() } else { crate::fmt::money(n) };
         // a date and its word stay together ("due 31 Dec"), and a dot with what it follows, so a long line breaks after a dot
         let f = |d: Ms| crate::time::fmt(d).replace(' ', "\u{a0}");
-        let what = if self.total < 0.5 {
-            if self.billed { format!("Nothing on the {}\u{a0}bill", f(self.stmt)) } else { format!("Nothing spent yet\u{a0}· bills\u{a0}{}", f(self.stmt)) }
-        } else if self.billed { format!("Bill\u{a0}of\u{a0}{}", f(self.stmt)) } else { format!("Spent so far\u{a0}· bills\u{a0}{}", f(self.stmt)) };
-        let mut line = format!("{}\u{a0}· due\u{a0}{}", what, f(self.due));
-        if self.paid && self.total >= 0.5 { line += "\u{a0}· paid"; }
+        let mut line = if self.total < 0.5 {
+            match self.by { Some(d) => format!("Nothing on it before\u{a0}{}", f(d)),
+                None if self.billed => format!("Nothing on the {}\u{a0}bill\u{a0}· due\u{a0}{}", f(self.stmt), f(self.due)),
+                None => format!("Nothing spent yet\u{a0}· bills\u{a0}{}\u{a0}· due\u{a0}{}", f(self.stmt), f(self.due)) }
+        } else if self.paid && self.by.is_some() { format!("Spent before {}\u{a0}· paid", f(self.by.unwrap())) }
+        else if self.later >= 0.5 { format!("{} due\u{a0}{}\u{a0}· {} more due\u{a0}{}", m(self.left - self.later), f(self.due), m(self.later), f(self.later_due)) }
+        else if let Some(d) = self.by { format!("Spent before {}\u{a0}· due\u{a0}{}", f(d), f(self.due)) }
+        else { format!("{}\u{a0}{}\u{a0}· due\u{a0}{}", if self.billed { "Bill\u{a0}of" } else { "Spent so far\u{a0}· bills" }, f(self.stmt), f(self.due)) };
+        if self.by.is_none() && self.paid && self.total >= 0.5 { line += "\u{a0}· paid"; }
+        if self.by.is_some() && !self.paid && self.total - self.left >= 0.5 { line += &format!("\u{a0}· {} paid", m(self.total - self.left)); }
         if self.back >= 0.5 { line += &format!("\u{a0}· {} is coming back from others", m(self.back)); }
         let of = if self.total >= 0.5 && (self.total - self.amt).abs() >= 0.5 { format!("of {}", m(self.total)) } else { String::new() };
         (line, of)
     }
 }
+/// The money already in your bank that a salary adds to. Before the salary comes in: your balance now, less what still
+/// has to leave before payday. After: what was there when it came in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InBank { pub now: f64, pub to_go: f64, pub to_go_names: Vec<String>, pub adds: f64, pub came: bool }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanDef { pub sal: f64, pub family: f64, pub sip: f64, pub ef: f64 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonthPlan { pub cyc: Cyc, pub rule: bool, pub sal: Salary, pub amt: f64, pub def: PlanDef, pub family: f64, pub sip: f64, pub ef: f64,
-    pub fixed: Vec<Planned>, pub fixed_total: f64, pub cards: Vec<CardBill>, pub cards_total: f64, pub spend: f64, pub split: Option<Split>, pub edited: bool }
+    pub fixed: Vec<Planned>, pub fixed_total: f64, pub cards: Vec<CardBill>, pub cards_total: f64, pub spend: f64, pub split: Option<Split>, pub edited: bool,
+    /// Your bank balance's part in it (None for a salary further off, or with no balance entered).
+    pub bank: Option<InBank> }
+impl MonthPlan {
+    /// The salary less its split and fixed payments, before card bills and the bank balance.
+    pub fn after_split(&self) -> f64 { self.amt - self.family - self.sip - self.ef - self.fixed_total }
+    /// The bank's lines on Plan: (title, detail, amount), for the phone and the website.
+    pub fn bank_lines(&self) -> Vec<(String, String, f64)> {
+        let Some(b) = &self.bank else { return vec![] };
+        if b.came { return vec![("In the bank before it came in".into(), "what you had left over".into(), b.adds)]; }
+        let mut v = vec![("Money in bank".to_string(), "your balance now".to_string(), b.now)];
+        if b.to_go >= 0.5 { v.push((format!("Still to go before {}", time::fmt(self.cyc.p0)), crate::fmt::and_list(&b.to_go_names), -b.to_go)); }
+        v
+    }
+    /// The line over (or in place of) the card bills: which spending this salary pays.
+    pub fn cards_note(&self, prev: Ms) -> String {
+        if self.cards.iter().all(|c| c.total < 0.5) && self.cards.iter().all(|c| !c.paid) { return if self.sal.credited.is_some() { "Nothing was owed on your cards when it came in.".into() } else { format!("No card bills yet. What you spend on cards after {} is paid from this salary.", time::fmt(prev)) }; }
+        match self.sal.credited { Some(d) => format!("Everything you'd spent on cards before {}, whatever its due date.", time::fmt(d)), None => "Everything on your cards today, whatever its due date.".into() }
+    }
+    /// Everything there is to share out: the salary and what the bank adds to it.
+    pub fn pot(&self) -> f64 { self.amt + self.bank.as_ref().map(|b| b.adds).unwrap_or(0.0) }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct GoalRow { pub g: Goal, pub saved: f64, pub moved_now: f64, pub need: f64, pub months_left: i32, pub done: bool, pub due: Option<Ms>, pub pct: f64,
     pub by_rule: bool, pub emis: Vec<Planned>, pub next_emi: Option<Planned>,
@@ -210,7 +242,13 @@ impl Engine {
         let base = self.plan_cycle();
         if base.upcoming { return "cur"; }
         let mp = self.month_plan(&base);
+        // the next salary is in already (a day or two early): this one is over
+        if self.live_salary().p0 > base.p0 { return "next"; }
         if mp.sal.credited.is_none() { return "cur"; }
+        // nearly payday: what it hasn't paid is the coming one's
+        if self.hands_over(&base) { return "next"; }
+        // the one you got stays until it's sent (or 3 days on) and what it owes on your cards is paid
+        if mp.cards.iter().any(|c| c.left - c.back >= 0.5) { return "cur"; }
         if self.still_to_set_aside(&mp).is_empty() || days(base.p0, self.today()) > 3 { "next" } else { "cur" }
     }
     pub fn plan_cycle_view(&self) -> Cyc {
@@ -231,8 +269,17 @@ impl Engine {
     fn plan_edit(&self, cyc: &Cyc, k: &str) -> Option<f64> {
         self.overrides.get(&Self::plan_key(cyc)).and_then(|o| o.as_object()).and_then(|o| o.get(k)).and_then(|v| v.as_f64())
     }
-    /// This month's split: the sliders on Plan.
+    /// This month's split (the sliders on Plan), the card bills it pays and the money already in your bank.
     pub fn month_plan(&self, cyc: &Cyc) -> MonthPlan {
+        let mut m = self.month_split(cyc);
+        m.cards = self.card_bills_for(cyc);
+        m.cards_total = m.cards.iter().map(|c| c.amt).sum();
+        m.bank = self.in_bank(&m);
+        m.spend = m.pot() - m.family - m.sip - m.ef - m.fixed_total - m.cards_total;
+        m
+    }
+    /// The salary and its split on their own.
+    pub fn month_split(&self, cyc: &Cyc) -> MonthPlan {
         let sal = self.salary_for(cyc);
         let rule = self.rule_on(cyc.p0);
         let o_sal = self.plan_edit(cyc, "sal");
@@ -249,79 +296,127 @@ impl Engine {
         let family = self.plan_edit(cyc, "family").unwrap_or(def.family);
         let sip = self.plan_edit(cyc, "sip").unwrap_or(def.sip);
         let ef = self.plan_edit(cyc, "ef").unwrap_or(def.ef);
-        let cards = self.card_bills_for(cyc);
-        let cards_total: f64 = cards.iter().map(|c| c.amt).sum();
         let edited = sal_set || ["family", "sip", "ef"].iter().any(|k| self.plan_edit(cyc, k).is_some());
-        MonthPlan { cyc: *cyc, rule, sal, amt, def, family, sip, ef, fixed, fixed_total, cards, cards_total,
-            spend: amt - family - sip - ef - fixed_total - cards_total, split, edited }
+        MonthPlan { cyc: *cyc, rule, sal, amt, def, family, sip, ef, fixed, fixed_total, cards: vec![], cards_total: 0.0,
+            spend: amt - family - sip - ef - fixed_total, split, edited, bank: None }
     }
     fn bills_from_salary(&self, cyc: &Cyc) -> bool { iso(cyc.p0) >= self.rule.bills_from }
     pub fn cards_paid_later(&self, cyc: &Cyc) -> bool { iso(cyc.p1) >= self.rule.bills_from }
-    /// Which salary pays a card's bills: the one of the statement's month (0), the month before (-1) or after (1).
-    ///
-    /// Payday moves (the last working day), so matching each due date to the paydays around it would give a bill due on
-    /// the 30th to the salary of the 29th one month and to the one before the next: a salary with two of the card's
-    /// bills, then one with none. So it's settled once for the card, as in a 31-day month with payday on its nominal
-    /// day: a bill due before that day is paid from the salary before, every month.
-    fn bill_shift(&self, stmt_day: i32, due_after: i32, early: bool) -> i32 {
-        (stmt_day + due_after - self.nominal_payday() - if early { NEAR_PAYDAY } else { 0 }).div_euclid(31)
+
+    /// The salary you're living on: this pay month's, or the next one when it came in a day or two early.
+    pub fn live_salary(&self) -> Cyc {
+        let cur = self.pay_cycle(); let next = self.next_cycle(&cur);
+        if self.salary_for(&next).credited.map(|ts| ts <= self.now()).unwrap_or(false) { next } else { cur }
     }
-    fn nominal_payday(&self) -> i32 { if self.settings.pay_day > 0 { self.settings.pay_day } else { 31 } }
-    /// A card billed on this day is due on payday or in the days right after it, so which salary pays it is a choice.
-    pub fn due_near_payday(&self, stmt_day: i32, due_after: i32) -> bool { (stmt_day + due_after - self.nominal_payday()).rem_euclid(31) < NEAR_PAYDAY }
-    /// The card bills a salary pays: one from each open card (see bill_shift).
+    /// Payday has come but the money hasn't yet (given up on after 10 days).
+    fn awaited(&self, cyc: &Cyc, sal: &Salary) -> bool { sal.credited.is_none() && cyc.p0 <= self.today() && days(cyc.p0, self.today()) <= 10 }
+    /// This salary's month is nearly over, so the next one takes on whatever is still owed.
+    fn hands_over(&self, live: &Cyc) -> bool { days(self.today(), live.p1) <= HAND_OVER }
+    /// When a salary took over your cards: what you spend after this is the next one's. None while it's still to come.
+    fn cards_until(&self, cyc: &Cyc) -> Option<Ms> {
+        let sal = self.salary_for(cyc);
+        match sal.credited {
+            Some(ts) => Some(if sal.in_balance { cyc.p0 } else { ts }),
+            None => if cyc.p0 > self.today() || self.awaited(cyc, &sal) { None } else { Some(cyc.p0) },
+        }
+    }
+    /// The moment a salary month's bank sums count from: payday, or the day the salary came in if that was earlier.
+    pub fn money_from(&self, cyc: &Cyc) -> Ms {
+        let sal = self.salary_for(cyc);
+        match sal.credited { Some(ts) if !sal.in_balance => sod(ts).min(cyc.p0), _ => cyc.p0 }
+    }
+    /// The card bills a salary pays: everything spent on your cards before it came in, whatever the due date, and
+    /// nothing spent after (that's the next one's). So before payday the coming salary has all you owe on cards today,
+    /// and the one after it has none. A bill can hold both: the salaries share it by the day you spent.
     pub fn card_bills_for(&self, cyc: &Cyc) -> Vec<CardBill> {
-        if !self.bills_from_salary(cyc) { return vec![]; }
-        let now = self.today();
-        let (lo, hi) = (cyc.p0, cyc.p1);
-        // The statement this salary pays may not be the card's latest: the next one can close before payday. The bill
-        // stays with the salary till then, so the card is read as of that statement (its payments since still count).
-        let states: Vec<CardState> = self.open_groups(None).iter().map(|g| {
-            let cfg = &self.groups[g]; let p = parts(cyc.p0);
-            let stmt = on_day(p.y, p.m - self.bill_shift(cfg.stmt_day, cfg.due_after, cfg.pay_early), cfg.stmt_day);
-            self.group_state(g, stmt.min(now))
-        }).collect();
+        let live = self.live_salary();
+        if !self.bills_from_salary(cyc) || cyc.p0 < live.p0 { return vec![]; }
+        let is_live = cyc.p0 == live.p0;
+        let now = self.now();
+        // spending up to `from` is an earlier salary's, and after `to` a later one's
+        let from: Option<Ms> = if is_live { None } else if cyc.p0 == self.next_cycle(&live).p0 { if self.bills_from_salary(&live) && !self.hands_over(&live) { Some(self.cards_until(&live).unwrap_or(now)) } else { None } } else { Some(now) };
+        let to = if is_live { self.cards_until(cyc) } else { None };
+        let states = self.all_cards();
         let back = self.owed_back(&states).parts;
-        let back_of = |g: &str, billed: bool| back.iter().filter(|p| p.card == g && p.billed == billed).map(|p| p.amt).sum::<f64>();
+        let since = self.money_from(cyc);
         let mut out = vec![];
         for st in &states {
-            let g = &st.key; let c = st.c; let cfg_g = &self.groups[g];
-            let shift = self.bill_shift(cfg_g.stmt_day, cfg_g.due_after, cfg_g.pay_early);
-            let month = |d: Ms| { let p = parts(d); p.y * 12 + p.m };
-            // by the month of the statement
-            let ours = |stmt: Ms| month(stmt) + shift == month(cyc.p0);
-            let emis = |stmt: Ms| self.scheduled.iter().filter(|t| self.card_cfg.get(&t.account).map(|x| x.group == *g).unwrap_or(false)
-                && iso(cycle_for(cfg_g, sod(t.ts)).next_stmt) == iso(stmt)).map(|t| t.amt).sum::<f64>();
-            let mut mine: Vec<CardBill> = vec![];
-            if !st.pre_first && ours(c.stmt) && st.billed >= 0.5 {
-                mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: st.billed, left: (st.billed_left - st.prev_unpaid).max(0.0), due: c.due, stmt: c.stmt, billed: true, ..Default::default() });
+            let g = &st.key; let c = st.c; let cfg = &self.groups[g];
+            let added = self.manual_card_tx(g, &st.members);
+            let lines: Vec<&Tx> = self.tx.iter().filter(|t| st.members.iter().any(|m| *m == t.account)).chain(added.iter()).collect();
+            let spent = |t0: Ms| lines.iter().filter(|t| t.ts > t0).map(|t| if t.out() { t.amt } else { -t.amt }).sum::<f64>().max(0.0);
+            let others = |t0: Ms| lines.iter().filter(|t| t.ts > t0 && t.out() && self.note_of(&t.id).map(|n| n.for_someone_else).unwrap_or(false)).map(|t| t.amt).sum::<f64>();
+            // what's owed now, oldest first: an earlier salary's part, this one's, a later one's
+            let newer = to.map(|t| spent(t).min(st.owed)).unwrap_or(0.0);
+            let older = from.map(|t| (st.owed - spent(t)).max(0.0)).unwrap_or(0.0);
+            let left = (st.owed - older - newer).max(0.0);
+            // of it, what's on the bill that has closed; the rest is on the next one
+            let on_bill = ((st.billed_left - older).max(0.0)).min(left);
+            let on_next = left - on_bill;
+            // card EMIs the bank will put on the card before this salary comes in
+            let emi: Vec<&Tx> = self.scheduled.iter().filter(|t| !is_live && self.card_cfg.get(&t.account).map(|x| x.group == *g).unwrap_or(false)
+                && sod(t.ts) < cyc.p0 && (cyc.p0 == self.next_cycle(&live).p0 || sod(t.ts) >= self.cycle_at(add_days(cyc.p0, -1)).p0)).collect();
+            let emis: f64 = emi.iter().map(|t| t.amt).sum();
+            // paid from this salary already (payments beyond it went to what you've spent since)
+            let paid = if is_live {
+                let p: f64 = self.eff_payments.iter().filter(|x| x.group == *g && x.ts >= since).map(|x| x.amt).sum();
+                (p - to.map(|t| (spent(t) - newer).max(0.0)).unwrap_or(0.0)).max(0.0)
+            } else { 0.0 };
+            // spent for someone else and coming back: the newest part of it first belongs to the later salary
+            let owed_back: f64 = back.iter().filter(|p| p.card == *g).map(|p| p.amt).sum();
+            let back_new = to.map(|t| others(t).min(newer)).unwrap_or(0.0).min(owed_back);
+            let b = from.map(|t| others(t).min(owed_back)).unwrap_or(owed_back - back_new).min(left);
+
+            let first = cfg.first_stmt.as_deref().and_then(parse_iso).filter(|f| *f > c.next_stmt);
+            let (nstmt, ndue) = match first { Some(f) => (f, add_days(f, cfg.due_after)), None => match emi.first().filter(|_| on_next < 0.5) {
+                Some(t) => { let x = cycle_for(cfg, sod(t.ts)); (x.next_stmt, x.next_due) } None => (c.next_stmt, c.next_due) } };
+            let total = left + emis + paid;
+            let mut row = CardBill { key: g.clone(), name: self.card_short(g), total, left: left + emis, back: b, amt: total - b, paid: total >= 0.5 && left + emis < 0.5,
+                due: ndue, stmt: nstmt, billed: false, by: if is_live { to } else { None }, ..Default::default() };
+            if on_bill >= 0.5 {
+                row.billed = true; row.stmt = c.stmt; row.due = c.due;
+                if on_next + emis >= 0.5 { row.later = on_next + emis; row.later_due = ndue; }
+                // a bill from before that one, still unpaid: it comes first, and the rest is "more"
+                let overdue = (st.prev_unpaid - older).max(0.0).min(on_bill);
+                if overdue >= 0.5 { row.stmt = c.prev_stmt; row.due = c.prev_due; row.later = left + emis - overdue; row.later_due = if on_bill - overdue >= 0.5 { c.due } else { ndue }; if row.later < 0.5 { row.later = 0.0; } }
+            } else if total < 0.5 && from.is_none() && st.billed >= 0.5 && !is_live {
+                // nothing owed: the bill you've paid
+                row.billed = true; row.stmt = c.stmt; row.due = c.due; row.total = st.billed; row.paid = true;
             }
-            if ours(c.next_stmt) {
-                let amt = st.unbilled + emis(c.next_stmt);   // with the card EMIs the bank will put on that statement
-                if amt >= 0.5 { mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: amt, left: (amt - st.to_unbilled).max(0.0), due: c.next_due, stmt: c.next_stmt, billed: false, ..Default::default() }); }
-            }
-            // nothing spent on it yet (or its alerts haven't come in): the card still shows, at ₹0, with the bill it's on
-            if mine.is_empty() {
-                let first = cfg_g.first_stmt.as_deref().and_then(parse_iso).filter(|f| *f > c.next_stmt);
-                let (stmt, due) = match first { Some(f) => (f, add_days(f, cfg_g.due_after)), None => (c.next_stmt, c.next_due) };
-                // the statement after that one: next month's, when this month's is paid from the salary before
-                // (or the month after, when you look two salaries ahead)
-                let q = parts(stmt); let far = on_day(q.y, q.m + 2, cfg_g.stmt_day);
-                let later = if ours(far) { far } else { on_day(q.y, q.m + 1, cfg_g.stmt_day) };
-                if ours(stmt) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due, stmt, ..Default::default() }); }
-                else if ours(later) { let amt = emis(later); mine.push(CardBill { key: g.clone(), name: self.card_short(g), total: amt, left: amt, due: add_days(later, cfg_g.due_after), stmt: later, ..Default::default() }); }
-                else if !st.pre_first && ours(c.stmt) { mine.push(CardBill { key: g.clone(), name: self.card_short(g), due: c.due, stmt: c.stmt, billed: true, ..Default::default() }); }
-            }
-            let mut paid: f64 = self.eff_payments.iter().filter(|x| x.group == *g && x.ts >= lo && x.ts < hi).map(|x| x.amt).sum();
-            for mut b in mine {
-                let take = (b.total - b.left).max(0.0).min(paid); paid -= take;
-                b.back = b.left.min(back_of(g, b.billed));
-                b.amt = b.left - b.back + take; b.paid = b.total >= 0.5 && b.left < 0.5;
-                out.push(b);   // every open card with a bill due in this salary, even at ₹0 (paid already, or all coming back)
-            }
+            out.push(row);   // every open card, even at ₹0
         }
         out.sort_by_key(|b| b.due);
         out
+    }
+    /// The bank balance's part in a salary's plan (see InBank): for the salary you're living on and the one after it.
+    fn in_bank(&self, m: &MonthPlan) -> Option<InBank> {
+        let bal = self.bank_balance()?.bal;
+        let live = self.live_salary(); let cyc = &m.cyc;
+        if cyc.p0 == live.p0 {
+            // back to the moment before it came in: today's balance without what has moved since
+            let from = self.money_from(cyc);
+            let bank: Vec<Row> = self.bank_tx().into_iter().filter(|t| self.is_bank(&t.t) && self.bank_of(&t.t.account).map(|b| self.settings.get(b.ob).is_some()).unwrap_or(false)).collect();
+            let moved: f64 = bank.iter().filter(|t| t.t.ts >= from).map(|t| t.t.signed()).sum();
+            // the split's transfers made in the days before payday are this salary's too
+            let ahead: f64 = bank.iter().filter(|t| t.t.ts >= cyc.p0 - 5 * D && t.t.ts < from && t.t.out() && self.planned_tx.get(&t.t.id).map(|n| *n == self.family_item() || n == "SIP" || n == "Emergency fund").unwrap_or(false)).map(|t| t.t.amt).sum();
+            let adds = bal - moved + ahead - if m.sal.in_balance { m.sal.amt } else { 0.0 };
+            return Some(InBank { now: bal, adds, came: true, ..Default::default() });
+        }
+        if cyc.p0 != self.next_cycle(&live).p0 { return None; }
+        let sal = self.salary_for(&live);
+        if self.awaited(&live, &sal) { return None; }      // it depends on a salary that isn't in yet
+        let mut go: Vec<(String, f64)> = vec![];
+        let first_ahead = self.plan_cycle().upcoming;
+        if !first_ahead && sal.credited.is_some() { for x in self.still_to_set_aside(&self.month_split(&live)) { if !x.kind.is_empty() { go.push((x.name, x.left)); } } }
+        let paid: HashSet<&String> = self.planned_tx.values().collect();
+        for p in self.planned.iter().filter(|p| !self.is_family_item(p) && !paid.contains(&p.name)) {
+            let d = parse_iso(&p.due).unwrap();
+            if d >= add_days(self.today(), -7) && d < cyc.p0 { go.push((p.name.clone(), p.amt)); }
+        }
+        let cards: f64 = if self.hands_over(&live) { 0.0 } else { self.card_bills_for(&live).iter().map(|c| (c.left - c.back).max(0.0)).sum() };
+        if cards >= 0.5 { go.push((format!("card bills from the {} salary", time::fmt(live.p0)), cards)); }
+        let to_go: f64 = go.iter().map(|x| x.1).sum();
+        Some(InBank { now: bal, to_go, to_go_names: go.into_iter().map(|x| x.0).collect(), adds: bal - to_go, came: false })
     }
     /// What a month's split still has to take out of your account.
     pub fn still_to_set_aside(&self, mp: &MonthPlan) -> Vec<SetAside> {

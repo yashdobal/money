@@ -13,8 +13,8 @@ impl Engine {
         let mut out = vec![];
         if self.settings.inc0() != 0.0 {
             let mp = self.month_plan(&self.plan_cycle_view());
-            out.push(if mp.spend < 0.0 { Fold { id: "flow", line: format!("The split is {} more than the salary", money(-mp.spend)), tone: "warn" } }
-                else { fold("flow", format!("{} of {} is yours to spend", money(mp.spend), money(mp.amt))) });
+            out.push(if mp.spend < 0.0 { Fold { id: "flow", line: format!("{} {} more than you have", if mp.cards_total >= 1.0 { "Card bills and the split are" } else { "The split is" }, money(-mp.spend)), tone: "warn" } }
+                else { fold("flow", format!("{} of {} is yours to spend", money(mp.spend), money(mp.pot()))) });
         }
         let cards = self.all_cards(); let hero = self.hero_model(&cards);
         let next = self.calendar_events(&cards, hero.f.as_ref()).into_iter().find(|e| e.n >= 0 && !e.soft && e.dot != "stmt");

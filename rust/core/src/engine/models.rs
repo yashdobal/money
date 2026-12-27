@@ -21,6 +21,9 @@ pub struct Forecast {
     pub first_short: Option<usize>, pub tight: Option<usize>, pub pace: f64, pub env: Option<Env>,
     /// how far past this month's spending share you've spent (0 if not): the figure is then the bank's room, not ₹0
     pub over: f64, pub buffer: f64, pub next_pay: Option<usize>, pub next_big: Option<usize>, pub short_by: f64,
+    /// what's left for you until the payday after next, with everything on your cards today paid (whatever its due date):
+    /// the bank, the next salary, less the split, the fixed payments and the cards. The figure never goes past its pace.
+    pub pool: f64, pub by_next: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowText { pub title: String, pub detail: String }
@@ -77,6 +80,8 @@ impl Engine {
         let mut add = |ev: &mut Vec<Ev>, d: Ms, amt: f64, kind: &str, what: String, f: &dyn Fn(&mut Ev)| {
             if amt.abs() >= 1.0 { let mut e = Ev { d: at(d), amt, kind: kind.into(), what, card: None, min: None, exp: false, pause: false, billed: false }; f(&mut e); ev.push(e); }
         };
+        let live = self.live_salary();      // the next salary, when it came in a day or two early
+        let mut later_emis = 0.0;            // card EMIs put on a card before the next payday but due after the one after
         for c in cards {
             let nm = self.short_of(c);
             let k = c.key.clone();
@@ -102,6 +107,7 @@ impl Engine {
                 let w = re(r"\s*\(.*\)$").replace(&w, "").to_string();
                 add(&mut ev, due, -t.amt, "cardemi", w, &|_| {});
             }
+            if due >= p2 && sod(t.ts) < p1 { later_emis += t.amt; }
         }
         // fixed payments from the bank (not yet paid)
         let paid_names: HashSet<String> = self.planned_tx.values().cloned().collect();
@@ -112,7 +118,7 @@ impl Engine {
         // this month's salary, if a salary started it
         let fam = self.family_title();
         let mut mp_cur: Option<MonthPlan> = None;
-        if !pc.upcoming {
+        if !pc.upcoming && live.p0 == cur.p0 {
             let m = self.month_plan(&cur);
             if m.sal.credited.is_none() && days(cur.p0, today) <= 10 {
                 add(&mut ev, today, m.amt, "salary", format!("Salary, {}", self.pay_note(&m.sal)), &|e| e.exp = true);
@@ -141,6 +147,15 @@ impl Engine {
             let mp = self.month_plan(&cyc); let when = fmt(cyc.p0);
             let note = if mp.sal.credited.is_some() { "credited".to_string() } else if mp.edited { "as planned".to_string() } else { re(r"^credited.*").replace(&self.pay_note(&mp.sal), "credited").to_string() };
             let exp = mp.sal.credited.is_none();
+            if live.p0 == cyc.p0 && !exp {
+                // it came in a day or two early: it's in the bank already, with what's still to send from it
+                for r in self.still_to_set_aside(&mp) {
+                    let (what, d) = match r.kind.as_str() { "" => continue, "family" => (fam.clone(), self.family_date(cyc.p0)), "sip" => ("SIP".into(), cyc.p0), _ => ("Emergency fund".into(), cyc.p0) };
+                    let pause = r.kind != "family";
+                    add(&mut ev, d, -r.left, &r.kind, what, &|e| e.pause = pause);
+                }
+                cyc = self.next_cycle(&cyc); i += 1; continue;
+            }
             add(&mut ev, cyc.p0, mp.amt, "salary", format!("Salary {}, {}", when, note), &|e| e.exp = exp);
             let fd = self.family_date(cyc.p0);
             if fd <= hh { add(&mut ev, fd, -mp.family, "family", fam.clone(), &|_| {}); }
@@ -187,12 +202,17 @@ impl Engine {
             if left > 0.0 && e.pace < pace { pace = e.pace; tight_o = None; }
             env = Some(e);
         }
+        // everything on your cards today is for the next salary to pay, even a bill due after the payday that follows it
+        let pool = b.bal - later_emis + ev.iter().filter(|e| e.d < p2 || matches!(e.kind.as_str(), "card" | "back")).map(|e| e.amt).sum::<f64>();
+        let cap = ((pool - buffer) / days(today, p2).max(1) as f64).max(0.0);
+        let by_next = cap < pace - 0.005;
+        if by_next { pace = cap; tight_o = None; }
         let bills: Vec<usize> = (0..ev.len()).filter(|i| ev[*i].amt < 0.0 && matches!(ev[*i].kind.as_str(), "card" | "cardemi" | "fixed")).collect();
         let next_pay = bills.first().copied();
         let next_big = bills.iter().copied().find(|i| ev[*i].amt <= -BIG_BILL);
         let short_by = if first_short.is_some() { -room(&segs[low]) } else { 0.0 };
         let over = env.as_ref().map(|e| -e.left).filter(|o| *o >= 0.5 && first_short.is_none()).unwrap_or(0.0);
-        Some(Forecast { b, today, cur, p1, p2, h: hh, ev, segs, end, low, first_short, tight: tight_o, pace, env, over, buffer, next_pay, next_big, short_by })
+        Some(Forecast { b, today, cur, p1, p2, h: hh, ev, segs, end, low, first_short, tight: tight_o, pace, env, over, buffer, next_pay, next_big, short_by, pool, by_next })
     }
 
     /// One forecast event as a row: a short title and one line of detail.
@@ -244,6 +264,18 @@ impl Engine {
             explain = format!("Your balance would be {} short on {}{}.{}", money(f.short_by), fmt(low.d),
                 w.map(|w| format!(", when the {}{}", nm, if w.kind == "card" || w.kind == "fixed" { " is due" } else { " goes out" })).unwrap_or_default(),
                 if f.segs[fs].d != low.d { format!(" It first drops below {} on {}.", if f.buffer != 0.0 { "your buffer" } else { "zero" }, fmt(f.segs[fs].d)) } else { String::new() });
+        } else if f.by_next {
+            let left = f.pool - f.buffer;
+            let all = format!("Everything on your cards today is paid from your bank and your {} salary, whatever its due date.", fmt(f.p1));
+            if left >= 1.0 {
+                line = format!("Leaves enough for every card bill · until payday, {}", fmt_d(f.p1));
+                tone = String::new();
+                explain = format!("{} After that, your split and your fixed payments, {} is left to last until {}.", all, money(left), fmt(f.p2));
+            } else {
+                line = format!("Your {} salary is {} short of your card bills and the split", fmt(f.p1), money(-left));
+                tone = "warn".to_string();
+                explain = format!("{} With your split and your fixed payments{}, that's {} more than there is.", all, if f.buffer != 0.0 { format!(" and the {} you keep", money(f.buffer)) } else { String::new() }, money(-left));
+            }
         } else if f.over > 0.0 && f.tight.is_some() {
             let g = &f.segs[f.tight.unwrap()];
             let til = if g.pay.is_some() { format!("payday, {}", fmt_d(g.until)) } else { fmt_d(add_days(g.until, -1)) };
@@ -314,8 +346,8 @@ impl Engine {
         let cyc_days = days(f.p1, f.p2).max(1);
         let after: Vec<&Seg> = f.segs.iter().filter(|g| g.d >= f.p1).collect();
         let mut next_pace = if after.is_empty() { 0.0 } else { after.iter().map(|g| (g.bal - spent_before - f.buffer) / days(f.p1, g.until).max(1) as f64).fold(f64::INFINITY, f64::min) };
-        let nmp = self.month_plan(&self.next_cycle(&f.cur));
-        next_pace = next_pace.min((nmp.spend - f.buffer) / cyc_days as f64).max(0.0);
+        // and never more than what's left once the cards are paid
+        next_pace = next_pace.min((f.pool - spent_before - f.buffer) / cyc_days as f64).max(0.0);
         let next = Tile { total: next_pace * cyc_days as f64, per_day: next_pace, days: cyc_days };
         let usual = self.usual_month().map(|u| Tile { total: u.spend, per_day: u.spend / 30.0, days: 30 });
         Tiles { rest, next, usual }
@@ -349,7 +381,7 @@ impl Engine {
         if let Some(n) = &nxt { if !nxt_in {
             let s = &n.sal; let e = &s.exp;
             let status = if s.credited.is_some() { "credited" } else if e.partial && e.assumed { "not confirmed" } else if e.partial { "estimate" } else { "expected" };
-            next = Some(NextMonth { mp: n.clone(), status: status.into(), basis: if cur_in { "at your rule".into() } else { "from the planner".into() }, then: now + n.spend + n.cards_total });
+            next = Some(NextMonth { mp: n.clone(), status: status.into(), basis: if cur_in { "at your rule".into() } else { "from the planner".into() }, then: now + n.after_split() });
         } }
         let age = if b.since != 0.0 { Some(((self.now() as f64 - b.since) / D as f64).floor() as i64) } else { None };
         Some(Net { nxt_credited: if nxt_in { nxt.as_ref().unwrap().sal.credited } else { None }, b, billed, unbilled, back, owe, owe_total, owe_next, owe_next_total, now, next, age })
@@ -435,7 +467,7 @@ impl Engine {
         if self.settings.inc0() != 0.0 {
             let pc = self.plan_cycle();
             let mp = self.month_plan(&pc);
-            if mp.spend < 0.0 { out.push(a("warn", "plan", "The split is more than the salary".into(), "pull a slider back on Plan".into(), Some(-mp.spend), "plan")); }
+            if mp.spend < 0.0 { out.push(a("warn", "plan", (if mp.cards_total >= 1.0 { "Card bills and the split are more than you have" } else { "The split is more than the salary" }).into(), "pull a slider back on Plan".into(), Some(-mp.spend), "plan")); }
             if let Some(f) = hero.f.as_ref().filter(|f| f.env.is_some() && !pc.upcoming) {
                 let cyc = f.cur; let mpc = self.month_plan(&cyc); let plan = self.goal_plan(&cyc);
                 let unmoved: Vec<&GoalRow> = if mpc.rule { vec![] } else { plan.iter().filter(|p| p.funded - p.moved_now >= 1.0).collect() };

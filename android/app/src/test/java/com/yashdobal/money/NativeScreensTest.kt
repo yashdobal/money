@@ -436,13 +436,26 @@ class NativeScreensTest {
     @Config(qualifiers = "w411dp-h3600dp-xxhdpi")
     @Test fun planDark() = page("native-plan-dark", dark = true, figures = { folds("flow", "cal", "goals", "emis", "subs"); Engine.get("plan") }) { PlanScreen(it, noPlan) }
 
-    /** Plan on 8 December: the salary already sent is gone, the next two are there, with the bill due after the second. */
+    /** Plan days before payday: the old salary is gone, the coming one has every card and the bank balance, the one after none. */
     @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     @Test fun planNextTwo() {
-        page("native-plan-after", figures = { Engine.get("plan", JSONObject().put("view", "after")) }) { PlanScreen(it, noPlan) }
+        val late = demoAt + 19 * 86_400_000L      // 27 December
+        assumeTrue("the engine for this computer wasn't built", Engine.ready)
+        Engine.loadDemo(demo(), late)
+        val next = Engine.get("plan", JSONObject().put("view", "next")).getJSONObject("planner")
+        assertEquals("Money in bank", next.getJSONArray("bank").getJSONObject(0).getString("title"))
+        assertEquals(3, next.getJSONArray("cards").length())
+        page("native-plan-after", figures = { Engine.loadDemo(demo(), late); Engine.get("plan", JSONObject().put("view", "after")) }) { PlanScreen(it, noPlan) }
         rule.onNodeWithText("Next · 31 Dec").assertExists()
         rule.onNodeWithText("Then · 29 Jan").assertExists()
         rule.onAllNodesWithText("This month", substring = true).assertCountEquals(0)
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp-xxhdpi")
+    @Test fun planComing() {
+        page("native-plan-coming", figures = { Engine.loadDemo(demo(), demoAt + 19 * 86_400_000L); Engine.get("plan", JSONObject().put("view", "next")) }) { PlanScreen(it, noPlan) }
+        rule.onNodeWithText("Money in bank").assertExists()
+        rule.onNodeWithText("Everything on your cards today, whatever its due date.").assertExists()
     }
 
     /** A slider moved through the engine changes what's left for you, and Reset puts it back. */

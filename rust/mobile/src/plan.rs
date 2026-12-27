@@ -22,7 +22,8 @@ pub fn view(e: &mut Engine, a: &Value) {
     if e.plan_view.as_deref().unwrap_or("") != v { e.set_plan_view(v); }
 }
 
-/// The salary you got is split and sent (or payday was more than 3 days ago), so Plan looks at the next two.
+/// The salary you got is split and sent (or payday was more than 3 days ago) and its card bills are paid, so Plan looks
+/// at the next two.
 fn old_salary_done(e: &Engine) -> bool { !e.plan_cycle().upcoming && e.plan_view_auto() == "next" }
 
 /// The whole Plan page.
@@ -43,7 +44,9 @@ fn planner(e: &Engine) -> Value {
     let next = e.next_cycle(&base); let after = e.next_cycle(&next);
     let is_after = view.p0 == after.p0;
     let mp = e.month_plan(&view);
-    let (sal, a) = (&mp.sal, mp.amt);
+    let (sal, a, pot) = (&mp.sal, mp.amt, mp.pot());
+    let banked = mp.bank.as_ref().map(|b| b.adds.abs() >= 0.5).unwrap_or(false);
+    let prev = if is_after { next.p0 } else { base.p0 };
     let ex = &sal.exp;
     let fmt = |d: Option<Ms>| d.map(time::fmt).unwrap_or_default();
     let title = format!("Your {} salary", time::fmt(if sal.in_balance { mp.cyc.p0 } else { sal.credited.unwrap_or(mp.cyc.p0) }));
@@ -70,34 +73,31 @@ fn planner(e: &Engine) -> Value {
     let fixed: Vec<Value> = mp.fixed.iter().map(|p| json!({
         "title": p.name, "detail": format!("{} · comes off first", time::parse_iso(&p.due).map(time::fmt).unwrap_or_default()), "text": amt_s(p.amt, "out"),
     })).collect();
-    let cards: Vec<Value> = mp.cards.iter().map(|c| { let (mut line, of) = c.lines(false);
-        // a bill that hasn't started: say which days' spending will be on it
-        if is_after && c.total < 0.5 && !c.billed {
-            let p = time::parts(c.stmt); let from = time::add_days(time::on_day(p.y, p.m - 1, e.groups[&c.key].stmt_day), 1);
-            let f = |d: Ms| time::fmt(d).replace(' ', "\u{a0}");
-            line = format!("For spends {} to\u{a0}{}\u{a0}· due\u{a0}{}", f(from), f(c.stmt), f(c.due));
-        }
-        json!({
+    // with nothing on any card yet, one line says what will be
+    let none = mp.cards.iter().all(|c| c.total < 0.5);
+    let cards: Vec<Value> = mp.cards.iter().filter(|_| !none).map(|c| { let (line, of) = c.lines(false); json!({
         "title": c.name, "detail": line, "text": amt_s(c.amt, "out"), "of": of, "soft": c.amt < 0.5,
     }) }).collect();
-    let yours_sub = if mp.spend < 0.0 { if mp.cards_total >= 1.0 { "card bills and the split are more than the salary".to_string() } else { "the split is more than the salary".into() } }
-        else if a > 0.0 { format!("{} of the salary{}", pct_of(mp.spend, a), if mp.cards_total >= 1.0 { ", after card bills" } else { "" }) } else { String::new() };
+    let yours_sub = if mp.spend < 0.0 { if mp.cards_total >= 1.0 { "card bills and the split are more than you have".to_string() } else { "the split is more than you have".into() } }
+        else if pot > 0.0 { format!("{} of the {}{}", pct_of(mp.spend, pot), if banked { "salary and your bank balance" } else { "salary" }, if mp.cards_total >= 1.0 { ", after card bills" } else { "" }) } else { String::new() };
     let parts: Vec<Value> = [("EMI".to_string(), mp.fixed_total, "emi"), (fam.clone(), mp.family, "family"), ("SIP".into(), mp.sip, "sip"),
         ("Emergency".into(), mp.ef, "ef"), ("Cards".into(), mp.cards_total, "card"), ("Yours".into(), mp.spend.max(0.0), "yours")]
-        .into_iter().filter(|x| x.1 >= 1.0).map(|(n, v, k)| json!({ "name": n, "v": round(v), "kind": k, "pct": pct_of(v, a) })).collect();
+        .into_iter().filter(|x| x.1 >= 1.0).map(|(n, v, k)| json!({ "name": n, "v": round(v), "kind": k, "pct": pct_of(v, pot) })).collect();
     json!({
         "setUp": false, "title": title, "chip": chip, "tone": tone, "note": note,
-        // two salaries to plan. The one you got goes once it's split and sent; the one after next takes its place, for
-        // the card bills due after the next payday (not offered before the first salary)
+        // two salaries to plan. The one you got goes once it's sent and its card bills are paid; the one after next takes
+        // its place, for what you'll spend after the next payday (not offered before the first salary)
         "views": if base.upcoming { Value::Null } else { {
             let opt = |v: &str, l: &str, c: &money_core::engine::Cyc| json!({ "value": v, "label": format!("{} · {}", l, time::fmt(c.p0)) });
             if old_salary_done(e) { json!([opt("next", "Next", &next), opt("after", "Then", &after)]) } else { json!([opt("cur", "This month", &base), opt("next", "Next", &next)]) }
         } },
         "view": if is_after { "after" } else if view.ahead { "next" } else { "cur" },
         "salary": slider("sal", "Salary", "ink"),
-        "fixed": fixed, "left": if mp.fixed.is_empty() { Value::Null } else { Value::from(amt(a - mp.fixed_total)) },
+        "fixed": fixed, "left": if mp.fixed.is_empty() && !banked { Value::Null } else { Value::from(amt(pot - mp.fixed_total)) },
+        // your bank balance, part of what this salary's plan shares out
+        "bank": mp.bank_lines().into_iter().map(|(t, d, v)| json!({ "title": t, "detail": d, "text": amt(v), "out": v < 0.0 })).collect::<Vec<_>>(),
         "sliders": [slider("family", &fam, "family"), slider("sip", "SIP", "sip"), slider("ef", "Emergency fund", "ef")],
-        "cards": cards, "cardsTotal": amt(-mp.cards_total),
+        "cards": cards, "cardsTotal": amt(-mp.cards_total), "cardsNote": if mp.cards.is_empty() { String::new() } else { mp.cards_note(prev) },
         "yours": { "text": amt(mp.spend), "over": mp.spend < 0.0, "sub": yours_sub, "parts": parts },
         "edited": mp.edited, "reset": if mp.rule { "Back to your rule" } else { "Back to the plan" },
     })
@@ -107,14 +107,15 @@ fn planner(e: &Engine) -> Value {
 fn flow(e: &Engine) -> Value {
     if e.settings.inc.filter(|i| *i != 0.0).is_none() { return Value::Null }
     let mp = e.month_plan(&e.plan_cycle_view());
-    let a = mp.amt;
+    let a = mp.pot();
+    let banked = mp.bank.as_ref().map(|b| b.adds >= 0.5).unwrap_or(false);
     let parts: Vec<(String, f64, &str)> = vec![("EMI".to_string(), mp.fixed_total, "emi"), (e.family_title(), mp.family, "family"), ("SIP".into(), mp.sip, "sip"),
         ("Emergency fund".into(), mp.ef, "ef"), ("Card bills".into(), mp.cards_total, "card"), ("Yours to spend".into(), mp.spend.max(0.0), "yours")]
         .into_iter().filter(|x| x.1 >= 1.0).collect();
     if parts.is_empty() || !(a > 0.0) { return Value::Null }
     let total = a.max(parts.iter().map(|x| x.1).sum());
     json!({
-        "lead": format!("Your {} salary, stream by stream. Tap one to pick it out.", time::fmt(mp.cyc.p0)),
+        "lead": format!("Your {} salary{}, stream by stream. Tap one to pick it out.", time::fmt(mp.cyc.p0), if banked { " and the money in your bank" } else { "" }),
         "total": round(total),
         "parts": parts.iter().map(|(n, v, k)| json!({ "name": n, "v": round(*v), "kind": k, "text": amt(*v), "pct": format!("{}%", round(v / total * 100.0) as i64) })).collect::<Vec<_>>(),
     })

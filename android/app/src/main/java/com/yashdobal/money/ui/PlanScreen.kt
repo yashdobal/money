@@ -123,6 +123,17 @@ private fun Planner(pl: JSONObject, a: PlanActions) {
         Spacer(Modifier.height(S.m))
         Text(pl.str("note"), style = Type.small, color = p.ink2)
         pl.optJSONObject("salary")?.let { PlanSlider(it, a) }
+        // your bank balance counts too: what you don't spend before payday adds to it
+        pl.objs("bank").forEach { b ->
+            Row(Modifier.fillMaxWidth().padding(vertical = S.s), verticalAlignment = Alignment.CenterVertically) {
+                Swatch(if (b.optBoolean("out")) p.line2 else p.accent)
+                Column(Modifier.weight(1f).padding(end = S.m)) {
+                    Text(b.str("title"), style = Type.body, color = p.ink)
+                    Text(b.str("detail"), style = Type.small, color = p.ink3)
+                }
+                Text(b.str("text"), style = Type.amount, color = p.ink)
+            }
+        }
         val fixed = pl.objs("fixed")
         fixed.forEach { f ->
             Row(Modifier.fillMaxWidth().padding(vertical = S.s), verticalAlignment = Alignment.CenterVertically) {
@@ -143,11 +154,12 @@ private fun Planner(pl: JSONObject, a: PlanActions) {
         Text("Split it", style = Type.heading, color = p.ink, modifier = Modifier.padding(top = S.l))
         pl.objs("sliders").forEach { PlanSlider(it, a) }
         val cards = pl.objs("cards")
-        if (cards.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = S.l, bottom = S.xs)) {
+        if (pl.str("cardsNote").isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(top = S.l, bottom = 2.dp)) {
                 Text("Card bills · paid from this salary", style = Type.heading, color = p.ink, modifier = Modifier.weight(1f))
-                Text(pl.str("cardsTotal"), style = Type.amount, color = p.ink2)
+                if (cards.isNotEmpty()) Text(pl.str("cardsTotal"), style = Type.amount, color = p.ink2)
             }
+            Text(pl.str("cardsNote"), style = Type.small, color = p.ink2, modifier = Modifier.padding(bottom = S.s))
             // each card's line wraps (it can be long: the bill, its due day, what's coming back from others), and under a
             // part-paid amount sits the whole bill, "of ₹3,316"
             cards.forEach { c ->
