@@ -33,6 +33,8 @@ spot() { calm; ui | at "$1"; }
 
 adb shell settings put system screen_off_timeout 1800000
 adb shell svc power stayon true
+# no "Pixel Launcher isn't responding" boxes over the app (a crash of the app is found in the log below)
+adb shell settings put global hide_error_dialogs 1
 adb shell input keyevent KEYCODE_WAKEUP
 adb install -r -g "$RELEASE_APK" || exit 1
 adb logcat -c
