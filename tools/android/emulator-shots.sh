@@ -64,16 +64,17 @@ if adb shell dumpsys input_method | grep -q "mInputShown=true"; then echo "::err
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W / 2 )) $BAR_Y;       shot phone-native-cards 3
 adb shell input swipe 500 1800 500 400 300;   shot phone-native-cards-more 2
-# the row of cards: swipe to the second, tap it, and its page opens
-XY=$(spot "Show Lotus Orbit")
+# the pocket of cards: swipe up to the second, tap the third while it's still in the pocket, and its page opens
+XY=$(spot "Next card"); [ -n "$XY" ] || { adb shell input swipe 60 1500 60 900 300; sleep 1; XY=$(spot "Next card"); }
 if [ -n "$XY" ]; then
-  read -r X Y <<<"$XY"; DY=$(( Y - 150 * D / 160 ))
-  adb shell input swipe $(( W * 8 / 10 )) $DY $(( W * 2 / 10 )) $DY 1500 & sleep 1.1; adb exec-out screencap -p > "$OUT/phone-native-cards-moving.png"; wait $!
+  read -r X Y <<<"$XY"; FROM=$(( Y - 130 * D / 160 )); TO=$(( Y - 270 * D / 160 ))
+  adb shell input swipe $(( W / 2 )) $FROM $(( W / 2 )) $TO 1500 & sleep 1.1; adb exec-out screencap -p > "$OUT/phone-native-cards-moving.png"; wait $!
   shot phone-native-cards-second 2
-  adb shell input tap $(( W / 2 )) $DY; shot phone-native-card-open 3
-  if [ -n "$(spot "Tap the card to see its details")" ]; then echo "::notice::PASS a tap on the front card opens it"; else echo "::error::FAIL the front card didn't open"; fail=1; fi
-  adb shell input keyevent KEYCODE_BACK; sleep 1
-else echo "::error::FAIL no row of cards"; fail=1; fi
+  if [ -n "$(spot "2 of 3")" ]; then echo "::notice::PASS a swipe up brings the next card out"; else echo "::error::FAIL the swipe didn't bring the next card out"; fail=1; fi
+  adb shell input tap $(( W / 3 )) $(( Y - 47 * D / 160 )); shot phone-native-card-open 3
+  if [ -n "$(spot "Tap the card to see its details")" ]; then echo "::notice::PASS a card in the pocket opens with one tap"; else echo "::error::FAIL the card in the pocket didn't open"; fail=1; fi
+  adb shell input keyevent KEYCODE_BACK; sleep 1; shot phone-native-cards-back 1
+else echo "::error::FAIL no pocket of cards"; fail=1; fi
 calm; adb shell input tap $(( W * 3 / 10 )) $BAR_Y;  shot phone-native-plan 4
 # the More menu: the pill at the top right drops down Rewards, Trips and Settings; Back closes it
 XY=$(spot "More pages"); if [ -n "$XY" ]; then adb shell input tap $XY; shot phone-native-more 2; adb shell input keyevent KEYCODE_BACK; sleep 1

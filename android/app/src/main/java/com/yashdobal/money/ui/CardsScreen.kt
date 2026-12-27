@@ -43,24 +43,45 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.sign
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateTo
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -105,8 +126,8 @@ fun parseCards(o: JSONObject): CardsView {
 
 /**
  * Cards & bills: card payments that need their card, bills to pay now, cards not used lately, what's to pay across
- * the cards, the best card to use today, and every card in a row you swipe through (tap the one in
- * front for everything about it).
+ * the cards, the best card to use today, and every card in a pocket you swipe up and down through
+ * (tap one for everything about it).
  * `open` opens a sheet ("card:miles", "pay:miles", "limit:miles"); `act` makes a change through the engine.
  */
 @Composable
@@ -131,7 +152,7 @@ fun CardsScreen(v: CardsView, open: (String) -> Unit, addCard: () -> Unit, act: 
             Column {
                 Text("Your cards", style = Type.heading, color = p.ink, modifier = Modifier.padding(start = 4.dp, bottom = S.s))
                 if (v.cards.isEmpty()) Text("No cards yet.", style = Type.body, color = p.ink2, modifier = Modifier.padding(4.dp))
-                else Deck(v.cards) { open("card:$it") }
+                else Pocket(v.cards) { open("card:$it") }
                 Spacer(Modifier.height(S.m))
                 Row(Modifier.fillMaxWidth().clip(Round).border(1.dp, p.line2, Round).pressable(onClick = addCard).padding(S.l),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -231,76 +252,147 @@ private fun BestToday(b: Best, open: (String) -> Unit) {
     }
 }
 
+private val PEEK = 48.dp      // how much of a card shows behind another: its name and where its bill stands
+private val GAP = 14.dp       // between the card in front and the ones still in the pocket
+private val LIP = 46.dp       // the pocket's front
+private val STEP = 170.dp     // how far a finger moves for one card
+private const val PEEKS = 4   // cards that show their names besides the one in front
+
 /**
- * Every card in a row you swipe through: the one in front stands out, the others shrink, turn away and tuck in behind
- * it. Tapping one at the side brings it to the front; tapping the one in front lifts it out and opens it.
+ * Where the pocket has been swiped to: 0 is the first card in front, 1 the second, and in between a card is on its way.
+ * It scrolls like any list, so at the first and the last card the swipe carries on to the page.
+ */
+private class PocketState(first: Int, private val last: Int, private val step: Float) {
+    var pos by mutableFloatStateOf(first.coerceIn(0, last).toFloat()); private set
+    val front by derivedStateOf { pos.roundToInt() }
+    val scroll = ScrollableState { d -> val was = pos; pos = (was - d / step).coerceIn(0f, last.toFloat()); (was - pos) * step }
+    /** Letting go: a flick goes on to the next card that way, otherwise the nearest card settles in front. */
+    val fling = object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+            if ((initialVelocity < 0 && pos >= last) || (initialVelocity > 0 && pos <= 0f)) return initialVelocity      // the page's turn
+            val to = when { abs(initialVelocity) < step * 1.5f -> pos.roundToInt().toFloat(); initialVelocity < 0 -> ceil(pos); else -> floor(pos) }
+            settle(to, -initialVelocity / step)
+            return 0f
+        }
+    }
+    private suspend fun ScrollScope.settle(to: Float, speed: Float) {
+        // (its little overshoot stops at the ends, so it never nudges the page)
+        AnimationState(pos, speed).animateTo(to, spring(0.82f, 260f)) { scrollBy((pos - value.coerceIn(0f, last.toFloat())) * step) }
+        scrollBy((pos - to) * step)
+    }
+    /** Brings a card to the front; a finger on the pocket stops it. */
+    suspend fun show(i: Int) = scroll.scroll { settle(i.coerceIn(0, last).toFloat(), 0f) }
+}
+
+/**
+ * Your cards in a pocket, one behind another, each showing its name. Swiping up lifts the next one out: it tilts, catches
+ * the light and slides over the one in front, which leans back. Swiping down drops it in again. Tapping any card, even
+ * one still in the pocket, brings it to the front, lifts it out and opens it.
  */
 @Composable
-private fun Deck(cards: List<Face>, open: (String) -> Unit) {
+private fun Pocket(cards: List<Face>, open: (String) -> Unit) {
     val p = P
-    val pager = rememberPagerState { cards.size }
+    val n = cards.size
+    val dens = LocalDensity.current
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    var kept by rememberSaveable { mutableIntStateOf(0) }
+    val s = remember(n, dens) { PocketState(kept, n - 1, with(dens) { STEP.toPx() }) }
+    LaunchedEffect(s) { snapshotFlow { s.front }.drop(1).collect { kept = it; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
     val pop = remember { Animatable(0f) }
-    val deal = remember { Animatable(0f) }      // they slide in from the right, one behind another, as the page opens
+    val deal = remember { Animatable(0f) }      // they come up out of the pocket as the page opens
     LaunchedEffect(Unit) { deal.animateTo(1f, spring(0.78f, 180f)) }
-    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.drop(1).collect { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        HorizontalPager(pager,
-            // out to the edges of the screen, with room above and below for the front card's shadow
-            modifier = Modifier.layout { m, k ->
-                val more = S.page.roundToPx()
-                val wide = k.maxWidth + 2 * more
-                val pl = m.measure(k.copy(minWidth = wide, maxWidth = wide))
-                layout(k.maxWidth, pl.height) { pl.place(-more, 0) }
-            },
-            contentPadding = PaddingValues(start = 34.dp, end = 34.dp, top = 12.dp, bottom = 26.dp), beyondViewportPageCount = 2, key = { cards.getOrNull(it)?.key ?: it }) { i ->
-            val f = cards[i]
-            val front = i == pager.currentPage
-            CardFace(f.copy(name = f.short.ifEmpty { f.name }), Modifier
-                .zIndex(if (front) 1f else -abs(i - pager.currentPage).toFloat())
-                .graphicsLayer {
-                    // how far this card is from the middle, in cards (to the right is more than 0)
-                    val d = (i - pager.currentPage) - pager.currentPageOffsetFraction
-                    val a = abs(d); val n = a.coerceAtMost(1f)
-                    val up = if (front) pop.value else 0f
-                    translationX = -sign(d) * (if (a <= 1f) a * 0.13f else 0.13f + (a - 1f) * 0.9f) * size.width + (1f - deal.value) * (0.6f + 0.5f * a) * size.width
-                    translationY = (n * 10f - 6f - 26f * up).dp.toPx()
-                    rotationY = -sign(d) * n * 24f
-                    rotationX = 9f * up
-                    val k = 1.03f - n * 0.17f + 0.06f * up
-                    scaleX = k; scaleY = k
-                    cameraDistance = 12f * density
-                    shape = RoundedCornerShape(20.dp)
-                    shadowElevation = ((1f - n) * 14f + 14f * up).dp.toPx()
-                }
-                .drawWithContent {
-                    drawContent()
-                    val n = abs((i - pager.currentPage) - pager.currentPageOffsetFraction).coerceAtMost(1f)
-                    if (n > 0f) drawRoundRect(Color.Black.copy(alpha = 0.42f * n), cornerRadius = CornerRadius(20.dp.toPx()))
-                }) {
-                scope.launch {
-                    if (i != pager.currentPage) pager.animateScrollToPage(i, animationSpec = Springs.move())
-                    else {
-                        // it lifts out of the row, and lands in its own page (FlipCard)
-                        val lift = launch { pop.animateTo(1f, spring(0.55f, 700f)) }
-                        delay(130)
-                        open(f.key)
-                        delay(450); lift.cancel(); pop.animateTo(0f, Springs.move())
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cardH = maxWidth / 1.586f
+        val lip = if (n > 1) LIP else 0.dp
+        Box(Modifier.fillMaxWidth().height(cardH + PEEK * minOf(PEEKS, n - 1) + GAP + lip).scrollable(s.scroll, Orientation.Vertical, enabled = n > 1, flingBehavior = s.fling)) {
+            // what's down in the pocket is out of sight (and can't be tapped) below its front
+            Box(Modifier.fillMaxSize().graphicsLayer { shape = InPocket(24.dp.toPx(), lip.toPx() / 2); clip = true }) {
+                cards.forEachIndexed { i, f ->
+                    CardFace(f.copy(name = f.short.ifEmpty { f.name }), Modifier
+                        .graphicsLayer {
+                            val at = s.pos
+                            val d = i - at                       // 0 is in front, 1 is next in the pocket, −1 is just behind
+                            val behind = minOf(at, maxOf(PEEKS / 2f, PEEKS - (n - 1 - at)))      // names showing behind the front card
+                            val rise = if (d > 0f && d < 1f) sin(PI * d).toFloat() else 0f       // on its way out
+                            val up = if (i == s.front) pop.value else 0f
+                            val y: Float; val k: Float
+                            if (d <= 0f) {
+                                y = PEEK.toPx() * (behind + d).coerceAtLeast(0f)
+                                k = 1f - 0.06f * minOf(-d, 1f) - 0.035f * (-d - 1f).coerceIn(0f, 2f)
+                                rotationX = 7f * minOf(-d, 1f)
+                            } else if (d < 1f) {
+                                y = behind * PEEK.toPx() + d * (cardH + GAP).toPx() - 12.dp.toPx() * rise
+                                k = 1f - 0.04f * d + 0.05f * rise
+                                rotationX = -16f * rise; rotationZ = (if (i % 2 == 1) 1f else -1f) * 2.4f * rise
+                            } else {
+                                y = behind * PEEK.toPx() + (cardH + GAP + PEEK * (d - 1f)).toPx()
+                                k = 0.96f
+                            }
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            translationY = y - 30.dp.toPx() * up + (1f - deal.value) * (180 + 60 * i).dp.toPx()
+                            if (up != 0f) { rotationX = 9f * up; rotationZ = -2f * up }
+                            scaleX = k + 0.05f * up; scaleY = scaleX
+                            cameraDistance = 12f * density
+                            shape = RoundedCornerShape(20.dp)
+                            shadowElevation = (4f + 12f * maxOf(rise, 1f - abs(d)).coerceIn(0f, 1f) + 12f * up).dp.toPx()
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val d = i - s.pos
+                            val dim = if (d <= 0f) 0.36f * minOf(-d, 1f) else 0.1f * minOf(d, 1f) + 0.05f * (d - 1f).coerceIn(0f, 3f)
+                            if (dim > 0f) drawRoundRect(Color.Black.copy(alpha = dim), cornerRadius = CornerRadius(20.dp.toPx()))
+                            // the light runs across it as it moves
+                            if (abs(d) > 0.02f && abs(d) < 1f) {
+                                val x = size.width * (0.5f + 1.1f * d)
+                                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.2f), Color.Transparent),
+                                    start = Offset(x - size.width * 0.16f, 0f), end = Offset(x + size.width * 0.16f, size.height * 0.12f)))
+                            }
+                        }) {
+                        scope.launch {
+                            if (s.pos != i.toFloat()) s.show(i)
+                            // it lifts out of the pocket, and lands in its own page (FlipCard)
+                            val lift = launch { pop.animateTo(1f, spring(0.55f, 700f)) }
+                            delay(130)
+                            open(f.key)
+                            delay(450); lift.cancel(); pop.animateTo(0f, Springs.move())
+                        }
                     }
                 }
             }
+            if (n > 1) Lip(s.front, n, Modifier.align(Alignment.BottomCenter)) { scope.launch { s.show(it) } }
         }
-        if (cards.size > 1) Row {
-            cards.forEachIndexed { i, f ->
-                val on = i == pager.currentPage
-                val w by animateDpAsState(if (on) 24.dp else 8.dp, Springs.move(), label = "dot")
-                Box(Modifier.height(36.dp).pressable { scope.launch { pager.animateScrollToPage(i, animationSpec = Springs.move()) } }
-                    .semantics { contentDescription = "Show ${f.short.ifEmpty { f.name }}"; selected = on }.padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = w, height = 8.dp).clip(CircleShape).background(if (on) p.ink else p.line2))
-                }
-            }
-        }
+    }
+}
+
+/** The part of the pocket you can see into: everything above its front, with room at the sides for a tilting card. */
+private class InPocket(private val room: Float, private val under: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        Outline.Rectangle(Rect(-room, -room, size.width + room, size.height - under))
+}
+
+/** The pocket's stitched front: which card is out, and arrows for when you'd rather not swipe. */
+@Composable
+private fun Lip(front: Int, n: Int, modifier: Modifier, show: (Int) -> Unit) {
+    val p = P
+    val shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+    Row(modifier.fillMaxWidth().height(LIP).shadow(6.dp, shape).background(p.fill, shape).border(1.dp, p.line2, shape)
+        .drawBehind {
+            val o = 4.dp.toPx()
+            drawRoundRect(p.line2, Offset(o, o), Size(size.width - 2 * o, size.height - 2 * o), CornerRadius(12.dp.toPx()),
+                Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+        }, verticalAlignment = Alignment.CenterVertically) {
+        LipArrow("Card before", front > 0, 180f) { show(front - 1) }
+        Text("${front + 1} of $n", style = Type.small.copy(fontWeight = Type.bodyStrong.fontWeight, fontFeatureSettings = "tnum"), color = p.ink2,
+            textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        LipArrow("Next card", front < n - 1, 0f) { show(front + 1) }
+    }
+}
+
+@Composable
+private fun LipArrow(desc: String, on: Boolean, turn: Float, onClick: () -> Unit) {
+    Box(Modifier.size(width = 56.dp, height = 46.dp).pressable(enabled = on, onClick = onClick).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+        Icon("down", size = 18.dp, color = if (on) P.ink else P.line2, stroke = 2f, modifier = Modifier.graphicsLayer { rotationZ = turn })
     }
 }
 

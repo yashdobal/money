@@ -9,8 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -283,33 +284,49 @@ class NativeScreensTest {
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun cardsDark() = cards(true, "native-cards-dark")
 
-    /** The row of cards: a swipe brings the next one to the front, a tap at the front opens it, a tap at the side only moves. */
-    @Test fun cardsRow() {
+    /** The pocket of cards: swiping up brings the next one out, a tap opens any card, and past the last one the page scrolls. */
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    @Test fun cardsPocket() {
         assumeTrue("the engine for this computer wasn't built", Engine.ready)
         Engine.loadDemo(demo(), demoAt)
         val cv = parseCards(Engine.get("cards"))
+        val n = cv.cards.size
         var opened = ""
+        val scroll = androidx.compose.foundation.ScrollState(0)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MoneyTheme(dark = false) { Box(Modifier.fillMaxSize().background(P.page).padding(top = 16.dp)) {
-                CardsScreen(cv.copy(unmatched = emptyList(), due = emptyList(), idle = emptyList(), best = null), open = { opened = it }, addCard = {}) { _, _ -> }
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                    CardsScreen(cv.copy(unmatched = emptyList(), due = emptyList(), idle = emptyList(), best = null), open = { opened = it }, addCard = {}) { _, _ -> }
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(900.dp))
+                }
             } }
         }
-        rule.mainClock.advanceTimeBy(2_500)
+        fun settle() { rule.waitForIdle(); repeat(20) { rule.mainClock.advanceTimeBy(100); rule.waitForIdle() } }
         fun card(i: Int) = rule.onNodeWithContentDescription("${cv.cards[i].short}, ${cv.cards[i].badge}", substring = true)
-        card(0).performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-width * 0.04f, 0f)) } }
-        rule.mainClock.advanceTimeBy(100); shot("native-cards-swipe")
-        card(0).performTouchInput { repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-width * 0.04f, 0f)) }; up() }
-        rule.mainClock.advanceTimeBy(2_000)
-        assertEquals("", opened)
-        rule.onNodeWithContentDescription("Show ${cv.cards[1].short}").assertIsSelected()
+        fun drag(dp: Float) = card(0).performTouchInput { val by = dp * density / 10; repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, by)) } }
+        settle()
+        rule.onNodeWithText("1 of $n").assertExists()
+        card(0).performTouchInput { down(center) }; drag(-100f); rule.waitForIdle(); rule.mainClock.advanceTimeBy(100); shot("native-cards-swipe")
+        drag(-40f); card(0).performTouchInput { up() }; settle()
+        rule.onNodeWithText("2 of $n").assertExists()
+        assertEquals("", opened); assertEquals("the page stays put", 0, scroll.value)
         shot("native-cards-second")
-        // the dots move it too
-        rule.onNodeWithContentDescription("Show ${cv.cards[0].short}").performClick(); rule.mainClock.advanceTimeBy(2_000)
-        rule.onNodeWithContentDescription("Show ${cv.cards[0].short}").assertIsSelected()
-        card(0).performClick(); rule.mainClock.advanceTimeBy(120); shot("native-cards-lift")
-        rule.mainClock.advanceTimeBy(1_500)
-        assertEquals("card:${cv.cards[0].key}", opened)
+        // one still in the pocket: it comes out and opens
+        card(2).performTouchInput { click(androidx.compose.ui.geometry.Offset(60f, 40f)) }; settle()
+        rule.onNodeWithText("3 of $n").assertExists()
+        assertEquals("card:${cv.cards[2].key}", opened)
+        // the arrows, and the one in front
+        rule.onNodeWithContentDescription("Card before").performClick(); settle()
+        rule.onNodeWithText("2 of $n").assertExists()
+        opened = ""; card(1).performTouchInput { click(center) }; rule.waitForIdle(); rule.mainClock.advanceTimeBy(120); shot("native-cards-lift"); settle()
+        assertEquals("card:${cv.cards[1].key}", opened)
+        // past the last card the swipe is the page's
+        repeat(n - 2) { rule.onNodeWithContentDescription("Next card").performClick(); settle() }
+        rule.onNodeWithText("$n of $n").assertExists()
+        card(n - 1).performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -30f)) }; up() }; settle()
+        rule.onNodeWithText("$n of $n").assertExists()
+        assertTrue("the page scrolls on: ${scroll.value}", scroll.value > 100)
     }
 
     private fun cardSheet(key: String, name: String, dark: Boolean = false, flip: Boolean = false) {
