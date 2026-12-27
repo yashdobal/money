@@ -68,7 +68,7 @@ fn run(e: &mut Engine, name: &str, a: &[Value]) -> Option<String> {
         "saveEdit" => {
             let x = &a[1];
             Some(e.save_edit(&s(&a[0]), &Edit { category: s(&x["category"]), always: x["always"] == true, rule_was: x["ruleWas"] == true,
-                for_other: x["forOther"] == true, paid_back: x["paidBack"] == true, note: s(&x["note"]) }))
+                for_other: x["forOther"] == true, paid_back: x["paidBack"] == true, note: s(&x["note"]), ..Default::default() }))
         }
         "setProfile" => { let p = merge(&e.profile, &a[0]["merge"]); e.set_profile(&p); None }
         "importSetup" => Some(e.import_setup(&a[0])),

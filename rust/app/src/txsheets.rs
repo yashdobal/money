@@ -58,6 +58,8 @@ pub fn TxSheet(id: String) -> Element {
     let mut always = use_signal(|| rule_on);
     let mut other = use_signal(|| n.for_someone_else);
     let mut back = use_signal(|| x0.paid_back);
+    let (bf0, back_cards) = { let i = x0.t.id.clone(); eng(|e| (e.back_for(&i), e.back_cards(&i).iter().map(|k| opt(k, &e.card_short(k))).collect::<Vec<_>>())) };
+    let mut back_for = use_signal(|| bf0);
     let n0 = n.note.clone();
     let mut note = use_signal(|| n0.clone());
     let mut fold = use_signal(|| NOT_SPEND_PICK.contains(&x0.t.cat.as_str()));
@@ -84,7 +86,7 @@ pub fn TxSheet(id: String) -> Element {
         }
         if was == "card" { act(|e| e.not_card_payment(&sid)); close(); toast("Saved", ""); return; }
         if was == "family" { act(|e| e.set_family_tx(&sid, false, false)); }
-        let e = Edit { category: cat(), always: has_t && always(), rule_was: rule_on, for_other: other(), paid_back: back(), note: if notes_ok { note() } else { n0.clone() } };
+        let e = Edit { category: cat(), always: has_t && always(), rule_was: rule_on, for_other: other(), paid_back: back(), back_for: back_for(), note: if notes_ok { note() } else { n0.clone() } };
         let msg = act(|en| en.save_edit(&sid, &e));
         if !msg.is_empty() { return fail(msg); }
         close(); toast("Saved", "");
@@ -135,6 +137,12 @@ pub fn TxSheet(id: String) -> Element {
         }
         if notes_ok && !inn && what() == "spend" { SwRow { title: "Spent for someone else", detail: "not your spending, and on a card bill it's left out of what you have to pay", on: other(), onchange: move |v| other.set(v) } }
         if has_t && inn && x.t.kind == "bank" { SwRow { title: "A friend paying me back", detail: "comes off your spending, like a refund", on: back(), onchange: move |v| back.set(v) } }
+        // which spending it was for: a card's bill (it's then kept for that bill), or anything else (it's yours)
+        if !back_cards.is_empty() && (if x.man { cat() == "Paid back" } else { inn && back() }) {
+            SubHead { text: "What was it for?" }
+            Chips { value: back_for(), onchange: move |v| back_for.set(v), options: std::iter::once(opt("", "Something else")).chain(back_cards.iter().cloned()).collect::<Vec<_>>() }
+            Note { if back_for().is_empty() { "It's yours to spend. Pick a card only if it was for something on its bill." } else { "Kept for that card's bill, so it isn't counted as yours to spend." } }
+        }
         if notes_ok { Field { label: "Note", value: note(), oninput: move |v| note.set(v), multiline: true, placeholder: "Anything to remember about it" } }
         if !notes_ok && data_in { Note { "Notes and \"spent for someone else\" need one database update first (see Settings)." } }
         if let Some(r) = rev { Reverse { id: id.clone(), account: x.t.account.clone(), amt: x.t.amt, on: r.on.clone(), billed: r.billed, matched: r.matched.as_ref().map(|m| (m.amt, m.ts)) } }

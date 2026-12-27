@@ -20,7 +20,9 @@ pub enum Write {
 
 /// The edit sheet's choices (saveEdit).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Edit { pub category: String, pub always: bool, pub rule_was: bool, pub for_other: bool, pub paid_back: bool, pub note: String }
+pub struct Edit { pub category: String, pub always: bool, pub rule_was: bool, pub for_other: bool, pub paid_back: bool, pub note: String,
+    /// Money paid back: the card whose bill it was for ("" for anything else).
+    pub back_for: String }
 
 /// JavaScript's parseFloat: the number at the start of the text, or NaN.
 pub fn parse_float(s: &str) -> f64 {
@@ -569,6 +571,9 @@ impl Engine {
             if !e.category.is_empty() && CATS.contains(&e.category.as_str()) && e.category != st(self.saved.manual[i].get("c")) { self.saved.manual[i]["c"] = Value::from(e.category.clone()); }
         }
         let inn = t.as_ref().map(|t| t.dir == "in").unwrap_or(false);
+        let back = if let Some(i) = mi { st(self.saved.manual[i].get("c")) == "Paid back" } else { inn && e.paid_back };
+        let k = format!("backfor|{}", id);
+        match self.to_group(&e.back_for).filter(|_| back) { Some(g) => { self.overrides.insert(k, Value::from(g)); } None => { self.overrides.remove(&k); } }
         if !self.notes_ok {
             // before the edit tables exist: only rules and "paid back" can be kept (in the saved settings)
             if inn { let k = format!("paidback|{}", id); if e.paid_back { self.overrides.insert(k, Value::Bool(true)); } else { self.overrides.remove(&k); } }

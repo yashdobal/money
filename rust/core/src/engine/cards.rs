@@ -32,6 +32,8 @@ pub struct CardState {
     pub from: Ms, pub prev_unpaid: f64, pub refunds: f64, pub to_billed: f64, pub billed_left: f64, pub pre_first: bool,
     pub unbilled: f64, pub by_card: Vec<(String, f64)>, pub to_unbilled: f64, pub unbilled_left: f64, pub credit: f64, pub paid: f64,
     pub owed: f64, pub due_in: i32, pub others_billed: f64, pub others_unbilled: f64, pub others_from: Ms, pub state: &'static str,
+    /// of what's for someone else, what they haven't paid you yet
+    pub back_billed: f64, pub back_unbilled: f64,
     /// Plan: spent for someone else and coming back (set by card_bills_for's callers).
     pub back: f64,
 }
@@ -122,22 +124,25 @@ impl Engine {
         let due_in = days(now, if prev_unpaid >= 0.5 { c.prev_due } else { c.due });
 
         let mut others_from = POS_INF;
+        let repaid = self.repaid_on(g);
         let mut others_in = |a: Ms, b: Ms| {
-            let mut s = 0.0;
+            let (mut s, mut still) = (0.0, 0.0);
             for t in lines.iter() {
                 if !t.out() || !(t.ts > a && t.ts <= b) { continue; }
                 if !self.note_of(&t.id).map(|n| n.for_someone_else).unwrap_or(false) { continue; }
-                others_from = others_from.min(t.ts); s += t.amt;
+                others_from = others_from.min(t.ts); s += t.amt; still += t.amt - repaid.get(&t.id).copied().unwrap_or(0.0);
             }
-            s
+            (s, still)
         };
-        let others_billed = if pre_first { 0.0 } else { (billed_left - prev_unpaid).max(0.0).min(others_in(win_start, win_end)) };
-        let others_unbilled = unbilled_left.min(others_in(if pre_first { NEG_INF } else { win_end }, POS_INF));
+        let (all_b, still_b) = if pre_first { (0.0, 0.0) } else { others_in(win_start, win_end) };
+        let others_billed = (billed_left - prev_unpaid).max(0.0).min(all_b);
+        let (all_u, still_u) = others_in(if pre_first { NEG_INF } else { win_end }, POS_INF);
+        let others_unbilled = unbilled_left.min(all_u);
 
         CardState { key: g.to_string(), okey: format!("{}|{}", g, iso(c.stmt)), cfg, members: members.clone(), c, billed, billed_alerts, source,
             min_due: st.as_ref().and_then(|s| s.min).filter(|m| *m != 0.0), st, has_override: ov.is_some(), from, prev_unpaid, refunds, to_billed, billed_left,
             pre_first, unbilled, by_card, to_unbilled, unbilled_left, credit, paid, owed: billed_left + unbilled_left, due_in,
-            others_billed, others_unbilled, others_from, state: if billed_left < 0.5 { "settled" } else { urgency(due_in) }, back: 0.0 }
+            others_billed, others_unbilled, others_from, back_billed: others_billed.min(still_b), back_unbilled: others_unbilled.min(still_u), state: if billed_left < 0.5 { "settled" } else { urgency(due_in) }, back: 0.0 }
     }
 
     /// What you added by hand on a card account, shaped like the card's alerts (on its first card): a charge the bank
@@ -148,21 +153,57 @@ impl Engine {
             kind: "card".into(), desc: m.t.clone(), cat: m.c.clone(), amt: m.amt, dir: if m.dir == "in" { "in".into() } else { "out".into() }, ..Default::default() }).collect()
     }
 
+    /// Money someone paid you back that you said was for this card: (when, how much). Money paid back for anything else
+    /// is simply yours, and touches no card.
+    pub fn paid_back_for(&self, g: &str) -> Vec<(Ms, f64)> {
+        let is = |id: &str| self.overrides.get(&format!("backfor|{}", id)).and_then(|v| v.as_str()).and_then(|v| self.to_group(v)).as_deref() == Some(g);
+        let mut v: Vec<(Ms, f64)> = self.tx.iter().filter(|t| t.dir == "in" && self.paid_back(&t.id) && is(&t.id)).map(|t| (t.ts, t.amt))
+            .chain(self.manual.iter().filter(|m| m.dir == "in" && is(&m.id) && self.manual_tx(m).paid_back).map(|m| (self.manual_when(m), m.amt))).collect();
+        v.sort_by_key(|x| x.0);
+        v
+    }
+    /// What you've spent on a card for someone else, oldest first.
+    fn others_on(&self, g: &str) -> Vec<Tx> {
+        let mut v: Vec<Tx> = self.tx.iter().filter(|t| self.card_cfg.get(&t.account).map(|c| c.group == g).unwrap_or(false)).cloned().chain(self.manual_card_tx(g, &self.members_of(g)))
+            .filter(|t| t.out() && self.note_of(&t.id).map(|n| n.for_someone_else).unwrap_or(false)).collect();
+        v.sort_by_key(|t| t.ts);
+        v
+    }
+    /// The card you said a payback was for ("" for anything else).
+    pub fn back_for(&self, id: &str) -> String { self.overrides.get(&format!("backfor|{}", id)).and_then(|v| v.as_str()).and_then(|v| self.to_group(v)).unwrap_or_default() }
+    /// The cards a payback could be for: those with something for someone else on a bill open when it came.
+    pub fn back_cards(&self, id: &str) -> Vec<String> {
+        let Some(ts) = self.tx.iter().find(|t| t.id == id).map(|t| t.ts).or_else(|| self.manual.iter().find(|m| m.id == id).map(|m| self.manual_when(m))) else { return vec![] };
+        let now = self.back_for(id);
+        self.group_order.iter().filter(|g| **g == now || {
+            let from = end_of(cycle_for(&self.groups[*g], ts).prev_stmt);
+            self.others_on(g).iter().any(|t| t.ts > from && sod(t.ts) <= sod(ts))
+        }).cloned().collect()
+    }
+    /// How much of each spend for someone else on a card they've paid back: oldest first, among what was on its open
+    /// bills when the money came (so an old payback never pays for something bought later).
+    pub fn repaid_on(&self, g: &str) -> HashMap<String, f64> {
+        let mut out: HashMap<String, f64> = HashMap::new();
+        let paid = self.paid_back_for(g);
+        if paid.is_empty() { return out; }
+        let spends = self.others_on(g);
+        for (ts, mut left) in paid {
+            let open_from = end_of(cycle_for(&self.groups[g], ts).prev_stmt);
+            for t in spends.iter().filter(|t| t.ts > open_from && sod(t.ts) <= sod(ts)) {
+                let had = out.entry(t.id.clone()).or_insert(0.0);
+                let take = left.min(t.amt - *had); *had += take; left -= take;
+            }
+        }
+        out
+    }
     pub fn owed_back(&self, cards: &[CardState]) -> OwedBack {
         let mut parts = vec![];
         for c in cards {
-            if c.others_billed >= 0.5 { parts.push(BackPart { card: c.key.clone(), billed: true, amt: c.others_billed, d: c.c.due }); }
-            if c.others_unbilled >= 0.5 { parts.push(BackPart { card: c.key.clone(), billed: false, amt: c.others_unbilled, d: c.c.next_due }); }
+            if c.back_billed >= 0.5 { parts.push(BackPart { card: c.key.clone(), billed: true, amt: c.back_billed, d: c.c.due }); }
+            if c.back_unbilled >= 0.5 { parts.push(BackPart { card: c.key.clone(), billed: false, amt: c.back_unbilled, d: c.c.next_due }); }
         }
-        if parts.is_empty() { return OwedBack::default(); }
-        let from = parts.iter().map(|p| cards.iter().find(|c| c.key == p.card).map(|c| c.others_from).unwrap_or(POS_INF)).min().unwrap_or(POS_INF);
-        let mut got = self.tx.iter().filter(|t| t.dir == "in" && t.ts >= from && self.paid_back(&t.id)).map(|t| t.amt).sum::<f64>()
-            + self.manual.iter().filter(|m| m.dir == "in" && self.manual_tx(m).paid_back && self.manual_when(m) >= from).map(|m| m.amt).sum::<f64>();
-        let had = got;
         parts.sort_by_key(|p| p.d);
-        for p in parts.iter_mut() { let take = got.min(p.amt); got -= take; p.amt -= take; }
-        let left: Vec<BackPart> = parts.into_iter().filter(|p| p.amt >= 0.5).collect();
-        OwedBack { total: left.iter().map(|p| p.amt).sum(), parts: left, got: had - got }
+        OwedBack { total: parts.iter().map(|p| p.amt).sum(), got: cards.iter().map(|c| c.others_billed + c.others_unbilled - c.back_billed - c.back_unbilled).sum(), parts }
     }
 
     pub fn all_cards(&self) -> Vec<CardState> {

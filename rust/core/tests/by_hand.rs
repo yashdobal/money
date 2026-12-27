@@ -652,7 +652,10 @@ fn spent_for_someone_else() {
     for (k, v) in [("source_ref", json!("payback-test")), ("direction", json!("in")), ("amount", json!(jround(open.amt * 100.0))), ("description", json!("UPI from a friend")),
         ("snippet", json!("UPI from a friend")), ("occurred_at", json!(when)), ("categories", json!({ "name": "Money in" })), ("counted", json!(false))] { pay[k] = v; }
     let paid = make_with(&f, &[pay], &[note, json!({ "txn_ref": "payback-test", "category": null, "for_someone_else": false, "paid_back": true, "note": "" })], None);
-    near(paid.owed_back(&paid.all_cards()).total, base.owed_back(&base.all_cards()).total, 0.5, "nothing more to come back than before");
+    near(paid.owed_back(&paid.all_cards()).total, other.owed_back(&other.all_cards()).total, 0.5, "a payback for something else leaves the card's alone");
+    let mut paid = paid; let g = paid.card_cfg[&open.account].group.clone();
+    paid.overrides.insert("backfor|payback-test".into(), json!(g)); paid.resolve_payments();
+    near(paid.owed_back(&paid.all_cards()).total, base.owed_back(&base.all_cards()).total, 0.5, "for this card: nothing more to come back than before");
     let ym = time::ym_of(AT);
     near(paid.spend_model(&ym).spend, other.spend_model(&ym).spend, 0.5, "spending unchanged by the payback");
 }
@@ -763,8 +766,8 @@ fn a_confirmation_email_never_takes_a_payment_off_a_card() {
     near(owed(&e, "test-one"), 8000.0, 0.5, "the email says the other card"); e.assign_payment("pay-1", "test-one"); near(owed(&e, "test-one"), 750.0, 0.5, "your pick wins over it");
 }
 
-/// Someone paying you back doesn't turn their spending into yours: the card still shows your own part, and what they
-/// paid is kept for its bill, so what's yours to spend is the same before and after.
+/// Money someone pays you back is yours and touches no card, unless you say it was for one: then it's kept for that
+/// card's bill. Either way the card shows your own part, and an old payback never pays for something bought later.
 #[test]
 fn being_paid_back_leaves_your_part_of_a_card_alone() {
     let mut e = make(); e.notes.clear(); at(&mut e, "2026-12-27");      // (without the demo's own shared spending)
@@ -779,14 +782,27 @@ fn being_paid_back_leaves_your_part_of_a_card_alone() {
     let row = |e: &Engine| { let b = card_row(e, &dec, "test-one"); (b.total, b.amt, b.back, b.repaid) };
     assert_eq!(row(&e), (8000.0, 900.0, 7100.0, 0.0));
     let (yours, pool) = (e.month_plan(&dec).spend, e.forecast(&e.all_cards()).unwrap().pool); near(yours, pool, 0.5, "the same sum");
-    // they pay ₹2,000 of it into your bank
+    let lines = e.month_plan(&dec).bank_lines(false).len();
+    // they pay you ₹2,000
     let mut t = e.tx.iter().find(|t| e.is_bank(t) && t.dir == "in").unwrap().clone(); t.id = "back".into(); t.ts = day("2026-12-26"); t.amt = 2000.0; t.desc = "UPI from a friend".into(); t.raw = t.desc.clone(); t.cat = "Money in".into(); e.tx.push(t);
     mark(&mut e, "back", false, true);
+    assert_eq!(row(&e), (8000.0, 900.0, 7100.0, 0.0), "the card hasn't changed"); near(e.month_plan(&dec).spend, yours + 2000.0, 0.5, "and it's yours to spend");
+    assert_eq!(e.month_plan(&dec).bank_lines(false).len(), lines, "no line taking it away"); near(e.forecast(&e.all_cards()).unwrap().pool, yours + 2000.0, 0.5, "Safe to spend's month too");
+    // you say it was for this card
+    assert_eq!((e.back_for("back"), e.back_cards("back")), (String::new(), vec!["test-one".to_string()]));
+    let edit = |card: &str| Edit { category: "Paid back".into(), paid_back: true, back_for: card.into(), ..Default::default() };
+    assert_eq!(e.save_edit("back", &edit("test-one")), ""); assert_eq!(e.back_for("back"), "test-one");
     assert_eq!(row(&e), (8000.0, 900.0, 5100.0, 2000.0), "still ₹900 of yours");
     let m = e.month_plan(&dec); near(m.spend, yours, 0.5, "yours to spend hasn't moved"); near(e.forecast(&e.all_cards()).unwrap().pool, m.spend, 0.5, "nor Safe to spend's month");
     assert!(m.bank_lines(false).contains(&("Others paid you back".into(), "kept for Test One".into(), -2000.0)), "{:?}", m.bank_lines(false));
     assert_eq!(card_row(&e, &dec, "test-one").lines(false).0.replace('\u{a0}', " "), "Bill of 21 Dec · due 10 Jan · ₹5,100 is coming back from others · others have paid you ₹2,000");
+    // the next month's shared spending isn't touched by it, and you can change your mind
+    let mut t = spend.clone(); t.id = "later".into(); t.account = card.clone(); t.ts = day("2027-01-05"); t.amt = 3000.0; e.tx.push(t); at(&mut e, "2027-01-25"); mark(&mut e, "later", true, false);
+    let c = e.all_cards().into_iter().find(|c| c.key == "test-one").unwrap(); assert_eq!((c.others_billed, c.back_billed), (3000.0, 3000.0));
+    at(&mut e, "2026-12-27"); e.tx.retain(|t| t.id != "later");
+    assert_eq!(e.save_edit("back", &edit("")), ""); assert_eq!(row(&e), (8000.0, 900.0, 7100.0, 0.0));
 }
+
 
 /// The bank balance is part of the plan, and Plan, Safe to spend and where you stand are the same sum.
 #[test]

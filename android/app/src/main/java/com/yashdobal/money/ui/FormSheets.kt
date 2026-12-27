@@ -161,6 +161,7 @@ fun TxSheet(d: JSONObject, keep: Save, act: (String, JSONObject) -> Unit, close:
         var always by rememberSaveable(id) { mutableStateOf(d.optBoolean("always")) }
         var other by rememberSaveable(id) { mutableStateOf(d.optBoolean("forOther")) }
         var back by rememberSaveable(id) { mutableStateOf(d.optBoolean("paidBack")) }
+        var backFor by rememberSaveable(id) { mutableStateOf(d.str("backFor")) }
         var note by rememberSaveable(id) { mutableStateOf(d.str("note")) }
 
         // every change saves on its own, a moment after the last tap (a note once you stop typing), and anything not
@@ -174,7 +175,7 @@ fun TxSheet(d: JSONObject, keep: Save, act: (String, JSONObject) -> Unit, close:
             if (what == "card" && card.isEmpty()) return            // a card bill: saved once you pick the card
             state = "saving"
             keep("txSave", JSONObject().put("id", id).put("what", what).put("famAll", famAll).put("card", card).put("cat", cat).put("always", always)
-                .put("forOther", other).put("paidBack", back).put("note", note)) { r -> err = r.error; state = if (r.error == null) "saved" else "" }
+                .put("forOther", other).put("paidBack", back).put("backFor", backFor).put("note", note)) { r -> err = r.error; state = if (r.error == null) "saved" else "" }
         }
         fun changed(typing: Boolean = false) { err = null; pending = true; slow = typing; state = ""; rev++ }
         LaunchedEffect(rev) { if (rev > 0) { delay(if (slow) 1200 else 350); if (pending) push() } }
@@ -214,6 +215,13 @@ fun TxSheet(d: JSONObject, keep: Save, act: (String, JSONObject) -> Unit, close:
                 on = other, label = "Spent for someone else") { other = it; changed() }
             if (notesOk && !inn && what == "spend" && canBack) Divider()
             if (canBack) ToggleRow("undo", "A friend paying me back", "comes off your spending, like a refund", on = back, label = "A friend paying me back") { back = it; changed() }
+        }
+        // which spending it was for: a card's bill (it's then kept for that bill), or anything else (it's yours)
+        val backCards = d.opts("backCards")
+        if (backCards.size > 1 && (if (canBack) back else d.optBoolean("canDelete") && cat == "Paid back")) {
+            SubHead("What was it for?")
+            Chips(backCards, backFor) { backFor = it; changed() }
+            Note(if (backFor.isEmpty()) "It's yours to spend. Pick a card only if it was for something on its bill." else "Kept for that card's bill, so it isn't counted as yours to spend.")
         }
         if (notesOk) NoteField("Note", note, "Anything to remember about it") { note = it; changed(typing = true) }
         if (d.optBoolean("notesNeedUpdate")) Note("Notes and \"spent for someone else\" need one database update first (see Settings).")

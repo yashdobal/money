@@ -101,6 +101,8 @@ pub fn tx(e: &Engine, id: &str) -> Value {
         "folded": NOT_SPEND_PICK.contains(&x.t.cat.as_str()),
         "canRule": t.is_some(), "always": rule_on, "alwaysTitle": format!("Always use this for {}", payee),
         "notesOk": e.notes_ok, "forOther": n.for_someone_else, "canPaidBack": t.is_some() && inn && x.t.kind == "bank", "paidBack": x.paid_back,
+        // money paid back: for a card you'd spent on for someone, or (unless you say so) anything else
+        "backFor": e.back_for(id), "backCards": std::iter::once(opt("", "Something else")).chain(e.back_cards(id).iter().map(|k| opt(k, &e.card_short(k)))).collect::<Vec<_>>(),
         "note": n.note, "notesNeedUpdate": !e.notes_ok && e.data_in,
         "rev": rev, "canDelete": x.man,
     })
@@ -130,7 +132,7 @@ fn tx_save(e: &mut Engine, a: &Value) -> Value {
     let has_t = e.tx.iter().any(|y| y.id == id);
     let rule_on = e.tx.iter().find(|y| y.id == id).and_then(|t| e.rule_for(&t.desc)).map(|r| r.1 == x.t.cat).unwrap_or(false);
     let n0 = e.note_of(&id).map(|n| n.note.clone()).unwrap_or_default();
-    let ed = Edit { category: s(a, "cat"), always: has_t && b(a, "always"), rule_was: rule_on, for_other: b(a, "forOther"), paid_back: b(a, "paidBack"),
+    let ed = Edit { category: s(a, "cat"), always: has_t && b(a, "always"), rule_was: rule_on, for_other: b(a, "forOther"), paid_back: b(a, "paidBack"), back_for: s(a, "backFor"),
         note: if e.notes_ok { s(a, "note") } else { n0 } };
     let m = e.save_edit(&id, &ed);
     if !m.is_empty() { return json!({ "error": m, "field": "" }); }

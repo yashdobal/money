@@ -353,6 +353,8 @@ impl Engine {
             let lines: Vec<&Tx> = self.tx.iter().filter(|t| st.members.iter().any(|m| *m == t.account)).chain(added.iter()).collect();
             let spent = |t0: Ms| lines.iter().filter(|t| t.ts > t0).map(|t| if t.out() { t.amt } else { -t.amt }).sum::<f64>().max(0.0);
             let others = |t0: Ms| lines.iter().filter(|t| t.ts > t0 && t.out() && self.note_of(&t.id).map(|n| n.for_someone_else).unwrap_or(false)).map(|t| t.amt).sum::<f64>();
+            let repaid_on = self.repaid_on(g);
+            let still = |t0: Ms| lines.iter().filter(|t| t.ts > t0 && t.out() && self.note_of(&t.id).map(|n| n.for_someone_else).unwrap_or(false)).map(|t| t.amt - repaid_on.get(&t.id).copied().unwrap_or(0.0)).sum::<f64>();
             // what's owed now, oldest first: an earlier salary's part, this one's, a later one's
             let newer = to.map(|t| spent(t).min(st.owed)).unwrap_or(0.0);
             let older = from.map(|t| (st.owed - spent(t)).max(0.0)).unwrap_or(0.0);
@@ -371,8 +373,8 @@ impl Engine {
             } else { 0.0 };
             // spent for someone else and coming back: the newest part of it first belongs to the later salary
             let owed_back: f64 = back.iter().filter(|p| p.card == *g).map(|p| p.amt).sum();
-            let back_new = to.map(|t| others(t).min(newer)).unwrap_or(0.0).min(owed_back);
-            let b = from.map(|t| others(t).min(owed_back)).unwrap_or(owed_back - back_new).min(left);
+            let back_new = to.map(|t| still(t).min(newer)).unwrap_or(0.0).min(owed_back);
+            let b = from.map(|t| still(t).min(owed_back)).unwrap_or(owed_back - back_new).min(left);
             // and what they've already paid you for it: it's in your bank, for this bill, not yours to find again
             let all_others = st.others_billed + st.others_unbilled;
             let all_new = to.map(|t| others(t).min(newer)).unwrap_or(0.0).min(all_others);
@@ -415,7 +417,7 @@ impl Engine {
             let ahead: f64 = bank.iter().filter(|t| t.t.ts >= cyc.p0 - 5 * D && t.t.ts < from && t.t.out() && self.planned_tx.get(&t.t.id).map(|n| *n == self.family_item() || n == "SIP" || n == "Emergency fund").unwrap_or(false)).map(|t| t.t.amt).sum();
             let adds = bal - moved + ahead - if m.sal.in_balance { m.sal.amt } else { 0.0 };
             // only what they paid before it came in is part of that; money since then isn't counted in the first place
-            let early: f64 = self.bank_tx().iter().filter(|t| t.t.ts < from && t.t.dir == "in" && (self.paid_back(&t.t.id) || (t.man && t.t.cat == "Paid back"))).map(|t| t.t.amt).sum();
+            let early: f64 = self.group_order.iter().flat_map(|g| self.paid_back_for(g)).filter(|x| x.0 < from).map(|x| x.1).sum();
             let held = held.min(early);
             return Some(InBank { now: bal, adds: adds - held, came: true, held, held_for, ..Default::default() });
         }

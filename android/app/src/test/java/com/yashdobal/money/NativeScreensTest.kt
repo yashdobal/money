@@ -585,6 +585,16 @@ class NativeScreensTest {
     private fun firstTx(f: String): String = Engine.get("activity", JSONObject().put("f", f).put("limit", 1000))
         .getJSONArray("days").getJSONObject(0).getJSONArray("rows").getJSONObject(0).getString("id")
 
+    /** Money a friend paid back: it's yours, unless you say it was for a card's bill. */
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun txPaidBack() {
+        page("native-tx-payback", sheet = true, figures = { Engine.get("tx", JSONObject().put("key", "demo-payback-rohan")) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }, {}) {} }
+        rule.onNodeWithText("What was it for?").assertExists()
+        rule.onNodeWithText("It's yours to spend. Pick a card only if it was for something on its bill.").assertExists()
+        rule.onNodeWithText("Lotus Orbit").performClick(); rule.waitForIdle(); rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Kept for that card's bill, so it isn't counted as yours to spend.").assertExists()
+    }
+
     @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
     @Test fun txCard() = page("native-tx", sheet = true, figures = { Engine.get("tx", JSONObject().put("key", firstTx("cards"))) }) { TxSheet(it, { _, _, _ -> }, { _, _ -> }, {}) {} }
 

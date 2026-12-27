@@ -349,8 +349,7 @@ mod tests {
         assert_eq!(load_fixture(&fixture(), AT + 4 * 86_400_000), r#"{"ok":true}"#);   // 8 December: November's still has card bills to pay
         let p8 = get("plan", json!({}))["planner"].clone();
         assert_eq!(p8["views"], json!([{ "value": "cur", "label": "This month · 30 Nov" }, { "value": "next", "label": "Next · 31 Dec" }]));
-        assert_eq!(p8["bank"], json!([{ "title": "In the bank before it came in", "detail": "₹46,931 is there now", "text": "₹5,220", "out": false },
-            { "title": "Others paid you back", "detail": "kept for Lotus Orbit", "text": "−₹1,250", "out": true }]));
+        assert_eq!(p8["bank"], json!([{ "title": "In the bank before it came in", "detail": "₹46,931 is there now", "text": "₹5,220", "out": false }]));
         assert_eq!(load_fixture(&fixture(), AT + 23 * 86_400_000), r#"{"ok":true}"#);  // 27 December: nearly payday
         let v = |v: &str| get("plan", json!({ "view": v }))["planner"].clone();
         let p = v("");
@@ -360,9 +359,15 @@ mod tests {
         let line = |p: &Value, c: &str| p["cards"].as_array().unwrap().iter().find(|x| x["title"] == c).unwrap()["detail"].as_str().unwrap().replace('\u{a0}', " ");
         assert_eq!(line(&v("next"), "Harbour Miles"), "₹18,450 due 1 Dec · ₹12,070 more due 31 Dec");
         assert_eq!(v("next")["cardsNote"], "Everything on your cards today, whatever its due date.");
-        assert_eq!(v("next")["bank"], json!([{ "title": "Money in bank", "detail": "your balance now", "text": "₹46,931", "out": false }, { "title": "Still to go before 31 Dec", "detail": "SIP", "text": "−₹8,510", "out": true },
-            { "title": "Others paid you back", "detail": "kept for Lotus Orbit", "text": "−₹1,250", "out": true }]));
-        assert_eq!((v("next")["left"].as_str(), v("next")["yours"]["text"].as_str()), (Some("₹1,21,771"), Some("₹40,088")));
+        assert_eq!(v("next")["bank"], json!([{ "title": "Money in bank", "detail": "your balance now", "text": "₹46,931", "out": false }, { "title": "Still to go before 31 Dec", "detail": "SIP", "text": "−₹8,510", "out": true }]));
+        assert_eq!((v("next")["left"].as_str(), v("next")["yours"]["text"].as_str()), (Some("₹1,23,021"), Some("₹41,338")));
+        // money a friend paid back is yours, until you say on it that it was for a card's bill
+        let (id, tx) = get("activity", json!({ "f": "in", "limit": 1000 }))["days"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone())
+            .map(|r| { let id = r["id"].as_str().unwrap().to_string(); let t = get("tx", json!({ "key": id })); (id, t) }).find(|(_, t)| t["paidBack"] == true).expect("a payback in the demo");
+        assert_eq!((tx["backFor"].as_str(), tx["backCards"][0]["label"].as_str(), tx["backCards"][1]["label"].as_str()), (Some(""), Some("Something else"), Some("Lotus Orbit")), "{}", tx);
+        let save = |card: &str| { let r = doit("txSave", json!({ "id": id, "what": "spend", "cat": tx["cat"], "paidBack": true, "backFor": card, "note": tx["note"] })); assert!(r.get("error").is_none(), "{}", r); };
+        save(tx["backCards"][1]["value"].as_str().unwrap()); assert_eq!(get("tx", json!({ "key": id }))["backFor"], tx["backCards"][1]["value"]);
+        save(""); assert_eq!(get("tx", json!({ "key": id }))["backFor"], ""); assert_eq!(get("tx", json!({ "key": id }))["paidBack"], true);
         // and January's has none yet
         assert_eq!((v("after")["cards"].clone(), v("after")["bank"].clone()), (json!([]), json!([])));
         assert_eq!(v("after")["cardsNote"], "No card bills yet. What you spend on cards after 31 Dec is paid from this salary.");
