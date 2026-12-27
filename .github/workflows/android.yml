@@ -63,6 +63,9 @@ jobs:
             grep -E "^e: " logs/apk-build.log | head -15 | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error::$(grep -A12 'What went wrong' logs/apk-build.log | head -14 | tr '\n' ' ' | cut -c1-1500)"
             exit 1; }
+      - name: Keep the Android the tests run on (its server sometimes answers "too many requests")
+        uses: actions/cache@v4
+        with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.14.1-android-34 }
       - name: Tests on the build machine (alert rules, widget numbers, the native screens on the real engine, pictures)
         run: |
           set -o pipefail
