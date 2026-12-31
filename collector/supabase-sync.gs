@@ -11,7 +11,8 @@
  *        Property: ingestSecret     Value: the sync secret Claude gave you
  *      The secret lives there, never in the code.
  *   3. Back in the editor pick setupSupabaseSync in the function list and press Run. The log shows the result.
- *   4. Pick installRefreshCheck and press Run once: the app's Refresh button then runs the collector within a minute.
+ *   4. In money-collector, pick installTrigger and press Run once: it runs every hour, and within a minute of the app's
+ *      reload button.
  *
  * From Phase 3 the app owns your settings, planner choices, card payments, goals and payee rules. Each sync brings
  * the app's copy back and writes it into the App data tab, so the old dashboard and the daily check see your changes.
@@ -73,12 +74,26 @@ function syncToSupabase(runMessage) {
   }
 }
 
-/** Every minute: has the app's Refresh button asked for a run? If so, collect now (which also syncs). */
+/**
+ * Every minute: has the app's reload button asked for a run? If so, collect now (which also syncs).
+ *
+ * Kept as light as can be: it runs 1,440 times a day, and Google gives a personal account 90 minutes of scheduled
+ * running a day for everything, the hourly run included. So it never opens the spreadsheet, and from 1 to 6 in the
+ * morning it looks only every 10 minutes.
+ * It also stands in for the hourly run: if that's more than 70 minutes late, it collects (at most every 30 minutes).
+ */
 function checkRefresh() {
-  var secret = PropertiesService.getScriptProperties().getProperty('ingestSecret');
-  if (!secret) return;
-  var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('sheetId'));
-  var body = JSON.stringify({ kind: 'poll', sheetId: ss.getId(), sentAt: new Date().toISOString() });
+  var now = new Date();
+  if (now.getHours() >= 1 && now.getHours() < 6 && now.getMinutes() % 10 !== 0) return;
+  var store = PropertiesService.getScriptProperties(), props = store.getProperties();
+  var secret = props.ingestSecret, sheetId = props.sheetId;
+  if (!secret || !sheetId) return;
+  if (now - Number(props.lastRun || 0) > 70 * 60000 && now - Number(props.healedAt || 0) > 30 * 60000) {
+    store.setProperty('healedAt', String(now.getTime()));
+    console.log('The hourly run is late: ' + collect());
+    return;
+  }
+  var body = JSON.stringify({ kind: 'poll', sheetId: sheetId, sentAt: now.toISOString() });
   var time = String(Date.now());
   var sig = Utilities.computeHmacSha256Signature(time + '.' + body, secret, Utilities.Charset.UTF_8)
     .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');

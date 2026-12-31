@@ -70,7 +70,7 @@ pub fn signed_out() {
 
 /// When the app comes back to the front: new bank SMS.
 pub fn resumed() {
-    if *PHASE.peek() == Phase::Ready && !*DEMO.peek() { crate::sms::scan(); }
+    if *PHASE.peek() == Phase::Ready && !*DEMO.peek() { crate::sms::scan(); dioxus::core::spawn_forever(async { crate::state::retry_now().await; }); }
 }
 
 /* ---------------- alerts ---------------- */
@@ -162,4 +162,9 @@ pub fn start() {
     });
     if let Some(d) = web_sys::window().and_then(|w| w.document()) { let _ = d.add_event_listener_with_callback("visibilitychange", v.as_ref().unchecked_ref()); }
     v.forget();
+    // the connection is back: load at once if the last try failed
+    let rt3 = dioxus::core::Runtime::current();
+    let o = Closure::<dyn Fn()>::new(move || { rt3.in_scope(dioxus::prelude::ScopeId::ROOT, || { dioxus::core::spawn_forever(async { crate::state::retry_now().await; }); }); });
+    if let Some(w) = web_sys::window() { let _ = w.add_event_listener_with_callback("online", o.as_ref().unchecked_ref()); }
+    o.forget();
 }

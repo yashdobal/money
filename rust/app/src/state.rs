@@ -259,9 +259,36 @@ pub async fn fresh() -> Option<Session> {
     match api::refresh(&s).await {
         Ok(n) => { session_keep(&n); *SESSION.write() = Some(n.clone()); Some(n) }
         // offline: keep your sign-in and say so; the next try renews it
-        Err(api::Renew::Offline(e)) => { *FEED.write() = Feed { tone: "warn", text: format!("Offline: {}", e) }; if *PHASE.peek() == Phase::Loading { *PHASE.write() = Phase::Ready; } None }
+        Err(api::Renew::Offline(e)) => { *FEED.write() = Feed { tone: "warn", text: format!("Trying again · {}", e) }; plan_retry(); if *PHASE.peek() == Phase::Loading { *PHASE.write() = Phase::Ready; } None }
         Err(api::Renew::Refused(_)) => { sign_out(); toast("Your sign-in ran out. Sign in again with a code.", "warn"); None }
     }
+}
+
+thread_local! {
+    /// Loads that failed in a row, and when the app last asked for an email check by itself.
+    static MISSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static ASKED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+fn page_hidden() -> bool { web_sys::window().and_then(|w| w.document()).map(|d| d.hidden()).unwrap_or(false) }
+/// A load failed: try again by itself, quickly at first, then every minute (not while the page is out of sight).
+fn plan_retry() {
+    let n = MISSES.with(|m| { m.set(m.get() + 1); m.get() });
+    let wait = [3_000, 8_000, 20_000, 45_000].get(n as usize - 1).copied().unwrap_or(60_000);
+    dioxus::core::spawn_forever(async move {
+        gloo_timers::future::TimeoutFuture::new(wait).await;
+        if MISSES.with(|m| m.get()) == n && !page_hidden() { retry_now().await; }
+    });
+}
+/// Loads again if the last try failed (the connection is back, or the page is in front again).
+pub async fn retry_now() {
+    if MISSES.with(|m| m.get()) > 0 && !*BUSY.peek() && SESSION.peek().is_some() { load().await; }
+}
+/// The hourly email check is late (75 minutes) and you're looking at the page: ask for one, at most every 15 minutes.
+fn check_if_late() {
+    let now = js_sys::Date::now();
+    let late = eng(|e| e.last_run.map(|t| now - t as f64 > 75.0 * 60_000.0).unwrap_or(false));
+    if !late || page_hidden() || crate::lock::in_app() || now - ASKED.with(|a| a.get()) < 15.0 * 60_000.0 { return; }
+    dioxus::core::spawn_forever(async { refresh().await; });
 }
 
 /// Load the latest from your account into the engine.
@@ -284,15 +311,19 @@ pub async fn load() {
             *FEED.write() = Feed { tone: "ok", text: if n > 0 { format!("Emails checked {}", ago) } else { "Connected. No transactions yet.".into() } };
             step("drawing the screen");
             *PHASE.write() = Phase::Ready;
+            MISSES.with(|m| m.set(0));
             crate::native::loaded();
         }
         Err(e) => {
-            *FEED.write() = Feed { tone: "warn", text: format!("Couldn't load: {}", e) };
+            let online = web_sys::window().map(|w| w.navigator().on_line()).unwrap_or(true);
+            *FEED.write() = Feed { tone: "warn", text: if online { format!("Trying again · {}", e) } else { "No internet · trying again when it's back".into() } };
+            plan_retry();
             if *PHASE.read() == Phase::Loading { *PHASE.write() = Phase::Ready; }
         }
     }
     *BUSY.write() = false;
     bump();
+    if MISSES.with(|m| m.get()) == 0 { check_if_late(); }
 }
 
 /// Refresh: ask the collector to read Gmail now, wait for it (up to about 2½ minutes), then load what it found.
@@ -300,6 +331,7 @@ pub async fn refresh() {
     if *BUSY.read() { return; }
     if *DEMO.read() { *FEED.write() = Feed { tone: "ok", text: "The demo doesn't check email".into() }; return; }
     crate::sms::scan();
+    ASKED.with(|a| a.set(js_sys::Date::now()));
     let Some(s) = fresh().await else { return };
     *BUSY.write() = true;
     *FEED.write() = Feed { tone: "warn", text: "Asking the collector to check Gmail…".into() };
@@ -307,15 +339,17 @@ pub async fn refresh() {
     let had = eng(|e| e.tx.len());
     let asked = api::call_app(&s, serde_json::json!({ "action": "refresh" })).await;
     if !matches!(asked, Ok((200, _))) { crate::haptics::haptic("error"); }
+    let mut done = false;
     if let Ok((200, _)) = asked {
         for i in 0..38 {
             gloo_timers::future::TimeoutFuture::new(4000).await;
             *FEED.write() = Feed { tone: "warn", text: format!("Checking Gmail… ({} s)", (i + 1) * 4) };
-            if api::last_sync(&s).await.unwrap_or(0) > before { break; }
+            if api::last_sync(&s).await.unwrap_or(0) > before { done = true; break; }
         }
     }
     *BUSY.write() = false;
     load().await;
+    if !done && FEED.read().tone == "ok" { toast("The email reader in your Google Sheet didn't answer", "warn"); }
     // something new came in: a confirming buzz; nothing new: a soft one, so you know it finished
     if FEED.read().tone == "ok" { crate::haptics::haptic(if eng(|e| e.tx.len()) > had { "confirm" } else { "drop" }); }
     else { crate::haptics::haptic("error"); }

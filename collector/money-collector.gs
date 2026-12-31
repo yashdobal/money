@@ -1,5 +1,6 @@
 /**
- * Money collector + dashboard — v4.5 (v4.5: a subscription paid by UPI AutoPay counts as spending; v4.4: reads Axis credit card alerts; v4.1: syncs the Sheet to the new app after each run;
+ * Money collector + dashboard — v4.6 (v4.6: reads HDFC's "You have received a credit" emails (salary) and "credited to your account ending in"; most
+ *   runs look back 2 days, not 10, so the app's minute-by-minute check fits Google's daily limit; the log names bank alerts it couldn't read; v4.5: a subscription paid by UPI AutoPay counts as spending; v4.4: reads Axis credit card alerts; v4.1: syncs the Sheet to the new app after each run;
  *   v4.2: the app owns settings, planner, payments, goals and rules, and each run copies them back into App data;
  *   v4.3: App data also keeps your salary & fixed payments from the app, as 'cfg')
  * -----------------------------------------------------------------------------
@@ -32,7 +33,9 @@ var SENDERS = [
 // amount, which the bank debit alert never does. Only those two kinds are read.
 var CRED_QUERY = '(from:cred.club {subject:"payment was successful" subject:"new bill"})';
 
-var LOOKBACK_DAYS = 10;
+var VERSION       = '4.6';
+var LOOKBACK_DAYS = 10;      // once a day, after an update, and after a gap
+var QUICK_DAYS    = 2;       // every other run: Google gives a personal account 90 minutes of scheduled running a day
 var BACKFILL_DAYS = 120;
 var SHEET_NAME    = 'Transactions';
 var EVENTS_NAME   = 'Card events';
@@ -71,16 +74,26 @@ var EVENT_HEADERS = ['Message ID','Email date','Card','Type','Amount','Minimum d
 // PART 1 — collecting
 // ===========================================================================
 
-function collect()  { return run_(LOOKBACK_DAYS); }
+function collect()  { return run_(lookback_()); }
 function backfill() { return run_(BACKFILL_DAYS); }
 
+/** How far back this run looks: 2 days, or 10 once a day, the first time after an update, and after a day without runs. */
+function lookback_() {
+  var p = PropertiesService.getScriptProperties(), now = Date.now(), H = 3600000;
+  var full = String(p.getProperty('lastFull') || '').split('|');            // "4.6|<time>"
+  if (full[0] !== VERSION || now - Number(full[1] || 0) > 20 * H || now - Number(p.getProperty('lastRun') || 0) > 24 * H) return LOOKBACK_DAYS;
+  return QUICK_DAYS;
+}
+
+/** Run once after pasting a new version: the hourly run, and the every-minute check for the app's reload button. */
 function installTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'collect') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('collect').timeBased().everyHours(1).create();
-  collect();
-  var msg = 'Schedule installed. The collector now runs every hour.';
+  if (typeof installRefreshCheck === 'function') installRefreshCheck();
+  var msg = 'Schedule installed. The collector now runs every hour. This run: ' + collect();
+  console.log(msg);
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
   return msg;
 }
@@ -125,10 +138,11 @@ function runLocked_(days) {
 
   var query = '({from:' + SENDERS.join(' from:') + '} OR ' + CRED_QUERY + ') newer_than:' + days + 'd';
   var threads = GmailApp.search(query, 0, 400);
-  var rows = [], events = [], skipped = 0, unparsed = 0;
+  var rows = [], events = [], skipped = 0, unparsed = 0, unread = [];
 
-  threads.forEach(function (thread) {
-    thread.getMessages().forEach(function (msg) {
+  // all the threads' messages in one go: far quicker than asking thread by thread
+  (threads.length ? GmailApp.getMessagesForThreads(threads) : []).forEach(function (messages) {
+    messages.forEach(function (msg) {
       var id = msg.getId();
       if (seen[id]) { skipped++; return; }
       var c;
@@ -143,7 +157,7 @@ function runLocked_(days) {
       }
       var tx;
       try { tx = parseMessage_(c); } catch (err) { tx = null; }
-      if (!tx) { unparsed++; return; }
+      if (!tx) { unparsed++; if (looksLikeMoney_(c)) unread.push(c.subject.slice(0, 60)); return; }
       seen[id] = true;
       rows.push([
         tx.id, tx.date, tx.date.getDate(),
@@ -171,12 +185,22 @@ function runLocked_(days) {
   }
 
   PropertiesService.getScriptProperties().setProperty('lastRun', String(started.getTime()));
+  if (days >= LOOKBACK_DAYS) PropertiesService.getScriptProperties().setProperty('lastFull', VERSION + '|' + started.getTime());
   var msg = 'Added ' + rows.length + (events.length ? ' + ' + events.length + ' statements/payments' : '') +
             ', already had ' + skipped + ', ignored ' + unparsed + ' non-transaction emails';
+  // a bank changed its wording: say so, rather than let the payment go missing quietly
+  if (unread.length) msg += ' · COULD NOT READ ' + unread.length + ': ' + unread.slice(0, 3).join(' | ');
   // v4.1: mirror the Sheet into the new app's database (supabase-sync.gs). A failure only notes itself in the log.
   if (typeof syncToSupabase === 'function') msg += ' · ' + syncToSupabase(msg);
   writeLog_(ss, started, msg);
   return msg;
+}
+
+/** An email that says money moved, though no reader here understood it (not OTPs, statements or advance notices). */
+function looksLikeMoney_(c) {
+  if (/\botp\b|statement|pre-?debit|offer|reward|voucher|registration|application|declined|failed/i.test(c.subject)) return false;
+  return /(?:Rs\.?|INR|₹)\s*[\d,]{2,}/i.test(c.body) && !/\bOTP\b|will be debited|declined/i.test(c.body) &&
+    /\b(?:has been|is|was)\s+(?:successfully\s+)?(?:debited|credited|deposited|spent)|received a credit/i.test(c.body);
 }
 
 function ensureSheet_(ss) {
@@ -391,10 +415,17 @@ function parseEvent_(c) {
  *   UPI in    "Rs.500.00 is successfully credited to your account **1234 by VPA friend@okhdfcbank A FRIEND on 01-11-26."
  *   NEFT in   "Update! INR 54,606.00 deposited in HDFC Bank A/c XX1234 on 30-OCT-26 for NEFT Cr-HDFC0000000-EXAMPLE EMPLOYER
  *              LTD-YOUR NAME-EMP0001.Avl bal INR 54,606.00."
+ *   Credit    "You have received a credit in your HDFC Bank account. Details of the transaction: Amount received: INR
+ *   (salary)   54,606.00 Account: XX1234 Date: 31-DEC-2026 Reference Details: FT- 1234567890 - XXXXXXXXXX0001 - EXAMPLE
+ *              EMPLOYER LIMITED- Salary Dec 2026 Available Balance: INR …"  (since Dec 2026)
+ *   UPI in    "Rs.500.00 has been successfully credited to your HDFC Bank account ending in 1234. Transaction Details: a. Date:
+ *   (newer)    04-12-26 b. Sender: A FRIEND (VPA: ******1234@apl) c. UPI Reference No.: 630000000000"  (since Dec 2026)
  * The alert has a date but no time: the email's own time is used when it's the same day.
  * Returns a row in the Axis shape (raw = "UPI/<ref>/<name>" or "NEFT//<name>", so refine_ names and files it).
  */
 function hdfcAccount_(hb, fallback) {
+  var c = hdfcCredit_(hb, fallback);
+  if (c) return c;
   var m = hb.match(/(?:Rs\.?|INR)\s*([\d,]+(?:\.\d+)?)\s*(?:has been|is|was)?\s*(?:successfully\s*)?(debited|credited|deposited)\s+(?:from|to|in(?:to)?)\s+(?:your\s+)?(?:HDFC Bank\s+)?(?:a\/c|account)\s*(?:ending|no\.?)?\s*(?:XX|\*+|x+)?(\d{4})(.*?)\s+on\s+(\d{1,2})-([A-Za-z]{3}|\d{1,2})-(\d{2,4})(.*)$/i);
   if (!m) return null;
   var mon = /^\d+$/.test(m[6]) ? +m[6] - 1 : ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[6].toLowerCase());
@@ -416,6 +447,34 @@ function hdfcAccount_(hb, fallback) {
   }
   return { account: 'HDFC Bank Savings XX' + m[3], kind: 'bank', date: at, amount: num_(m[1]),
            direction: /debited/i.test(m[2]) ? 'out' : 'in', description: desc, raw: raw };
+}
+
+/** The two newer HDFC credit emails, which list their details one per line. Null for any other email. */
+function hdfcCredit_(hb, fallback) {
+  var amt, acc, raw = '', m;
+  if (/received a credit in your HDFC Bank account/i.test(hb)) {
+    amt = hb.match(/Amount received:?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+(?:\.\d+)?)/i);
+    acc = hb.match(/Account:?\s*(?:XX|x+|\*+)?\s*(\d{4})\b/i);
+    var ref = (hb.match(/Reference Details:?\s*(.*?)\s*(?:Available Balance|For real-time|Thank you|Warm Regards|$)/i) || [])[1] || '';
+    // "FT- 1234567890 - XXXXXXXXXX0001 - EXAMPLE EMPLOYER LIMITED- Salary Dec 2026": the name, then the note, without the numbers
+    var parts = ref.split('-').map(function (x) { return x.trim(); }).filter(function (x) {
+      return x && !/^[\dX*\s]+$/i.test(x) && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(x) && !/^(FT|TPT|NEFT|IMPS|RTGS|UPI|ACH)( ?(CR|C|D))?$/i.test(x);
+    });
+    raw = [titleish_(parts[0] || 'Deposit')].concat(parts.slice(1)).join(' - ');
+  } else if ((m = hb.match(/(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*has been (?:successfully )?credited to your (?:HDFC Bank )?(?:a\/c|account) ending in\s*(?:XX|x+|\*+)?(\d{4})/i))) {
+    amt = m; acc = [m[0], m[2]];
+    var who = (hb.match(/Sender:?\s*(.*?)\s*(?:\(|[a-e]\.\s|Need Help|$)/i) || [])[1] || '';
+    var no = (hb.match(/Reference No\.?:?\s*(\d{6,})/i) || [])[1] || 'x';
+    raw = 'UPI/' + no + '/' + who;
+  }
+  if (!amt || !acc) return null;
+  var d = hb.match(/\bDate:?\s*(\d{1,2})-([A-Za-z]{3}|\d{1,2})-(\d{2,4})/i), at = fallback;
+  if (d) {
+    var mon = /^\d+$/.test(d[2]) ? +d[2] - 1 : MONTHS_.indexOf(d[2].toLowerCase()), yr = d[3].length === 2 ? yy_(d[3]) : +d[3];
+    var same = fallback && fallback.getFullYear() === yr && fallback.getMonth() === mon && fallback.getDate() === +d[1];
+    if (mon >= 0 && !same) at = new Date(yr, mon, +d[1], 12, 0);
+  }
+  return { account: 'HDFC Bank Savings XX' + acc[1], kind: 'bank', date: at, amount: num_(amt[1]), direction: 'in', description: 'Deposit', raw: raw };
 }
 
 /** An account's last 4 digits where the bank's email leaves them out (Axis's UPI alerts, SBI Card's auto-debits): kept in

@@ -28,7 +28,7 @@ pub fn old_session_key() -> String {
 pub struct Session { pub access_token: String, pub refresh_token: String, pub expires_at: i64, pub email: String }
 
 async fn read(r: Result<Response, gloo_net::Error>) -> Result<(u16, Value), String> {
-    let r = r.map_err(|e| format!("You're offline or the server didn't answer ({})", e))?;
+    let r = r.map_err(|e| format!("no answer from your account ({})", e))?;
     let status = r.status();
     let v = r.json::<Value>().await.unwrap_or(Value::Null);
     Ok((status, v))
@@ -83,6 +83,18 @@ pub fn session_from_old(raw: &str) -> Option<Session> {
     Some(s)
 }
 
+/// Reads a path, trying up to three times when the connection drops or the server is busy for a moment: one lost
+/// request (a phone just unlocked, Wi-Fi to mobile data) isn't being offline.
+async fn read_get(s: &Session, url: &str) -> Result<(u16, Value), String> {
+    let mut n = 0;
+    loop {
+        let r = read(Request::get(url).header("apikey", &key()).header("authorization", &format!("Bearer {}", s.access_token)).send().await).await;
+        let again = match &r { Err(_) => true, Ok((st, _)) => (502..=504).contains(st) };
+        if !again || n >= 2 { return r; }
+        gloo_timers::future::TimeoutFuture::new([700, 2_000][n]).await;
+        n += 1;
+    }
+}
 /// Every row of a table (1,000 at a time), as the app reads it.
 async fn table(s: &Session, name: &str, select: &str, order: Option<&str>) -> Result<Vec<Value>, String> {
     let mut out = vec![];
@@ -91,8 +103,7 @@ async fn table(s: &Session, name: &str, select: &str, order: Option<&str>) -> Re
     loop {
         let mut q = format!("{}/rest/v1/{}?select={}&limit=1000&offset={}", url(), name, js_sys::encode_uri_component(select), from);
         if let Some(o) = order { q.push_str(&format!("&order={}.asc.nullslast", o)); }
-        let r = Request::get(&q).header("apikey", &key()).header("authorization", &format!("Bearer {}", s.access_token)).send().await;
-        let (st, v) = read(r).await?;
+        let (st, v) = read_get(s, &q).await?;
         if st >= 400 { return Err(format!("{}: {}", name, err_of(&v, st))); }
         let rows = v.as_array().cloned().unwrap_or_default();
         let n = rows.len();
@@ -102,7 +113,7 @@ async fn table(s: &Session, name: &str, select: &str, order: Option<&str>) -> Re
     }
 }
 async fn get(s: &Session, path: &str) -> Result<(u16, Value), String> {
-    read(Request::get(&format!("{}/rest/v1/{}", url(), path)).header("apikey", &key()).header("authorization", &format!("Bearer {}", s.access_token)).send().await).await
+    read_get(s, &format!("{}/rest/v1/{}", url(), path)).await
 }
 
 /// Everything the app shows (getData).

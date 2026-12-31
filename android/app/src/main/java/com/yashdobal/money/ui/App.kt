@@ -346,15 +346,22 @@ fun App(m: MoneyModel, locked: Boolean, lockText: CharSequence, unlock: () -> Un
 }
 
 @Composable
-private fun Header(m: MoneyModel, place: Place, pick: (Place) -> Unit) {
+private fun Header(m: MoneyModel, place: Place, pick: (Place) -> Unit) =
+    HeaderRow(m.today?.date ?: "", place, m.feed, m.feedTone, m.checking, reload = { m.readEmails() }, pick = pick)
+
+/** The date, the page's name, how fresh the emails are; and at the right, reload and More. */
+@Composable
+internal fun HeaderRow(date: String, place: Place, feed: String, tone: String, checking: Boolean, reload: () -> Unit, pick: (Place) -> Unit) {
     val p = P
     Row(Modifier.fillMaxWidth().padding(horizontal = S.page, vertical = S.l), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
-            Text(m.today?.date?.uppercase() ?: "", style = Type.eyebrow, color = p.ink3)
+            Text(date.uppercase(), style = Type.eyebrow, color = p.ink3)
             Text(place.label, style = Type.title, color = p.ink)
-            if (m.feed.isNotEmpty()) Text(m.feed, style = Type.small, color = toneColor(p, m.feedTone).let { if (m.feedTone.isEmpty()) p.ink3 else it })
+            if (feed.isNotEmpty()) Text(feed, style = Type.small, color = if (tone.isEmpty()) p.ink3 else toneColor(p, tone))
         }
         Spacer(Modifier.width(S.m))
+        ReloadButton(checking, reload)
+        Spacer(Modifier.width(S.s))
         TopMenu(place, MORE, pick)
     }
 }

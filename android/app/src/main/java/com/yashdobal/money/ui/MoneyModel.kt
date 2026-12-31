@@ -1,7 +1,8 @@
 package com.yashdobal.money.ui
 
 import android.app.Application
-import android.text.format.DateUtils
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,11 +13,13 @@ import com.yashdobal.money.Alerts
 import com.yashdobal.money.Prefs
 import com.yashdobal.money.WidgetStore
 import com.yashdobal.money.core.Engine
+import com.yashdobal.money.core.Net
 import com.yashdobal.money.core.Offline
 import com.yashdobal.money.core.Refused
 import com.yashdobal.money.core.Store
 import com.yashdobal.money.core.Supabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,7 +42,7 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     var phase by mutableStateOf(Phase.Starting); private set
     var today by mutableStateOf<Today?>(null); private set
     var refreshing by mutableStateOf(false); private set
-    /** A short line under the title: "Updated 2 min ago", "Offline · your last figures", … */
+    /** A short line under the title: "Emails checked 2 min ago", "No internet · showing your last figures", … */
     var feed by mutableStateOf(""); private set
     var feedTone by mutableStateOf(""); private set
     var problem by mutableStateOf<String?>(null); private set
@@ -64,6 +67,14 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     /** A change made here that your account doesn't have yet (you were offline): sent before anything is reloaded. */
     private var unsent = false
     private var loading = false
+    /** When the collector last read your emails, and the payments loaded so far. */
+    private var checkedAt: Long? = null
+    private var seen: Set<String> = emptySet()
+    /** Loads that failed in a row; the next try is already planned (retry). */
+    private var misses = 0
+    private var retry: Job? = null
+    private var visible = false
+    private var clock: Job? = null
 
     private fun start() = viewModelScope.launch {
         if (Store.isDemo) {
@@ -76,7 +87,11 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
         val cached = withContext(Dispatchers.IO) { Store.cached(c) }
         if (cached != null) {
             runCatching { work { Engine.load(cached) }; screens() }
-            if (today != null) { phase = Phase.Ready; feed = "Your last figures" }
+            if (today != null) {
+                phase = Phase.Ready
+                withContext(Dispatchers.IO) { runCatching { Store.facts(cached) }.getOrNull() }?.let { checkedAt = it.first; seen = it.second }
+                feedNow()
+            }
         }
         refresh()
     }
@@ -144,19 +159,60 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     /** Every transaction as CSV: the file's name and its text. */
     suspend fun csv(): Pair<String, String>? = screen("csv")?.let { it.optString("name") to it.optString("text") }
 
-    /** Asks the collector to read Gmail now, then loads what came in. */
-    fun readEmails() = viewModelScope.launch {
+    /** The reload button: emails are being checked now. */
+    var checking by mutableStateOf(false); private set
+    private var askedAt = 0L
+
+    /**
+     * Asks the collector to read Gmail now, waits for it (up to about 2½ minutes: it looks for a request once a
+     * minute), then loads what came in. `auto`: the app asked by itself because the hourly check is late, so it says
+     * nothing unless something new came.
+     */
+    fun readEmails(auto: Boolean = false) = viewModelScope.launch {
         if (Store.isDemo) { say("The demo doesn't check email"); return@launch }
-        say("Asking the collector to check Gmail…")
+        if (checking) return@launch
+        checking = true
+        askedAt = System.currentTimeMillis()
+        val had = seen
+        var note: Pair<String, String>? = null
         try {
-            val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: return@launch
-            val r = withContext(Dispatchers.IO) { Supabase.call("POST", "/functions/v1/app", JSONObject().put("action", "refresh").toString(), token = s.accessToken) }
-            if (!r.ok) { say("Couldn't reach the collector: ${r.error()}", "alert"); return@launch }
-            feed = "Checking Gmail…"; feedTone = "warn"
-            kotlinx.coroutines.delay(30_000)
-            refresh(quiet = false)
-        } catch (e: Offline) { say("You're offline. Try again when you're back online.", "warn") }
-        catch (e: Exception) { say("Couldn't reach the collector: ${e.message}", "alert") }
+            feedNow()
+            val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: run { signedOut(null); return@launch }
+            val before = withContext(Dispatchers.IO) { Store.lastSync(s) } ?: 0
+            val r = withContext(Dispatchers.IO) { Supabase.call("POST", "/functions/v1/app", JSONObject().put("action", "refresh").toString(), token = s.accessToken, again = true) }
+            if (!r.ok) { note = "Couldn't ask for an email check: ${r.error()}" to "alert"; return@launch }
+            val requested = r.obj().optLong("requestedAt")
+            var done = false; var pickedUp = false
+            for (i in 1..38) {
+                kotlinx.coroutines.delay(4_000)
+                // a dropped request while waiting doesn't end the wait
+                try {
+                    withContext(Dispatchers.IO) {
+                        val now = Supabase.fresh(c) ?: return@withContext
+                        done = (Store.lastSync(now) ?: 0) > before
+                        if (!done && !pickedUp) pickedUp = Store.pickedUp(now) >= requested
+                    }
+                } catch (e: Offline) {}
+                if (done) break
+            }
+            refresh(quiet = true).join()
+            val new = (seen - had).size
+            note = when {
+                done && new > 0 && had.isNotEmpty() -> (if (new == 1) "1 new transaction" else "$new new transactions") to ""
+                done -> "Emails checked. Nothing new." to ""
+                pickedUp -> "Still reading your emails. New ones will show here by themselves." to "info"
+                else -> "The email reader in your Google Sheet didn't answer" to "warn"
+            }
+            if (auto && !(done && new > 0)) note = null
+        } catch (e: Offline) { note = (if (Net.phoneOnline(c)) "Couldn't reach your account. Try again in a moment." else "No internet. Try again when you're connected.") to "warn" }
+        catch (e: Refused) { signedOut("Your sign-in ran out. Sign in again with a code.") }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { note = "Couldn't check your emails: ${e.message}" to "alert" }
+        finally {
+            checking = false
+            feedNow()
+            if (!auto || note?.second == "") note?.let { say(it.first, it.second) }
+        }
     }
 
     fun signOut() = viewModelScope.launch { signedOut(null) }
@@ -268,47 +324,78 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
             if (unsent) {
                 val pending = runCatching { withContext(Dispatchers.Default) { Engine.change("pending") } }.getOrNull()
                 if (pending != null) send(pending, reload = false)
-                if (unsent) { feed = "Offline · a change isn't saved yet"; feedTone = "warn"; return@launch }
+                if (unsent) { missed("A change isn't saved yet · trying again"); return@launch }
             }
             refreshing = !quiet
             val s = withContext(Dispatchers.IO) { Supabase.fresh(c) } ?: run { signedOut(null); return@launch }
             val rows = withContext(Dispatchers.IO) { Store.load(c, s) }
             work { Engine.load(rows) }
             screens()
+            withContext(Dispatchers.IO) { runCatching { Store.facts(rows) }.getOrNull() }?.let { checkedAt = it.first; seen = it.second }
             loadedAt = System.currentTimeMillis()
+            misses = 0; retry?.cancel(); retry = null
             phase = Phase.Ready
             problem = null
             feedNow()
             withContext(Dispatchers.Default) { pushWidget() }
             withContext(Dispatchers.IO) { registerDevice() }
         } catch (e: Offline) {
-            feed = if (today != null) "Offline · showing your last figures" else "You're offline"; feedTone = "warn"
-            if (today == null) { problem = "Couldn't reach your account. Check the connection and pull to try again."; phase = Phase.Ready }
+            missed()
+            if (today == null) { problem = "Couldn't reach your account. Trying again by itself; you can also pull down."; phase = Phase.Ready }
         } catch (e: Refused) {
             signedOut("Your sign-in ran out. Sign in again with a code.")
         } catch (e: Exception) {
             feed = "Couldn't work out the figures"; feedTone = "alert"
             if (today == null) { problem = e.message ?: "Something went wrong"; phase = Phase.Ready }
         } finally { refreshing = false; loading = false; gate.unlock() }
+        // the hourly check is late: ask for one (at most every 15 minutes, and only with the app open)
+        val late = checkedAt?.let { Net.checkIsLate(it, System.currentTimeMillis()) } == true
+        if (late && misses == 0 && visible && phase == Phase.Ready && !checking && System.currentTimeMillis() - askedAt > 15 * 60_000) readEmails(auto = true)
     }
+
+    /** Your account couldn't be reached: say so, and try again by itself (sooner if the connection comes back). */
+    private fun missed(text: String? = null) {
+        misses++
+        feed = text ?: Net.trouble(Net.phoneOnline(c), misses, today != null); feedTone = "warn"
+        retry?.cancel()
+        if (visible) retry = viewModelScope.launch { kotlinx.coroutines.delay(Net.retryAfter(misses)); retry = null; refresh(quiet = true) }
+    }
+
+    /** The phone got a connection (back in signal, Wi-Fi to mobile data): load at once if the last try failed. */
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) { viewModelScope.launch { if (misses > 0 && visible) { kotlinx.coroutines.delay(500); refresh(quiet = true) } } }
+    }
+    private fun watchNetwork() { runCatching { c.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) } }
+    override fun onCleared() { runCatching { c.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) } }
+
+    /** Out of sight: no more tries or reloads until you're back. */
+    fun paused() { visible = false; retry?.cancel(); retry = null; clock?.cancel(); clock = null }
 
     /**
      * Back in the app: a new day means new figures; after a while, the latest from your account. Back from a web page
      * (`changed`: it may have changed something), the latest at once.
      */
     fun resumed(changed: Boolean = false) {
+        visible = true
+        // while it's open: the "… min ago" stays true, and the latest loads every 10 minutes
+        if (clock == null && !Store.isDemo) clock = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                if (phase == Phase.Ready) { if (System.currentTimeMillis() - loadedAt > 10 * 60_000 && misses == 0) refresh(quiet = true) else feedNow() }
+            }
+        }
         if (phase != Phase.Ready) return
         feedNow()
         if (Store.isDemo) return
-        if (changed || unsent || System.currentTimeMillis() - loadedAt > 5 * 60_000) refresh(quiet = changed)
+        if (changed || unsent || misses > 0 || System.currentTimeMillis() - loadedAt > 5 * 60_000) refresh(quiet = changed)
         else viewModelScope.launch { runCatching { screens() } }
     }
 
     private fun feedNow() {
-        if (loadedAt == 0L) return
-        feedTone = ""
-        feed = if (System.currentTimeMillis() - loadedAt < 60_000) "Updated just now"
-            else "Updated " + DateUtils.getRelativeTimeSpanString(loadedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+        if (Store.isDemo || misses > 0) return          // what went wrong stays up until it's put right
+        if (checking) { feed = "Checking your emails…"; feedTone = "warn"; return }
+        val at = checkedAt ?: run { if (loadedAt > 0) { feed = "Emails not checked yet"; feedTone = "" }; return }
+        Net.checkedLine(at, System.currentTimeMillis()).let { (t, tone) -> feed = t; feedTone = tone }
     }
 
     /** The home-screen widget gets the same numbers. */
@@ -356,10 +443,11 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
     }
 
     // last: Kotlin sets up properties in order, and start() uses the sign-in ones above
-    init { start() }
+    init { start(); if (!Store.isDemo) watchNetwork() }
 
     private suspend fun signedOut(why: String?) {
         withContext(Dispatchers.IO) { Account.signedOut(c); Store.forget(c) }
         today = null; spend = null; cards = null; pages = emptyMap(); opened.clear(); rewSearch = null; phase = Phase.SignedOut; signInError = why; feed = ""
+        checkedAt = null; seen = emptySet(); misses = 0; loadedAt = 0L; retry?.cancel(); retry = null
     }
 }
