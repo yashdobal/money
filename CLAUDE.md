@@ -31,6 +31,9 @@ Google Sheet and syncs to Supabase.
 ## Checking a change
 - Core tests: `cd rust && cargo test -p money-core -p money-server -p money-mobile`. Golden files: re-record with `UPDATE_GOLDEN=1` only after checking the diff is expected.
 - Screen tests: build the site into `rust/dist`, then `node tools/ui/app.test.mjs <folder for pictures>` (Playwright).
+- Collector tests: `TZ=Asia/Kolkata node --test tools/collector/collector.test.mjs` (made-up emails in each bank's wording). The
+  script itself runs in Yash's Apps Script project: a change reaches him only when he pastes both files and runs `installTrigger`.
+- Bad-connection test for the website: `node tools/ui/conn.test.mjs` (after a build).
 - Android: built only on GitHub (no Android SDK here). The build-machine tests (`NativeScreensTest`) draw the native
   screens on the real engine; their pictures land on the `ci-artifacts` branch under `build-machine-shots/`.
 - Server tests: `cd rust/server && deno test --allow-read --no-check deno.test.ts` after building the server engine.

@@ -26,6 +26,8 @@ data class Session(val accessToken: String, val refreshToken: String, val expire
 class Offline(msg: String) : IOException(msg)
 /** The server said no (a wrong code, a sign-in that ran out). */
 class Refused(msg: String) : Exception(msg)
+/** The server didn't take this sign-in token (it ran out early, or the phone's clock is off): renew it and ask again. */
+class TokenSpent : Exception("sign-in token not accepted")
 
 /**
  * Supabase: email-code sign-in and reading your rows (the same calls as rust/app/src/api.rs). The keys are the
@@ -53,8 +55,17 @@ object Supabase {
         }
     }
 
-    fun call(method: String, path: String, body: String? = null, token: String? = null, headers: Map<String, String> = emptyMap()): Reply {
-        val conn = try { URL("$url$path").openConnection() as HttpURLConnection } catch (e: Exception) { throw Offline(e.message ?: "no connection") }
+    /** `again`: safe to send again if the connection drops half way (reading is; saving isn't). */
+    fun call(method: String, path: String, body: String? = null, token: String? = null, headers: Map<String, String> = emptyMap(), again: Boolean = method == "GET"): Reply =
+        try { Net.attempts(again) {
+            val r = once(method, path, body, token, headers)
+            // the server restarting or busy for a moment, on something safe to ask again
+            if (again && r.status in 502..504) throw IOException(r.error())
+            r
+        } } catch (e: IOException) { throw Offline(e.message ?: "no connection") }
+
+    private fun once(method: String, path: String, body: String?, token: String?, headers: Map<String, String>): Reply {
+        val conn = URL("$url$path").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
             conn.connectTimeout = 15_000
@@ -70,8 +81,6 @@ object Supabase {
             val status = conn.responseCode
             val text = (if (status >= 400) conn.errorStream else conn.inputStream)?.bufferedReader()?.use { it.readText() } ?: ""
             return Reply(status, text)
-        } catch (e: IOException) {
-            throw Offline(e.message ?: "no connection")
         } finally { conn.disconnect() }
     }
 
@@ -95,11 +104,11 @@ object Supabase {
         return sessionOf(r.obj(), email).also { keep(c, it) }
     }
 
-    /** Your sign-in, renewed if it runs out within a minute. Null when you're signed out. */
-    @Synchronized fun fresh(c: Context): Session? {
+    /** Your sign-in, renewed if it runs out within a minute (or if it's the one the server just turned down, `spent`). Null when you're signed out. */
+    @Synchronized fun fresh(c: Context, spent: String? = null): Session? {
         val s = stored(c) ?: return null      // always the newest: the web pages may have renewed it
-        if (s.expiresAt - System.currentTimeMillis() / 1000 > 60) return s
-        val r = call("POST", "/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", s.refreshToken).toString())
+        if (s.accessToken != spent && s.expiresAt - System.currentTimeMillis() / 1000 > 60) return s
+        val r = call("POST", "/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", s.refreshToken).toString(), again = true)
         // a server hiccup isn't a refusal: only the sign-in service saying no ends the sign-in
         if (r.status >= 500 || r.status == 429) throw Offline(r.error())
         if (!r.ok) throw Refused(r.error())

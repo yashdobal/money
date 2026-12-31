@@ -2,6 +2,9 @@ package com.yashdobal.money
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -166,6 +169,28 @@ class NativeScreensTest {
         val m = bill.items.first { it.card != null }
         rule.onAllNodesWithText(m.title)[0].performClick(); rule.mainClock.advanceTimeBy(300)
         assertEquals("cards:${m.card}", went)
+    }
+
+    /** The header: reload asks once, and while emails are being checked it turns and can't be pressed again. */
+    @Test fun headerReload() {
+        var asked = 0
+        var busy by androidx.compose.runtime.mutableStateOf(false)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MoneyTheme(dark = false) {
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(P.page)) {
+                    com.yashdobal.money.ui.HeaderRow("Thu 31 Dec", com.yashdobal.money.ui.Place.Today, if (busy) "Checking your emails…" else "Emails checked 12 min ago", if (busy) "warn" else "", busy, { asked++; busy = true }) {}
+                    com.yashdobal.money.ui.HeaderRow("Thu 31 Dec", com.yashdobal.money.ui.Place.Spend, "Can't reach your account · retrying", "warn", false, {}) {}
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(500)
+        shot("native-header")
+        rule.onAllNodesWithContentDescription("Check emails now")[0].performClick(); rule.mainClock.advanceTimeBy(400)
+        assertEquals(1, asked)
+        rule.onNodeWithContentDescription("Checking your emails").performClick(); rule.mainClock.advanceTimeBy(300)
+        assertEquals("no second ask while one runs", 1, asked)
+        shot("native-header-checking")
     }
 
     @Test fun signIn() {

@@ -9,6 +9,15 @@ on:
 permissions:
   contents: write   # the pictures go to the ci-site-shots branch
 jobs:
+  collector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: The collector reads each bank's emails (made-up ones, real wording) and keeps to its schedule
+        run: TZ=Asia/Kolkata node --test tools/collector/collector.test.mjs
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -64,6 +73,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: "The website used like a person would: every tab and sheet, add, search, edit, settings, phone and laptop, light and dark"
         run: node tools/ui/app.test.mjs site-shots
+      - name: The website on a bad connection (a pretend server) — it tries again, says so, and mends itself
+        run: node tools/ui/conn.test.mjs
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # a full artifact store must not fail the checks
         if: always()

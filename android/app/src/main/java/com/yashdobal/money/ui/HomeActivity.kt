@@ -116,6 +116,7 @@ class HomeActivity : FragmentActivity(), SettingsHost {
     /** Back from a web page, which may have changed something: the latest from your account. */
     private var wentToWeb = false
     override fun onResume() { super.onResume(); lock.onResume(); model.resumed(changed = wentToWeb); wentToWeb = false }
+    override fun onPause() { super.onPause(); model.paused() }
     override fun onStop() { super.onStop(); lock.onStop(isChangingConfigurations) }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putBoolean("locked", lock.locked) }
 

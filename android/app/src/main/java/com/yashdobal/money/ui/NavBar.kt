@@ -2,6 +2,7 @@ package com.yashdobal.money.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -193,6 +194,24 @@ private fun BarIcon(name: String, t: Float, color: Color, cut: Color, modifier: 
                 'c' -> drawPath(path, cut, alpha = t, style = round(2.0f))
             }
         }
+    }
+}
+
+/* ---------------- reload: check your emails now ---------------- */
+
+/** The round button beside More: asks for an email check, and turns until it's done (finishing its turn, not stopping dead). */
+@Composable
+internal fun ReloadButton(busy: Boolean, press: () -> Unit) {
+    val p = P
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(busy) {
+        if (busy) while (true) { turn.animateTo(turn.value + 360f, tween(1000, easing = LinearEasing)); turn.snapTo(turn.value % 360f) }
+        else if (turn.value > 0f) { turn.animateTo(360f, spring(dampingRatio = 0.8f, stiffness = 200f)); turn.snapTo(0f) }
+    }
+    Box(Modifier.size(40.dp).pressable(enabled = !busy, onClick = press)
+        .semantics { contentDescription = if (busy) "Checking your emails" else "Check emails now" }
+        .clip(CircleShape).background(p.sheet).border(1.dp, p.line, CircleShape), contentAlignment = Alignment.Center) {
+        Icon("refresh", size = 18.dp, color = if (busy) p.accent else p.ink, modifier = Modifier.graphicsLayer { rotationZ = turn.value })
     }
 }
 
