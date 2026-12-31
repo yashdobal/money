@@ -168,7 +168,7 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
      * minute), then loads what came in. `auto`: the app asked by itself because the hourly check is late, so it says
      * nothing unless something new came.
      */
-    fun readEmails(auto: Boolean = false) = viewModelScope.launch {
+    fun readEmails(auto: Boolean = false): Job = viewModelScope.launch {
         if (Store.isDemo) { say("The demo doesn't check email"); return@launch }
         if (checking) return@launch
         checking = true
@@ -307,14 +307,15 @@ class MoneyModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: Offline) {
             unsent = true
-            say("You're offline, so that isn't saved yet. It's sent when you're back online.", "warn")
+            say("Not saved yet: no connection. It's sent by itself when it's back.", "warn")
+            if (reload) missed("A change isn't saved yet · trying again")      // (a resend that fails is counted by refresh)
         } catch (e: Exception) {
             say("Couldn't save that: ${e.message}", "alert")
         }
     }
 
     /** The latest from your account. */
-    fun refresh(quiet: Boolean = false) = viewModelScope.launch {
+    fun refresh(quiet: Boolean = false): Job = viewModelScope.launch {
         if (Store.isDemo || loading) return@launch
         loading = true
         // after any change being sent (so the reload has it)
